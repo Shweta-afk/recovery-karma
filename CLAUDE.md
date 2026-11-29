@@ -1645,7 +1645,7 @@ readable, non-future date is rejected (`parsePaidDate`, `paid-date.ts`, tested i
 date (midday IST), not the upload time. An account that already has a `bank_reported` payment
 never gets another; a row repeating loan + amount + date in one file counts once (different
 amounts = separate instalments). Before this, re-uploads of the August files double-counted
-~₹2.34 lakh on ~29 Axiotta accounts (not cleaned up as of 2026-11-29).
+~₹2.34 lakh on 29 Axiotta accounts; cleaned 2026-11-29 (user: keep only the most recent paid file per loan): 33 payment rows deleted, originals in `payments_paidfile_dup_backup_20261129`.
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent
