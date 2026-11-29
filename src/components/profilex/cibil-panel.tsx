@@ -40,11 +40,17 @@ import {
 } from "@/lib/cibil/payprime";
 import { errorText } from "@/lib/app-error";
 import { InsightsPdfButton } from "@/components/profilex/insights-pdf-button";
+import {
+  insightsDownloadsAllowed,
+  useInsightsDownloadsAllowed,
+} from "@/lib/use-insights-downloads";
 
 export const rupees = (n: number) => `₹${n.toFixed(2)}`;
 
 /** Save a report on the user's computer as an .html file (opens in any browser; print → PDF). */
 export async function saveCibilReportFile(reportId: string): Promise<void> {
+  // Downloads switched off for the company: the report stays viewable on screen, no file.
+  if (!(await insightsDownloadsAllowed())) return;
   const { fileName, html } = await downloadCibilReport({
     data: { accessToken: await getAccessToken(), reportId },
   });
@@ -60,6 +66,7 @@ export async function saveCibilReportFile(reportId: string): Promise<void> {
 
 export function DownloadReportButton({ reportId }: { reportId: string }) {
   const [busy, setBusy] = useState(false);
+  if (useInsightsDownloadsAllowed() !== true) return null;
   return (
     <Button
       size="sm"

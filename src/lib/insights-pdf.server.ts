@@ -18,6 +18,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
+import { requireInsightsDownloads } from "./insights-downloads.server";
 import { appError } from "./app-error";
 import { CIBIL_SERVICE, RETIRED_SERVICE_LABELS, getService } from "./profilex/catalogue";
 import { buildReportLayout } from "./profilex/report-layout";
@@ -120,6 +121,9 @@ export const getInsightsPdf = createServerFn({ method: "POST" })
     z.object({ accessToken: tokenSchema, scope: scopeSchema }).parse(d),
   )
   .handler(async ({ data }): Promise<{ doc: InsightsPdfDoc; subject: string }> => {
+    const caller = await verifyCaller(data.accessToken);
+    if (!caller) throw new Error("Not authenticated");
+    await requireInsightsDownloads(caller.clientId);
     const s = data.scope;
     if (s.kind === "borrower") return borrowerPdf(data.accessToken, s.debtorId, s.traceId);
     if (s.kind === "manual") return manualPdf(data.accessToken, s.lookupId);
