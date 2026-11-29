@@ -53,6 +53,7 @@ import { buildPrefill } from "./cibil/payprime";
 import { fetchAllRows } from "./fetch-all-rows";
 import { appError } from "./app-error";
 import { holdInsightsSpend } from "./insights-wallet.server";
+import { insightsDownloadsAllowed, INSIGHTS_DOWNLOADS_OFF } from "./insights-downloads.server";
 
 // This project has no generated Supabase `Database` types, so every `.from(...)` resolves to
 // `never` and each column read is a type error (the older stores simply live with ~300 of
@@ -1342,6 +1343,8 @@ export interface LookupExportStatus {
   /** Latest request for this portfolio, if any. */
   request: LookupExportRequest | null;
   canDownload: boolean;
+  /** Insights downloads are switched off for the company. */
+  blocked?: boolean;
 }
 
 async function readDirectExport(clientId: string): Promise<boolean> {
@@ -1382,7 +1385,9 @@ async function exportStatus(clientId: string, portfolioId: string): Promise<Look
     request?.status === "approved" &&
     !!request.expiresAt &&
     new Date(request.expiresAt).getTime() > Date.now();
-  return { direct, request, canDownload: direct || approvedNow };
+  // Downloads switched off for the company (superadmin): never downloadable, no requests.
+  const blocked = !(await insightsDownloadsAllowed(clientId));
+  return { direct, request, blocked, canDownload: !blocked && (direct || approvedNow) };
 }
 
 /** The portfolio must be one the caller can see — checked as the caller, so RLS decides. */
@@ -1419,6 +1424,7 @@ export const requestLookupExport = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<LookupExportStatus> => {
     const caller = await requireReportCaller(data.accessToken);
     await requireVisiblePortfolio(data.accessToken, data.portfolioId);
+    if (!(await insightsDownloadsAllowed(caller.clientId))) throw new Error(INSIGHTS_DOWNLOADS_OFF);
     const current = await exportStatus(caller.clientId, data.portfolioId);
     if (current.canDownload || current.request?.status === "pending") return current;
     const { error } = await db()
@@ -1446,6 +1452,7 @@ export const getPortfolioLookupExport = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireReportCaller(data.accessToken);
     await requireVisiblePortfolio(data.accessToken, data.portfolioId);
+    if (!(await insightsDownloadsAllowed(caller.clientId))) throw new Error(INSIGHTS_DOWNLOADS_OFF);
     const status = await exportStatus(caller.clientId, data.portfolioId);
     if (!status.canDownload) {
       throw new Error("This download needs approval — request it first");

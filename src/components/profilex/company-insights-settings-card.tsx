@@ -2,6 +2,10 @@
 // to profilex-settings-card.tsx's now-read-only admin view. Rate card changes here are really
 // editing SamvadX's own cost basis with the provider, which is why this moved off the company
 // admin entirely (see the comment on saveCompanyProfilexSettings in superadmin-actions.server.ts).
+import {
+  getCompanyInsightsDownloads,
+  setCompanyInsightsDownloads,
+} from "@/lib/insights-downloads.server";
 import { useEffect, useState } from "react";
 import { Search, Save, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -147,6 +151,10 @@ export function CompanyInsightsSettingsCard({ clientId }: { clientId: string }) 
               </div>
               <Switch checked={enabled} onCheckedChange={setEnabled} />
             </div>
+
+            <Separator />
+
+            <DownloadsSwitch clientId={clientId} />
 
             <Separator />
 
@@ -333,6 +341,57 @@ export function CompanyInsightsSettingsCard({ clientId }: { clientId: string }) 
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** The company's one switch for downloading Insights data at all — PDFs, CIBIL report files and
+ *  the Lookup-by-Loan-ID Excel. Off: everything stays viewable on screen, nothing downloads
+ *  (enforced on the server, insights-downloads.server.ts). Saves immediately. */
+function DownloadsSwitch({ clientId }: { clientId: string }) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await getCompanyInsightsDownloads({
+          data: { accessToken: await getAccessToken(), clientId },
+        });
+        setAllowed(r.allowed);
+      } catch {
+        setAllowed(null);
+      }
+    })();
+  }, [clientId]);
+  const toggle = async (next: boolean) => {
+    setSaving(true);
+    try {
+      await setCompanyInsightsDownloads({
+        data: { accessToken: await getAccessToken(), clientId, allowed: next },
+      });
+      setAllowed(next);
+      toast.success(next ? "Insights downloads allowed" : "Insights downloads switched off");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <p className="text-xs font-medium text-foreground">Allow downloading Insights data</p>
+        <p className="text-[11px] text-muted-foreground">
+          Off: nobody in this company can download Insights — no PDFs, no CIBIL report files, no
+          Lookup-data Excel (and no requests for it). Results stay visible on screen. Saves
+          immediately.
+        </p>
+      </div>
+      <Switch
+        checked={!!allowed}
+        disabled={allowed === null || saving}
+        onCheckedChange={(v) => void toggle(v)}
+      />
+    </div>
   );
 }
 

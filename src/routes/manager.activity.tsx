@@ -138,6 +138,9 @@ function ActivityBar({ stats }: { stats: AgentTimeStats }) {
   );
 }
 
+// Status intervals of periods that ended before today, kept for the browser session.
+const FINISHED_INTERVALS = new Map<string, StatusInterval[]>();
+
 function useAllDispositions(): DispositionRecord[] {
   const [disps, setDisps] = useState<DispositionRecord[]>(() => getDispositions());
   useEffect(() => {
@@ -208,16 +211,26 @@ function TeamActivityPage() {
     const ids = agentKey ? agentKey.split("|") : [];
     if (!ids.length) return;
     let live = true;
+    // A period that ended before today never changes: load it once, keep it for the session
+    // and don't poll. Only a period that includes today is reloaded every minute.
+    const finished = toDay < todayPresenceKey();
+    const key = `${agentKey}#${fromDay}#${toDay}`;
+    const cached = finished ? FINISHED_INTERVALS.get(key) : undefined;
+    if (cached) {
+      setIntervals(cached);
+      return;
+    }
     const load = () =>
       fetchStatusIntervalsRange(ids, fromDay, toDay)
         .then((iv) => {
+          if (finished) FINISHED_INTERVALS.set(key, iv);
           if (!live) return;
           setIntervals(iv);
           setNow(Date.now());
         })
         .catch(() => live && setIntervals([]));
     void load();
-    const t = setInterval(load, 60_000);
+    const t = finished ? undefined : setInterval(load, 60_000);
     return () => {
       live = false;
       clearInterval(t);
@@ -227,8 +240,15 @@ function TeamActivityPage() {
   const periodLabel = ranged ? describeRange(dateRange) : "Today";
 
   const rows = useMemo(() => {
+    // Group once instead of scanning every call log once per agent.
+    const byAgent = new Map<string, DispositionRecord[]>();
+    for (const d of allDisps) {
+      const list = byAgent.get(d.agentId);
+      if (list) list.push(d);
+      else byAgent.set(d.agentId, [d]);
+    }
     return agents.map((agent: AgentRef) => {
-      const mine = allDisps.filter((d) => d.agentId === agent.id);
+      const mine = byAgent.get(agent.id) ?? [];
       // `today` keeps its name — it is still today's numbers until a range is picked, and the
       // column headers/labels follow `periodLabel` below rather than the key.
       const scoped = ranged
