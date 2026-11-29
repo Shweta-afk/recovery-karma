@@ -893,8 +893,8 @@ export interface BulkPaidResult {
   skippedAlreadyPaid: number;
   /** Amount on rows whose loan id isn't in this portfolio at all. */
   skippedNotFound: number;
-  /** Loan ids appearing more than once in the file. Each occurrence is recorded separately,
-   * so these INFLATE the portal total — the opposite failure, and worth seeing. */
+  /** Loan ids appearing more than once in the file. Only the first row counts; the rest are
+   * skipped (their amount is in skippedAlreadyPaid). */
   duplicateRefs: number;
 }
 
@@ -929,6 +929,19 @@ export async function applyBulkPaidFile(
       .map((d) => [(d.loan_reference as string).trim().toLowerCase(), d]),
   );
 
+  // Accounts that already carry a bank-reported payment: a later file never adds a second one
+  // (user, 2026-11-29 — re-uploads had counted ₹2.3 lakh twice on 29 accounts).
+  const ids = (existing ?? []).map((d) => d.id as string);
+  const alreadyReported = new Set<string>();
+  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+    const { data: pays } = await supabase
+      .from("payments")
+      .select("debtor_id")
+      .eq("source", "bank_reported")
+      .in("debtor_id", ids.slice(i, i + CHUNK_SIZE));
+    for (const p of pays ?? []) if (p.debtor_id) alreadyReported.add(p.debtor_id as string);
+  }
+
   const toMark: { id: string; amount?: number }[] = [];
   let alreadyPaid = 0;
   let notFound = 0;
@@ -940,7 +953,12 @@ export async function applyBulkPaidFile(
 
   for (const r of rows) {
     const ref = r.loanReference.trim().toLowerCase();
-    if (seenRefs.has(ref)) duplicateRefs++;
+    // The same loan twice in one file counts once (the first row), never twice.
+    if (seenRefs.has(ref)) {
+      duplicateRefs++;
+      skippedAlreadyPaid += r.amount ?? 0;
+      continue;
+    }
     seenRefs.add(ref);
 
     const debtor = byLoanRef.get(ref);
@@ -949,7 +967,7 @@ export async function applyBulkPaidFile(
       skippedNotFound += r.amount ?? 0;
       continue;
     }
-    if (debtor.status === "paid") {
+    if (debtor.status === "paid" || alreadyReported.has(debtor.id as string)) {
       alreadyPaid++;
       skippedAlreadyPaid += r.amount ?? 0;
       continue;
