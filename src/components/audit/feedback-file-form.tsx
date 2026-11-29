@@ -33,9 +33,12 @@ const PRESETS = [
 
 const safeName = (s: string) => s.replace(/[^\w-]+/g, "_").slice(0, 60);
 
-export function FeedbackFileForm() {
+/** `fixedPortfolioId`: the form for one portfolio (Portfolio Overview, where a CLOSED portfolio's
+ *  file is downloaded) — no pickers. Without it the picker lists open portfolios only
+ *  (user, 2026-11-29: closed ones belong on Portfolio Overview). */
+export function FeedbackFileForm({ fixedPortfolioId }: { fixedPortfolioId?: string } = {}) {
   const [portfolios, setPortfolios] = useState<PortfolioOption[] | null>(null);
-  const [portfolioId, setPortfolioId] = useState("");
+  const [portfolioId, setPortfolioId] = useState(fixedPortfolioId ?? "");
   const [team, setTeam] = useState("all");
   // Everything by default: a banker can ask for the full history any day.
   const [range, setRange] = useState<DateRange>(EMPTY_RANGE);
@@ -62,7 +65,7 @@ export function FeedbackFileForm() {
     ).entries(),
   ];
   const shown = (portfolios ?? []).filter(
-    (p) => team === "all" || (team === "none" ? !p.team_id : p.team_id === team),
+    (p) => !p.closed_at && (team === "all" || (team === "none" ? !p.team_id : p.team_id === team)),
   );
 
   const allTime = !range.from && !range.to;
@@ -119,7 +122,7 @@ export function FeedbackFileForm() {
 
   return (
     <Card className="space-y-4 p-5">
-      {teams.length > 1 && (
+      {!fixedPortfolioId && teams.length > 1 && (
         <div className="space-y-1.5">
           <label className="text-xs font-medium text-foreground">Team</label>
           <Select
@@ -145,26 +148,31 @@ export function FeedbackFileForm() {
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-foreground">Portfolio</label>
-        <Select value={portfolioId} onValueChange={setPortfolioId}>
-          <SelectTrigger className="h-9 max-w-md text-sm">
-            <SelectValue placeholder={portfolios ? "Choose a portfolio" : "Loading…"} />
-          </SelectTrigger>
-          <SelectContent>
-            {shown.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                {p.name}
-                {p.team_name ? ` · ${p.team_name}` : ""}
-                {p.closed_at ? " (closed)" : ""}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {portfolios?.length === 0 && (
-          <p className="text-xs text-muted-foreground">You have no portfolios yet.</p>
-        )}
-      </div>
+      {!fixedPortfolioId && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-foreground">Portfolio</label>
+          <Select value={portfolioId} onValueChange={setPortfolioId}>
+            <SelectTrigger className="h-9 max-w-md text-sm">
+              <SelectValue placeholder={portfolios ? "Choose a portfolio" : "Loading…"} />
+            </SelectTrigger>
+            <SelectContent>
+              {shown.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                  {p.team_name ? ` · ${p.team_name}` : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {portfolios && shown.length === 0 && (
+            <p className="text-xs text-muted-foreground">No open portfolios.</p>
+          )}
+          <p className="text-[11px] text-muted-foreground">
+            Closed portfolios: open the portfolio on Portfolio Overview and use its Feedback file
+            button.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <label className="text-xs font-medium text-foreground">Period</label>

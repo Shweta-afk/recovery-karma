@@ -1173,6 +1173,10 @@ Admin → Users, not counted against agent/manager seats.
   pins it), Date-wise Feedback (a column per date), All Feedback, Summary. Access is enforced in
   `portfolioScope`: a manager gets portfolios with their `manager_id` or one of their teams, not
   everything RLS shows them; admins (`/admin/feedback-file`) and auditors get the whole company.
+- **Closed portfolios (user, 2026-11-29):** the Feedback File page's picker lists OPEN portfolios
+  only (`closed_at` NULL); a closed portfolio's file is downloaded from its Portfolio Overview
+  header (`ClosedFeedbackButton` → `FeedbackFileForm fixedPortfolioId`). Same server checks.
+  Auditors have no Portfolio Overview, so they can't reach closed portfolios' files any more.
 - **Feedback File wording (user, 2026-11-10).** Generation Date/Amount = the loan's FIRST PTP: the
   PTP date moves when a promise is renewed, the generation date never does, whatever period the
   file covers (`firstPtpBy`, `earlierPtps`). Date-wise Feedback has a Code and a Feedback column per

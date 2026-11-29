@@ -83,6 +83,7 @@ import { PurgeRequestButton } from "@/components/data-purge/purge-request-button
 import { PortfolioNumbersButton } from "@/components/telephony/calling-numbers";
 import { DialLinesButton } from "@/components/portfolio/dial-lines-button";
 import { ReopenPortfolioButton } from "@/components/portfolio/reopen-portfolio-button";
+import { ClosedFeedbackButton } from "@/components/portfolio/closed-feedback-button";
 
 export interface Portfolio {
   id: string;
@@ -1298,6 +1299,7 @@ export function PortfolioDetail({
             )}
             <PortfolioNumbersButton portfolioId={p.id} portfolioName={p.name} />
             <PurgeRequestButton portfolioId={p.id} portfolioName={p.name} />
+            {raw?.closedAt && <ClosedFeedbackButton portfolioId={p.id} portfolioName={p.name} />}
             {onUploadPaid && (
               <Button
                 size="sm"
