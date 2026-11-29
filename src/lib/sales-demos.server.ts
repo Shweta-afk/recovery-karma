@@ -89,7 +89,11 @@ async function requireCaller(accessToken: string): Promise<VerifiedSalesCaller> 
 }
 
 async function loadDemo(id: string): Promise<SalesDemoRow | null> {
-  const { data, error } = await db().from("sales_demos").select(DEMO_COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await db()
+    .from("sales_demos")
+    .select(DEMO_COLUMNS)
+    .eq("id", id)
+    .maybeSingle();
   if (error) throw new Error(error.message);
   return (data as SalesDemoRow | null) ?? null;
 }
@@ -246,7 +250,8 @@ export const createDemo = createServerFn({ method: "POST" })
     const caller = await requireCaller(data.accessToken);
     const lead = await loadLead(data.leadId);
     if (!lead || !canSeeLead(caller.rule, lead)) throw new Error("Lead not found.");
-    if (!canEditLead(caller.rule, lead)) throw new Error("Take this lead first — only its owner can book a demo.");
+    if (!canEditLead(caller.rule, lead))
+      throw new Error("Take this lead first — only its owner can book a demo.");
     if (data.meetingLink && !/^https?:\/\//i.test(data.meetingLink)) {
       throw new Error("The meeting link must start with https://");
     }
@@ -281,7 +286,10 @@ export const createDemo = createServerFn({ method: "POST" })
         .eq("id", lead.id);
       await logActivity(lead.id, "stage", "→ Demo booked (demo scheduled)", caller.name);
     } else {
-      await db().from("sales_leads").update({ updated_at: new Date().toISOString() }).eq("id", lead.id);
+      await db()
+        .from("sales_leads")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", lead.id);
     }
     await logSalesActivity({
       actorName: caller.name,
@@ -353,7 +361,12 @@ export const setDemoStatus = createServerFn({ method: "POST" })
       .update({ status: data.status, updated_at: new Date().toISOString() })
       .eq("id", demo.id);
     if (error) throw new Error(error.message);
-    await logActivity(lead.id, "meeting", `Demo of ${fmtIst(demo.scheduled_at)}: ${demoStatusLabel(data.status)}`, caller.name);
+    await logActivity(
+      lead.id,
+      "meeting",
+      `Demo of ${fmtIst(demo.scheduled_at)}: ${demoStatusLabel(data.status)}`,
+      caller.name,
+    );
     await logSalesActivity({
       actorName: caller.name,
       ...actorIds(caller),
@@ -377,7 +390,10 @@ export const markDemoDone = createServerFn({ method: "POST" })
         id: idSchema,
         interestLevel: z.enum(["hot", "warm", "cold", "none"]).nullable().optional(),
         objections: optText(2000),
-        nextStep: z.enum(["trial", "proposal", "another_demo", "not_now", "signed"]).nullable().optional(),
+        nextStep: z
+          .enum(["trial", "proposal", "another_demo", "not_now", "signed"])
+          .nullable()
+          .optional(),
         notes: optText(4000),
         /** Emails of the attendees to ask for feedback; empty = ask nobody. */
         askFeedbackFrom: z.array(z.string().max(300)).max(30).optional(),
@@ -423,7 +439,12 @@ export const markDemoDone = createServerFn({ method: "POST" })
       await logActivity(lead.id, "stage", "→ Demo done", caller.name);
     }
 
-    const sent = await requestFeedback(demo, lead.company_name, caller.name, data.askFeedbackFrom ?? []);
+    const sent = await requestFeedback(
+      demo,
+      lead.company_name,
+      caller.name,
+      data.askFeedbackFrom ?? [],
+    );
     await logSalesActivity({
       actorName: caller.name,
       ...actorIds(caller),
@@ -463,8 +484,16 @@ export const resendFeedback = createServerFn({ method: "POST" })
     await db().from("sales_demo_feedback").update({ token_expires_at: expires }).eq("id", fb.id);
     const ok = await sendFeedbackEmail(fb, lead.company_name, demo.scheduled_at, caller.name);
     if (ok) {
-      await db().from("sales_demo_feedback").update({ sent_at: new Date().toISOString() }).eq("id", fb.id);
-      await logActivity(lead.id, "email", `Feedback reminder sent to ${fb.attendee_email}`, caller.name);
+      await db()
+        .from("sales_demo_feedback")
+        .update({ sent_at: new Date().toISOString() })
+        .eq("id", fb.id);
+      await logActivity(
+        lead.id,
+        "email",
+        `Feedback reminder sent to ${fb.attendee_email}`,
+        caller.name,
+      );
     }
     return { ok };
   });
@@ -515,7 +544,10 @@ async function requestFeedback(
     const ok = await sendFeedbackEmail(fb, company, demo.scheduled_at, presenterName);
     if (ok) {
       sent += 1;
-      await db().from("sales_demo_feedback").update({ sent_at: new Date().toISOString() }).eq("id", fb.id);
+      await db()
+        .from("sales_demo_feedback")
+        .update({ sent_at: new Date().toISOString() })
+        .eq("id", fb.id);
     }
   }
   return { asked: fresh.length, sent };
@@ -527,7 +559,7 @@ async function sendFeedbackEmail(
   scheduledAt: string,
   presenterName: string,
 ): Promise<boolean> {
-  const { sendEmails, emailConfigured } = await import("./email.server");
+  const { sendEmails, emailConfigured, salesSendOptions } = await import("./email.server");
   if (!emailConfigured()) return false;
   const link = `https://${addressFor(PLATFORM_SUBDOMAIN)}/demo-feedback/${fb.token}`;
   const hello = fb.attendee_name ? `Hello ${fb.attendee_name},` : "Hello,";
@@ -544,9 +576,10 @@ async function sendFeedbackEmail(
     `— ${presenterName}, SamvadX Sales`,
     "sales@samvadx.com",
   ].join("\n");
-  const sent = await sendEmails([
-    { to: fb.attendee_email, subject: `How was the SamvadX demo? (2 minutes)`, text },
-  ]);
+  const sent = await sendEmails(
+    [{ to: fb.attendee_email, subject: `How was the SamvadX demo? (2 minutes)`, text }],
+    salesSendOptions(),
+  );
   return (sent ?? 0) > 0;
 }
 
@@ -622,7 +655,8 @@ export const submitFeedback = createServerFn({ method: "POST" })
     enforceRateLimit(`demo-feedback-write:${data.token}`, 5, 10 * 60 * 1000);
     const fb = await loadByToken(data.token);
     if (!fb) return { ok: false as const, error: "This link isn't valid." };
-    if (fb.submitted_at) return { ok: false as const, error: "Thanks — we already have your answers." };
+    if (fb.submitted_at)
+      return { ok: false as const, error: "Thanks — we already have your answers." };
     if (Date.parse(fb.token_expires_at) < Date.now()) {
       return { ok: false as const, error: "This link has expired." };
     }
@@ -670,7 +704,10 @@ export const submitFeedback = createServerFn({ method: "POST" })
         `Demo feedback from ${who}: ${parts.join(", ")}${clean.concerns ? `\nConcerns: ${clean.concerns}` : ""}${clean.comment ? `\nComment: ${clean.comment}` : ""}`,
         "Demo feedback form",
       );
-      await db().from("sales_leads").update({ updated_at: new Date().toISOString() }).eq("id", leadId);
+      await db()
+        .from("sales_leads")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", leadId);
       if (clean.overall_rating <= 2 || clean.next_step === "not_now") {
         await alertOwner(leadId, who, clean.overall_rating, clean.next_step);
       }
@@ -702,4 +739,3 @@ async function alertOwner(leadId: string, who: string, rating: number, next: str
     },
   ]);
 }
-

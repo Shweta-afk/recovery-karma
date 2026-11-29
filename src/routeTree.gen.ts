@@ -62,9 +62,12 @@ import { Route as ManagerReportsRouteImport } from './routes/manager.reports'
 import { Route as ManagerUploadRouteImport } from './routes/manager.upload'
 import { Route as SalesIndexRouteImport } from './routes/sales.index'
 import { Route as SalesActivityRouteImport } from './routes/sales.activity'
+import { Route as SalesClientsRouteImport } from './routes/sales.clients'
 import { Route as SalesDemosRouteImport } from './routes/sales.demos'
+import { Route as SalesInvoiceRequestsRouteImport } from './routes/sales.invoice-requests'
 import { Route as SalesLeadsRouteImport } from './routes/sales.leads'
 import { Route as SalesTeamRouteImport } from './routes/sales.team'
+import { Route as SalesUpdatesRouteImport } from './routes/sales.updates'
 import { Route as SuperadminIndexRouteImport } from './routes/superadmin.index'
 import { Route as SuperadminActivityRouteImport } from './routes/superadmin.activity'
 import { Route as SuperadminArchivesRouteImport } from './routes/superadmin.archives'
@@ -76,6 +79,8 @@ import { Route as SuperadminInvoicesRouteImport } from './routes/superadmin.invo
 import { Route as SuperadminNumbersRouteImport } from './routes/superadmin.numbers'
 import { Route as SuperadminRevenueRouteImport } from './routes/superadmin.revenue'
 import { Route as SuperadminWalletRouteImport } from './routes/superadmin.wallet'
+import { Route as UnsubscribeTokenRouteImport } from './routes/unsubscribe.$token'
+import { Route as SalesClientsClientIdRouteImport } from './routes/sales.clients.$clientId'
 import { Route as SalesLeadsIdRouteImport } from './routes/sales.leads.$id'
 import { Route as SuperadminCompaniesIndexRouteImport } from './routes/superadmin.companies.index'
 import { Route as SuperadminCompaniesClientIdRouteImport } from './routes/superadmin.companies.$clientId'
@@ -345,9 +350,19 @@ const SalesActivityRoute = SalesActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => SalesRoute,
 } as any)
+const SalesClientsRoute = SalesClientsRouteImport.update({
+  id: '/clients',
+  path: '/clients',
+  getParentRoute: () => SalesRoute,
+} as any)
 const SalesDemosRoute = SalesDemosRouteImport.update({
   id: '/demos',
   path: '/demos',
+  getParentRoute: () => SalesRoute,
+} as any)
+const SalesInvoiceRequestsRoute = SalesInvoiceRequestsRouteImport.update({
+  id: '/invoice-requests',
+  path: '/invoice-requests',
   getParentRoute: () => SalesRoute,
 } as any)
 const SalesLeadsRoute = SalesLeadsRouteImport.update({
@@ -358,6 +373,11 @@ const SalesLeadsRoute = SalesLeadsRouteImport.update({
 const SalesTeamRoute = SalesTeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => SalesRoute,
+} as any)
+const SalesUpdatesRoute = SalesUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
   getParentRoute: () => SalesRoute,
 } as any)
 const SuperadminIndexRoute = SuperadminIndexRouteImport.update({
@@ -414,6 +434,16 @@ const SuperadminWalletRoute = SuperadminWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
   getParentRoute: () => SuperadminRoute,
+} as any)
+const UnsubscribeTokenRoute = UnsubscribeTokenRouteImport.update({
+  id: '/unsubscribe/$token',
+  path: '/unsubscribe/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SalesClientsClientIdRoute = SalesClientsClientIdRouteImport.update({
+  id: '/$clientId',
+  path: '/$clientId',
+  getParentRoute: () => SalesClientsRoute,
 } as any)
 const SalesLeadsIdRoute = SalesLeadsIdRouteImport.update({
   id: '/$id',
@@ -482,9 +512,12 @@ export interface FileRoutesByFullPath {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/clients': typeof SalesClientsRouteWithChildren
   '/sales/demos': typeof SalesDemosRoute
+  '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
+  '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
@@ -495,12 +528,14 @@ export interface FileRoutesByFullPath {
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
+  '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/auditor/': typeof AuditorIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/manager/': typeof ManagerIndexRoute
   '/sales/': typeof SalesIndexRoute
   '/superadmin/': typeof SuperadminIndexRoute
+  '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies/': typeof SuperadminCompaniesIndexRoute
@@ -548,9 +583,12 @@ export interface FileRoutesByTo {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/clients': typeof SalesClientsRouteWithChildren
   '/sales/demos': typeof SalesDemosRoute
+  '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
+  '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
@@ -561,12 +599,14 @@ export interface FileRoutesByTo {
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
+  '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin': typeof AdminIndexRoute
   '/auditor': typeof AuditorIndexRoute
   '/dashboard': typeof DashboardIndexRoute
   '/manager': typeof ManagerIndexRoute
   '/sales': typeof SalesIndexRoute
   '/superadmin': typeof SuperadminIndexRoute
+  '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies': typeof SuperadminCompaniesIndexRoute
@@ -621,9 +661,12 @@ export interface FileRoutesById {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/clients': typeof SalesClientsRouteWithChildren
   '/sales/demos': typeof SalesDemosRoute
+  '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
+  '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
@@ -634,12 +677,14 @@ export interface FileRoutesById {
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
+  '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
   '/auditor/': typeof AuditorIndexRoute
   '/dashboard/': typeof DashboardIndexRoute
   '/manager/': typeof ManagerIndexRoute
   '/sales/': typeof SalesIndexRoute
   '/superadmin/': typeof SuperadminIndexRoute
+  '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies/': typeof SuperadminCompaniesIndexRoute
@@ -695,9 +740,12 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/clients'
     | '/sales/demos'
+    | '/sales/invoice-requests'
     | '/sales/leads'
     | '/sales/team'
+    | '/sales/updates'
     | '/superadmin/activity'
     | '/superadmin/archives'
     | '/superadmin/contracts'
@@ -708,12 +756,14 @@ export interface FileRouteTypes {
     | '/superadmin/numbers'
     | '/superadmin/revenue'
     | '/superadmin/wallet'
+    | '/unsubscribe/$token'
     | '/admin/'
     | '/auditor/'
     | '/dashboard/'
     | '/manager/'
     | '/sales/'
     | '/superadmin/'
+    | '/sales/clients/$clientId'
     | '/sales/leads/$id'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies/'
@@ -761,9 +811,12 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/clients'
     | '/sales/demos'
+    | '/sales/invoice-requests'
     | '/sales/leads'
     | '/sales/team'
+    | '/sales/updates'
     | '/superadmin/activity'
     | '/superadmin/archives'
     | '/superadmin/contracts'
@@ -774,12 +827,14 @@ export interface FileRouteTypes {
     | '/superadmin/numbers'
     | '/superadmin/revenue'
     | '/superadmin/wallet'
+    | '/unsubscribe/$token'
     | '/admin'
     | '/auditor'
     | '/dashboard'
     | '/manager'
     | '/sales'
     | '/superadmin'
+    | '/sales/clients/$clientId'
     | '/sales/leads/$id'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies'
@@ -833,9 +888,12 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/clients'
     | '/sales/demos'
+    | '/sales/invoice-requests'
     | '/sales/leads'
     | '/sales/team'
+    | '/sales/updates'
     | '/superadmin/activity'
     | '/superadmin/archives'
     | '/superadmin/contracts'
@@ -846,12 +904,14 @@ export interface FileRouteTypes {
     | '/superadmin/numbers'
     | '/superadmin/revenue'
     | '/superadmin/wallet'
+    | '/unsubscribe/$token'
     | '/admin/'
     | '/auditor/'
     | '/dashboard/'
     | '/manager/'
     | '/sales/'
     | '/superadmin/'
+    | '/sales/clients/$clientId'
     | '/sales/leads/$id'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies/'
@@ -872,6 +932,7 @@ export interface RootRouteChildren {
   SuperadminSetupRoute: typeof SuperadminSetupRoute
   WebphoneTestRoute: typeof WebphoneTestRoute
   DemoFeedbackTokenRoute: typeof DemoFeedbackTokenRoute
+  UnsubscribeTokenRoute: typeof UnsubscribeTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1247,11 +1308,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SalesActivityRouteImport
       parentRoute: typeof SalesRoute
     }
+    '/sales/clients': {
+      id: '/sales/clients'
+      path: '/clients'
+      fullPath: '/sales/clients'
+      preLoaderRoute: typeof SalesClientsRouteImport
+      parentRoute: typeof SalesRoute
+    }
     '/sales/demos': {
       id: '/sales/demos'
       path: '/demos'
       fullPath: '/sales/demos'
       preLoaderRoute: typeof SalesDemosRouteImport
+      parentRoute: typeof SalesRoute
+    }
+    '/sales/invoice-requests': {
+      id: '/sales/invoice-requests'
+      path: '/invoice-requests'
+      fullPath: '/sales/invoice-requests'
+      preLoaderRoute: typeof SalesInvoiceRequestsRouteImport
       parentRoute: typeof SalesRoute
     }
     '/sales/leads': {
@@ -1266,6 +1341,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/sales/team'
       preLoaderRoute: typeof SalesTeamRouteImport
+      parentRoute: typeof SalesRoute
+    }
+    '/sales/updates': {
+      id: '/sales/updates'
+      path: '/updates'
+      fullPath: '/sales/updates'
+      preLoaderRoute: typeof SalesUpdatesRouteImport
       parentRoute: typeof SalesRoute
     }
     '/superadmin/': {
@@ -1344,6 +1426,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/superadmin/wallet'
       preLoaderRoute: typeof SuperadminWalletRouteImport
       parentRoute: typeof SuperadminRoute
+    }
+    '/unsubscribe/$token': {
+      id: '/unsubscribe/$token'
+      path: '/unsubscribe/$token'
+      fullPath: '/unsubscribe/$token'
+      preLoaderRoute: typeof UnsubscribeTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sales/clients/$clientId': {
+      id: '/sales/clients/$clientId'
+      path: '/$clientId'
+      fullPath: '/sales/clients/$clientId'
+      preLoaderRoute: typeof SalesClientsClientIdRouteImport
+      parentRoute: typeof SalesClientsRoute
     }
     '/sales/leads/$id': {
       id: '/sales/leads/$id'
@@ -1479,6 +1575,18 @@ const ManagerRouteChildren: ManagerRouteChildren = {
 const ManagerRouteWithChildren =
   ManagerRoute._addFileChildren(ManagerRouteChildren)
 
+interface SalesClientsRouteChildren {
+  SalesClientsClientIdRoute: typeof SalesClientsClientIdRoute
+}
+
+const SalesClientsRouteChildren: SalesClientsRouteChildren = {
+  SalesClientsClientIdRoute: SalesClientsClientIdRoute,
+}
+
+const SalesClientsRouteWithChildren = SalesClientsRoute._addFileChildren(
+  SalesClientsRouteChildren,
+)
+
 interface SalesLeadsRouteChildren {
   SalesLeadsIdRoute: typeof SalesLeadsIdRoute
 }
@@ -1493,17 +1601,23 @@ const SalesLeadsRouteWithChildren = SalesLeadsRoute._addFileChildren(
 
 interface SalesRouteChildren {
   SalesActivityRoute: typeof SalesActivityRoute
+  SalesClientsRoute: typeof SalesClientsRouteWithChildren
   SalesDemosRoute: typeof SalesDemosRoute
+  SalesInvoiceRequestsRoute: typeof SalesInvoiceRequestsRoute
   SalesLeadsRoute: typeof SalesLeadsRouteWithChildren
   SalesTeamRoute: typeof SalesTeamRoute
+  SalesUpdatesRoute: typeof SalesUpdatesRoute
   SalesIndexRoute: typeof SalesIndexRoute
 }
 
 const SalesRouteChildren: SalesRouteChildren = {
   SalesActivityRoute: SalesActivityRoute,
+  SalesClientsRoute: SalesClientsRouteWithChildren,
   SalesDemosRoute: SalesDemosRoute,
+  SalesInvoiceRequestsRoute: SalesInvoiceRequestsRoute,
   SalesLeadsRoute: SalesLeadsRouteWithChildren,
   SalesTeamRoute: SalesTeamRoute,
+  SalesUpdatesRoute: SalesUpdatesRoute,
   SalesIndexRoute: SalesIndexRoute,
 }
 
@@ -1560,6 +1674,7 @@ const rootRouteChildren: RootRouteChildren = {
   SuperadminSetupRoute: SuperadminSetupRoute,
   WebphoneTestRoute: WebphoneTestRoute,
   DemoFeedbackTokenRoute: DemoFeedbackTokenRoute,
+  UnsubscribeTokenRoute: UnsubscribeTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

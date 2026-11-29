@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useSearch } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -49,8 +49,14 @@ export const Route = createFileRoute("/sales/leads")({
   validateSearch: (s: Record<string, unknown>): Search => ({
     new: typeof s.new === "string" ? s.new : undefined,
   }),
-  component: SalesLeadsPage,
+  component: SalesLeadsLayout,
 });
+
+function SalesLeadsLayout() {
+  // /sales/leads/<id> renders the lead page in place of the list.
+  const child = useMatch({ from: "/sales/leads/$id", shouldThrow: false });
+  return child ? <Outlet /> : <SalesLeadsPage />;
+}
 
 function SalesLeadsPage() {
   const list = useSalesList();

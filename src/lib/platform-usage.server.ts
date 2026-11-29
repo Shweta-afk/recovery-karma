@@ -287,148 +287,157 @@ export const getPlatformUsage = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<PlatformUsageResponse> => {
     const caller = await verifySuperadminCaller(data.accessToken);
     if (!caller) throw new Error("Not authenticated as superadmin");
-    const admin = getSupabaseAdmin();
-
-    const today = todayIstKey();
-    const range = boundedRange({ from: data.from ?? "", to: data.to ?? "" }, today);
-    if (range.to > today) range.to = today;
-    if (range.from > range.to) range.from = range.to;
-    if (rangeDays(range) > MAX_RANGE_DAYS) {
-      throw new Error(`Pick a range of at most ${MAX_RANGE_DAYS} days`);
-    }
-    const { since: prevSince } = rangeInstants(previousRange(range));
-    const { since, until } = rangeInstants(range);
-    const clientId = data.clientId;
-
-    const [clientsRes, agentsRes] = await Promise.all([
-      (() => {
-        const q = admin
-          .from("clients")
-          .select(
-            "id, company_name, status, subdomain, plan, created_at, max_agents, max_managers",
-          );
-        return clientId ? q.eq("id", clientId) : q;
-      })(),
-      (() => {
-        const q = admin.from("agents").select("id, client_id, role, is_active, auth_user_id");
-        return clientId ? q.eq("client_id", clientId) : q;
-      })(),
-    ]);
-    if (clientsRes.error) throw new Error(`Could not load companies (${clientsRes.error.message})`);
-    if (agentsRes.error) throw new Error(`Could not load users (${agentsRes.error.message})`);
-    const agents = (agentsRes.data ?? []) as {
-      id: string;
-      client_id: string | null;
-      role: string;
-      is_active: boolean | null;
-      auth_user_id: string | null;
-    }[];
-
-    const walletsQuery = admin.from("profilex_company_wallets").select("client_id, balance");
-    const portfoliosQuery = clientId
-      ? admin
-          .from("portfolios")
-          .select("id, name, lender_name, total_accounts, uploaded_at, end_date, closed_at")
-          .eq("client_id", clientId)
-          .is("deleted_at", null)
-          .order("uploaded_at", { ascending: false })
-      : null;
-
-    const [walletsRes, exportsRes, sqlTotals, signIns, portfoliosRes] = await Promise.all([
-      clientId ? walletsQuery.eq("client_id", clientId) : walletsQuery,
-      (() => {
-        const q = admin
-          .from("insights_export_requests")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "pending");
-        return clientId ? q.eq("client_id", clientId) : q;
-      })(),
-      totalsFromDatabase(admin, { prevSince, since, until, clientId }),
-      lastSignIns(),
-      portfoliosQuery,
-    ]);
-    if (walletsRes.error) console.error("[platform-usage] wallets:", walletsRes.error.message);
-    if (exportsRes.error)
-      console.error("[platform-usage] export requests:", exportsRes.error.message);
-    if (portfoliosRes?.error)
-      console.error("[platform-usage] portfolios:", portfoliosRes.error.message);
-
-    const clients = (clientsRes.data ?? []) as {
-      id: string;
-      company_name: string;
-      status: string;
-      subdomain: string | null;
-      plan: string | null;
-      created_at: string | null;
-      max_agents: number | null;
-      max_managers: number | null;
-    }[];
-
-    const usageAgents = agents.map((a): UsageAgentRow => ({
-      id: a.id,
-      clientId: a.client_id,
-      role: a.role,
-      isActive: a.is_active,
-      lastSignInAt:
-        a.auth_user_id && signIns.has(a.auth_user_id) ? iso(signIns.get(a.auth_user_id)!) : null,
-    }));
-    const totals =
-      sqlTotals ??
-      (await totalsFromRows(admin, { prevSince, until, clientId, agents: usageAgents, range }));
-
-    const report: PlatformUsageResponse = {
-      ...buildPlatformUsage(
-        {
-          clients: clients.map((c) => ({
-            id: c.id,
-            companyName: c.company_name,
-            status: c.status,
-            subdomain: c.subdomain,
-            plan: c.plan,
-            createdAt: c.created_at,
-            maxAgents: c.max_agents,
-            maxManagers: c.max_managers,
-          })),
-          agents: usageAgents,
-          totals,
-          walletByClient: new Map(
-            ((walletsRes.data ?? []) as { client_id: string; balance: number }[]).map((w) => [
-              w.client_id,
-              Number(w.balance),
-            ]),
-          ),
-          pendingExportRequests: exportsRes.count ?? 0,
-        },
-        range,
-        new Date(),
-        today,
-      ),
-      source: sqlTotals ? "database" : "rows",
-    };
-
-    if (clientId) {
-      report.users = buildUserActivity(usageAgents, totals);
-      report.portfolios = (
-        (portfoliosRes?.data ?? []) as {
-          id: string;
-          name: string;
-          lender_name: string | null;
-          total_accounts: number | null;
-          uploaded_at: string | null;
-          end_date: string | null;
-          closed_at: string | null;
-        }[]
-      ).map((p) => ({
-        id: p.id,
-        name: p.name,
-        lenderName: p.lender_name,
-        accounts: p.total_accounts ?? 0,
-        uploadedAt: p.uploaded_at,
-        endDate: p.end_date,
-        closedAt: p.closed_at,
-        // Same rule as isPortfolioEnded() in portfolio-store.ts.
-        open: !p.closed_at && !(p.end_date && p.end_date < today),
-      }));
-    }
-    return report;
+    return computePlatformUsage(data);
   });
+
+/** The usage report itself, with no caller check — every caller must check first. Used by
+ *  getPlatformUsage (superadmin) and the sales portal's client pages (sales.server.ts strips
+ *  wallet and Insights money before sending anything to a salesperson). */
+export async function computePlatformUsage(data: {
+  from?: string;
+  to?: string;
+  clientId?: string;
+}): Promise<PlatformUsageResponse> {
+  const admin = getSupabaseAdmin();
+
+  const today = todayIstKey();
+  const range = boundedRange({ from: data.from ?? "", to: data.to ?? "" }, today);
+  if (range.to > today) range.to = today;
+  if (range.from > range.to) range.from = range.to;
+  if (rangeDays(range) > MAX_RANGE_DAYS) {
+    throw new Error(`Pick a range of at most ${MAX_RANGE_DAYS} days`);
+  }
+  const { since: prevSince } = rangeInstants(previousRange(range));
+  const { since, until } = rangeInstants(range);
+  const clientId = data.clientId;
+
+  const [clientsRes, agentsRes] = await Promise.all([
+    (() => {
+      const q = admin
+        .from("clients")
+        .select("id, company_name, status, subdomain, plan, created_at, max_agents, max_managers");
+      return clientId ? q.eq("id", clientId) : q;
+    })(),
+    (() => {
+      const q = admin.from("agents").select("id, client_id, role, is_active, auth_user_id");
+      return clientId ? q.eq("client_id", clientId) : q;
+    })(),
+  ]);
+  if (clientsRes.error) throw new Error(`Could not load companies (${clientsRes.error.message})`);
+  if (agentsRes.error) throw new Error(`Could not load users (${agentsRes.error.message})`);
+  const agents = (agentsRes.data ?? []) as {
+    id: string;
+    client_id: string | null;
+    role: string;
+    is_active: boolean | null;
+    auth_user_id: string | null;
+  }[];
+
+  const walletsQuery = admin.from("profilex_company_wallets").select("client_id, balance");
+  const portfoliosQuery = clientId
+    ? admin
+        .from("portfolios")
+        .select("id, name, lender_name, total_accounts, uploaded_at, end_date, closed_at")
+        .eq("client_id", clientId)
+        .is("deleted_at", null)
+        .order("uploaded_at", { ascending: false })
+    : null;
+
+  const [walletsRes, exportsRes, sqlTotals, signIns, portfoliosRes] = await Promise.all([
+    clientId ? walletsQuery.eq("client_id", clientId) : walletsQuery,
+    (() => {
+      const q = admin
+        .from("insights_export_requests")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pending");
+      return clientId ? q.eq("client_id", clientId) : q;
+    })(),
+    totalsFromDatabase(admin, { prevSince, since, until, clientId }),
+    lastSignIns(),
+    portfoliosQuery,
+  ]);
+  if (walletsRes.error) console.error("[platform-usage] wallets:", walletsRes.error.message);
+  if (exportsRes.error)
+    console.error("[platform-usage] export requests:", exportsRes.error.message);
+  if (portfoliosRes?.error)
+    console.error("[platform-usage] portfolios:", portfoliosRes.error.message);
+
+  const clients = (clientsRes.data ?? []) as {
+    id: string;
+    company_name: string;
+    status: string;
+    subdomain: string | null;
+    plan: string | null;
+    created_at: string | null;
+    max_agents: number | null;
+    max_managers: number | null;
+  }[];
+
+  const usageAgents = agents.map((a): UsageAgentRow => ({
+    id: a.id,
+    clientId: a.client_id,
+    role: a.role,
+    isActive: a.is_active,
+    lastSignInAt:
+      a.auth_user_id && signIns.has(a.auth_user_id) ? iso(signIns.get(a.auth_user_id)!) : null,
+  }));
+  const totals =
+    sqlTotals ??
+    (await totalsFromRows(admin, { prevSince, until, clientId, agents: usageAgents, range }));
+
+  const report: PlatformUsageResponse = {
+    ...buildPlatformUsage(
+      {
+        clients: clients.map((c) => ({
+          id: c.id,
+          companyName: c.company_name,
+          status: c.status,
+          subdomain: c.subdomain,
+          plan: c.plan,
+          createdAt: c.created_at,
+          maxAgents: c.max_agents,
+          maxManagers: c.max_managers,
+        })),
+        agents: usageAgents,
+        totals,
+        walletByClient: new Map(
+          ((walletsRes.data ?? []) as { client_id: string; balance: number }[]).map((w) => [
+            w.client_id,
+            Number(w.balance),
+          ]),
+        ),
+        pendingExportRequests: exportsRes.count ?? 0,
+      },
+      range,
+      new Date(),
+      today,
+    ),
+    source: sqlTotals ? "database" : "rows",
+  };
+
+  if (clientId) {
+    report.users = buildUserActivity(usageAgents, totals);
+    report.portfolios = (
+      (portfoliosRes?.data ?? []) as {
+        id: string;
+        name: string;
+        lender_name: string | null;
+        total_accounts: number | null;
+        uploaded_at: string | null;
+        end_date: string | null;
+        closed_at: string | null;
+      }[]
+    ).map((p) => ({
+      id: p.id,
+      name: p.name,
+      lenderName: p.lender_name,
+      accounts: p.total_accounts ?? 0,
+      uploadedAt: p.uploaded_at,
+      endDate: p.end_date,
+      closedAt: p.closed_at,
+      // Same rule as isPortfolioEnded() in portfolio-store.ts.
+      open: !p.closed_at && !(p.end_date && p.end_date < today),
+    }));
+  }
+  return report;
+}

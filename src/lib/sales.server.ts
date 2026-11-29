@@ -167,7 +167,11 @@ function normaliseLead(r: Record<string, unknown>): SalesLeadRow {
 }
 
 export async function loadLead(id: string): Promise<SalesLeadRow | null> {
-  const { data, error } = await db().from("sales_leads").select(LEAD_COLUMNS).eq("id", id).maybeSingle();
+  const { data, error } = await db()
+    .from("sales_leads")
+    .select(LEAD_COLUMNS)
+    .eq("id", id)
+    .maybeSingle();
   if (error) throw new Error(error.message);
   return data ? normaliseLead(data as Record<string, unknown>) : null;
 }
@@ -211,15 +215,17 @@ export async function logSalesActivity(entry: {
   summary: string;
   detail?: Record<string, unknown> | null;
 }) {
-  const { error } = await db().from("sales_activity_log").insert({
-    sales_user_id: entry.salesUserId ?? null,
-    superadmin_id: entry.superadminId ?? null,
-    actor_name: entry.actorName,
-    action: entry.action,
-    lead_id: entry.leadId ?? null,
-    summary: entry.summary,
-    detail: entry.detail ?? null,
-  });
+  const { error } = await db()
+    .from("sales_activity_log")
+    .insert({
+      sales_user_id: entry.salesUserId ?? null,
+      superadmin_id: entry.superadminId ?? null,
+      actor_name: entry.actorName,
+      action: entry.action,
+      lead_id: entry.leadId ?? null,
+      summary: entry.summary,
+      detail: entry.detail ?? null,
+    });
   if (error) console.error(`[sales] activity log "${entry.action}" failed:`, error.message);
 }
 
@@ -244,7 +250,11 @@ export const listLeads = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
-    let q = db().from("sales_leads").select(LEAD_COLUMNS).order("updated_at", { ascending: false }).limit(5000);
+    let q = db()
+      .from("sales_leads")
+      .select(LEAD_COLUMNS)
+      .order("updated_at", { ascending: false })
+      .limit(5000);
     if (caller.rule.kind === "sales") {
       q = q.or(`owner_id.is.null,owner_id.eq.${caller.salesUserId}`);
     }
@@ -279,7 +289,11 @@ export const getLead = createServerFn({ method: "POST" })
     const lead = await loadLead(data.id);
     if (!lead || !canSeeLead(caller.rule, lead)) throw new Error("Lead not found.");
     const [contacts, activities, tasks] = await Promise.all([
-      db().from("sales_contacts").select("id, name, designation, phone, email").eq("lead_id", lead.id).order("created_at"),
+      db()
+        .from("sales_contacts")
+        .select("id, name, designation, phone, email")
+        .eq("lead_id", lead.id)
+        .order("created_at"),
       db()
         .from("sales_activities")
         .select("id, kind, body, actor_name, occurred_at")
@@ -311,7 +325,13 @@ const optText = (max: number) =>
     .max(max)
     .nullish()
     .transform((v) => (v ? v : null));
-const optInt = z.number().int().min(0).max(10_000_000).nullish().transform((v) => v ?? null);
+const optInt = z
+  .number()
+  .int()
+  .min(0)
+  .max(10_000_000)
+  .nullish()
+  .transform((v) => v ?? null);
 const dateKey = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -332,7 +352,12 @@ const leadFields = z.object({
   accounts_count: optInt,
   lenders: optText(300),
   deal_seats: optInt,
-  deal_monthly: z.number().min(0).max(1e10).nullish().transform((v) => v ?? null),
+  deal_monthly: z
+    .number()
+    .min(0)
+    .max(1e10)
+    .nullish()
+    .transform((v) => v ?? null),
   next_follow_up: dateKey,
   notes: optText(4000),
 });
@@ -357,7 +382,8 @@ export const createLead = createServerFn({ method: "POST" })
         .select("id, company_name, owner_id")
         .eq("phone_key", key)
         .limit(1);
-      const hit = (dup ?? [])[0] as { id: string; company_name: string; owner_id: string | null } | undefined;
+      const hit = (dup ?? [])[0] as
+        { id: string; company_name: string; owner_id: string | null } | undefined;
       if (hit) {
         return {
           ok: false as const,
@@ -473,7 +499,8 @@ async function editableLead(accessToken: string, leadId: string) {
   const caller = await requireCaller(accessToken);
   const lead = await loadLead(leadId);
   if (!lead || !canSeeLead(caller.rule, lead)) throw new Error("Lead not found.");
-  if (!canEditLead(caller.rule, lead)) throw new Error("Take this lead first — only its owner can change it.");
+  if (!canEditLead(caller.rule, lead))
+    throw new Error("Take this lead first — only its owner can change it.");
   return { caller, lead };
 }
 
@@ -554,13 +581,15 @@ export const addTask = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { caller, lead } = await editableLead(data.accessToken, data.leadId);
-    const { error } = await db().from("sales_tasks").insert({
-      lead_id: lead.id,
-      title: data.title,
-      due_date: data.dueDate,
-      assigned_to: lead.owner_id ?? caller.salesUserId,
-      created_by_name: caller.name,
-    });
+    const { error } = await db()
+      .from("sales_tasks")
+      .insert({
+        lead_id: lead.id,
+        title: data.title,
+        due_date: data.dueDate,
+        assigned_to: lead.owner_id ?? caller.salesUserId,
+        created_by_name: caller.name,
+      });
     if (error) throw new Error(error.message);
     // The earliest open task is the lead's next follow-up.
     if (!lead.next_follow_up || data.dueDate < lead.next_follow_up) {
@@ -587,7 +616,12 @@ export const completeTask = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (data.done && row) {
-      await logActivity(lead.id, "task_done", `Done: ${(row as { title: string }).title}`, caller.name);
+      await logActivity(
+        lead.id,
+        "task_done",
+        `Done: ${(row as { title: string }).title}`,
+        caller.name,
+      );
     }
     // Next follow-up = the earliest task still open.
     const { data: open } = await db()
@@ -720,7 +754,8 @@ export const createSalesUser = createServerFn({ method: "POST" })
     const { count: existingCount, error: countErr } = await admin
       .from("sales_users")
       .select("id", { count: "exact", head: true });
-    if (countErr) return { ok: false as const, error: `Could not verify setup state (${countErr.message})` };
+    if (countErr)
+      return { ok: false as const, error: `Could not verify setup state (${countErr.message})` };
 
     let superadminId: string | null = null;
     if ((existingCount ?? 0) > 0) {
@@ -864,20 +899,23 @@ export const sendLeadEmail = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { caller, lead } = await editableLead(data.accessToken, data.leadId);
-    const { sendEmails, emailConfigured } = await import("./email.server");
+    const { sendEmails, emailConfigured, salesSendOptions } = await import("./email.server");
     if (!emailConfigured()) {
       return {
         ok: false as const,
         error: "Email is not set up yet (RESEND_API_KEY / EMAIL_FROM).",
       };
     }
-    const sent = await sendEmails([
-      {
-        to: data.to,
-        subject: data.subject,
-        text: `${data.body}\n\n— ${caller.name}, SamvadX Sales\nsales@samvadx.com`,
-      },
-    ]);
+    const sent = await sendEmails(
+      [
+        {
+          to: data.to,
+          subject: data.subject,
+          text: `${data.body}\n\n— ${caller.name}, SamvadX Sales\nsales@samvadx.com`,
+        },
+      ],
+      salesSendOptions(),
+    );
     const summary = `Emailed ${data.to}: ${data.subject}`;
     await logActivity(lead.id, "email", summary, caller.name);
     await db()
