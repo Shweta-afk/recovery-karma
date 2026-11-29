@@ -32,6 +32,7 @@ import {
   FileSpreadsheet,
   Stethoscope,
   Kanban,
+  Presentation,
   Contact,
   UserPlus,
   TableProperties,
@@ -131,6 +132,7 @@ const superadminItems = [
 const salesItems = [
   { title: "Pipeline", url: "/sales", icon: Kanban },
   { title: "Leads & Prospects", url: "/sales/leads", icon: Contact },
+  { title: "Demos", url: "/sales/demos", icon: Presentation },
 ];
 const salesAdminItems = [
   { title: "Sales Team", url: "/sales/team", icon: UserPlus },

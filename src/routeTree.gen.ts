@@ -49,6 +49,7 @@ import { Route as DashboardMyReviewsRouteImport } from './routes/dashboard.my-re
 import { Route as DashboardPaymentsRouteImport } from './routes/dashboard.payments'
 import { Route as DashboardReportsRouteImport } from './routes/dashboard.reports'
 import { Route as DashboardSettingsRouteImport } from './routes/dashboard.settings'
+import { Route as DemoFeedbackTokenRouteImport } from './routes/demo-feedback.$token'
 import { Route as ManagerIndexRouteImport } from './routes/manager.index'
 import { Route as ManagerActivityRouteImport } from './routes/manager.activity'
 import { Route as ManagerAuditRouteImport } from './routes/manager.audit'
@@ -61,6 +62,7 @@ import { Route as ManagerReportsRouteImport } from './routes/manager.reports'
 import { Route as ManagerUploadRouteImport } from './routes/manager.upload'
 import { Route as SalesIndexRouteImport } from './routes/sales.index'
 import { Route as SalesActivityRouteImport } from './routes/sales.activity'
+import { Route as SalesDemosRouteImport } from './routes/sales.demos'
 import { Route as SalesLeadsRouteImport } from './routes/sales.leads'
 import { Route as SalesTeamRouteImport } from './routes/sales.team'
 import { Route as SuperadminIndexRouteImport } from './routes/superadmin.index'
@@ -278,6 +280,11 @@ const DashboardSettingsRoute = DashboardSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DemoFeedbackTokenRoute = DemoFeedbackTokenRouteImport.update({
+  id: '/demo-feedback/$token',
+  path: '/demo-feedback/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ManagerIndexRoute = ManagerIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -336,6 +343,11 @@ const SalesIndexRoute = SalesIndexRouteImport.update({
 const SalesActivityRoute = SalesActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => SalesRoute,
+} as any)
+const SalesDemosRoute = SalesDemosRouteImport.update({
+  id: '/demos',
+  path: '/demos',
   getParentRoute: () => SalesRoute,
 } as any)
 const SalesLeadsRoute = SalesLeadsRouteImport.update({
@@ -459,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/payments': typeof DashboardPaymentsRoute
   '/dashboard/reports': typeof DashboardReportsRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
+  '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
@@ -469,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/demos': typeof SalesDemosRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -523,6 +537,7 @@ export interface FileRoutesByTo {
   '/dashboard/payments': typeof DashboardPaymentsRoute
   '/dashboard/reports': typeof DashboardReportsRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
+  '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
@@ -533,6 +548,7 @@ export interface FileRoutesByTo {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/demos': typeof SalesDemosRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -594,6 +610,7 @@ export interface FileRoutesById {
   '/dashboard/payments': typeof DashboardPaymentsRoute
   '/dashboard/reports': typeof DashboardReportsRoute
   '/dashboard/settings': typeof DashboardSettingsRoute
+  '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
@@ -604,6 +621,7 @@ export interface FileRoutesById {
   '/manager/reports': typeof ManagerReportsRoute
   '/manager/upload': typeof ManagerUploadRoute
   '/sales/activity': typeof SalesActivityRoute
+  '/sales/demos': typeof SalesDemosRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
   '/sales/team': typeof SalesTeamRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -666,6 +684,7 @@ export interface FileRouteTypes {
     | '/dashboard/payments'
     | '/dashboard/reports'
     | '/dashboard/settings'
+    | '/demo-feedback/$token'
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
@@ -676,6 +695,7 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/demos'
     | '/sales/leads'
     | '/sales/team'
     | '/superadmin/activity'
@@ -730,6 +750,7 @@ export interface FileRouteTypes {
     | '/dashboard/payments'
     | '/dashboard/reports'
     | '/dashboard/settings'
+    | '/demo-feedback/$token'
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
@@ -740,6 +761,7 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/demos'
     | '/sales/leads'
     | '/sales/team'
     | '/superadmin/activity'
@@ -800,6 +822,7 @@ export interface FileRouteTypes {
     | '/dashboard/payments'
     | '/dashboard/reports'
     | '/dashboard/settings'
+    | '/demo-feedback/$token'
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
@@ -810,6 +833,7 @@ export interface FileRouteTypes {
     | '/manager/reports'
     | '/manager/upload'
     | '/sales/activity'
+    | '/sales/demos'
     | '/sales/leads'
     | '/sales/team'
     | '/superadmin/activity'
@@ -847,6 +871,7 @@ export interface RootRouteChildren {
   SuperadminRoute: typeof SuperadminRouteWithChildren
   SuperadminSetupRoute: typeof SuperadminSetupRoute
   WebphoneTestRoute: typeof WebphoneTestRoute
+  DemoFeedbackTokenRoute: typeof DemoFeedbackTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1131,6 +1156,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardSettingsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/demo-feedback/$token': {
+      id: '/demo-feedback/$token'
+      path: '/demo-feedback/$token'
+      fullPath: '/demo-feedback/$token'
+      preLoaderRoute: typeof DemoFeedbackTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/manager/': {
       id: '/manager/'
       path: '/'
@@ -1213,6 +1245,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/sales/activity'
       preLoaderRoute: typeof SalesActivityRouteImport
+      parentRoute: typeof SalesRoute
+    }
+    '/sales/demos': {
+      id: '/sales/demos'
+      path: '/demos'
+      fullPath: '/sales/demos'
+      preLoaderRoute: typeof SalesDemosRouteImport
       parentRoute: typeof SalesRoute
     }
     '/sales/leads': {
@@ -1454,6 +1493,7 @@ const SalesLeadsRouteWithChildren = SalesLeadsRoute._addFileChildren(
 
 interface SalesRouteChildren {
   SalesActivityRoute: typeof SalesActivityRoute
+  SalesDemosRoute: typeof SalesDemosRoute
   SalesLeadsRoute: typeof SalesLeadsRouteWithChildren
   SalesTeamRoute: typeof SalesTeamRoute
   SalesIndexRoute: typeof SalesIndexRoute
@@ -1461,6 +1501,7 @@ interface SalesRouteChildren {
 
 const SalesRouteChildren: SalesRouteChildren = {
   SalesActivityRoute: SalesActivityRoute,
+  SalesDemosRoute: SalesDemosRoute,
   SalesLeadsRoute: SalesLeadsRouteWithChildren,
   SalesTeamRoute: SalesTeamRoute,
   SalesIndexRoute: SalesIndexRoute,
@@ -1518,6 +1559,7 @@ const rootRouteChildren: RootRouteChildren = {
   SuperadminRoute: SuperadminRouteWithChildren,
   SuperadminSetupRoute: SuperadminSetupRoute,
   WebphoneTestRoute: WebphoneTestRoute,
+  DemoFeedbackTokenRoute: DemoFeedbackTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
