@@ -20,6 +20,7 @@ import { downloadXlsx } from "@/lib/xlsx-export";
 import { EmailReportButton } from "@/components/report-email";
 import { istDayKeyDaysAgo } from "@/lib/call-audit";
 import { buildFeedbackSheets } from "@/lib/portfolio-feedback";
+import { isLivePortfolio } from "@/lib/portfolio-live";
 import { getPortfolioFeedbackData, listFeedbackPortfolios } from "@/lib/portfolio-feedback.server";
 
 type PortfolioOption = Awaited<ReturnType<typeof listFeedbackPortfolios>>[number];
@@ -61,8 +62,10 @@ export function FeedbackFileForm() {
         .map((p) => [p.team_id as string, p.team_name ?? "Unnamed team"]),
     ).entries(),
   ];
+  // Live portfolios only (user, 2026-11-28): closed or past their end date are not offered.
   const shown = (portfolios ?? []).filter(
-    (p) => team === "all" || (team === "none" ? !p.team_id : p.team_id === team),
+    (p) =>
+      isLivePortfolio(p) && (team === "all" || (team === "none" ? !p.team_id : p.team_id === team)),
   );
 
   const allTime = !range.from && !range.to;
@@ -156,13 +159,12 @@ export function FeedbackFileForm() {
               <SelectItem key={p.id} value={p.id}>
                 {p.name}
                 {p.team_name ? ` · ${p.team_name}` : ""}
-                {p.closed_at ? " (closed)" : ""}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {portfolios?.length === 0 && (
-          <p className="text-xs text-muted-foreground">You have no portfolios yet.</p>
+        {portfolios && !portfolios.some((p) => isLivePortfolio(p)) && (
+          <p className="text-xs text-muted-foreground">You have no live portfolios.</p>
         )}
       </div>
 

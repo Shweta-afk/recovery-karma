@@ -1,3 +1,4 @@
+import { isLivePortfolio } from "@/lib/portfolio-live";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -230,7 +231,9 @@ function AuditorCalls() {
             value={portfolio}
             onChange={setPortfolio}
             all="All portfolios"
-            options={(org?.portfolios ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            options={(org?.portfolios ?? [])
+              .filter((p) => isLivePortfolio(p))
+              .map((p) => ({ value: p.id, label: p.name }))}
           />
           <Picker
             value={audit}

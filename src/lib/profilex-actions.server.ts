@@ -22,6 +22,7 @@ import {
   noteSchema,
 } from "./schemas";
 import { createServerFn } from "@tanstack/react-start";
+import { isLivePortfolio } from "./portfolio-live";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
@@ -1230,7 +1231,7 @@ export const listInsightsPortfolios = createServerFn({ method: "POST" })
     }
     const { data: rows, error } = await asCaller(data.accessToken)
       .from("portfolios")
-      .select("id, name, lender_name, product_type, closed_at")
+      .select("id, name, lender_name, product_type, closed_at, end_date")
       .order("uploaded_at", { ascending: false });
     if (error) throw appError("SX-1011", "Could not load portfolios.", error);
     return {
@@ -1240,6 +1241,7 @@ export const listInsightsPortfolios = createServerFn({ method: "POST" })
         lender: String(p.lender_name ?? ""),
         product: String(p.product_type ?? ""),
         closed: !!p.closed_at,
+        live: isLivePortfolio(p as { closed_at?: string | null; end_date?: string | null }),
       })),
     };
   });

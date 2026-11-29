@@ -1282,6 +1282,14 @@ portfolio of that team, built by the same `buildFeedbackSheets` as the download 
 `loadPortfolioFeedback` (`portfolio-feedback-data.server.ts`, shared with the download's server
 action); split into parts above 25 MB. Never includes recording links. Day/month list only loans
 worked in the period; "all" lists every loan.
+A feedback schedule may name `portfolio_ids` (`20261128_feedback_schedule_portfolios.sql`, live):
+then ONE email with just those portfolios' files (e.g. AU portfolios to the AU bank's list);
+empty = every live portfolio, one email per team. A chosen portfolio that later closes is skipped.
+**Portfolio pickers show live portfolios only (user, 2026-11-28)**: `isLivePortfolio`
+(`portfolio-live.ts`: not closed and not past `end_date`, same rule as `debtor_list`) on the
+Feedback File picker, Insights Loan ID lookup, Insights outcome filter, auditor call filter,
+the manager Portfolio page dropdown and the schedule picker. Closed portfolios stay reachable
+where that's the point: Reopen, the Portfolio table's Closed pill, Archive.
 
 ## Superadmin portal (platform owner) — rebuilt 2026-10-09
 

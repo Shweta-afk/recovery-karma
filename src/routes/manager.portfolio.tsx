@@ -1575,7 +1575,9 @@ function PortfolioOverviewPage() {
     statusFilter === "all" ||
     (statusFilter === "open" ? p.status !== "closed" : p.status === statusFilter);
   // Falls back to "all" once the picked portfolio is gone (deleted, or a team switch).
-  const pickedPortfolio = allPortfolios.filter(matchesStatus).some((p) => p.id === portfolioFilter)
+  const pickedPortfolio = allPortfolios
+    .filter((p) => matchesStatus(p) && p.status !== "closed")
+    .some((p) => p.id === portfolioFilter)
     ? portfolioFilter
     : ALL_PORTFOLIOS;
   const statusScoped = allPortfolios.filter(matchesStatus);
@@ -1697,14 +1699,15 @@ function PortfolioOverviewPage() {
               <SelectContent>
                 <SelectItem value={ALL_PORTFOLIOS}>All portfolios</SelectItem>
                 <SelectSeparator />
-                {statusScoped.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                    {p.status === "closed" && (
-                      <span className="ml-1.5 text-[10px] text-muted-foreground">Closed</span>
-                    )}
-                  </SelectItem>
-                ))}
+                {/* Live portfolios only (user, 2026-11-28); closed ones stay in the table under
+                    the Closed pill. */}
+                {statusScoped
+                  .filter((p) => p.status !== "closed")
+                  .map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
