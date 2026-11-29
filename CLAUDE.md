@@ -889,6 +889,14 @@ ID" sheet + "All fields" sheet (every flattened field of every lookup). Fields a
 KEY NAME across the whole response, so the skip-tracing bundle and standalone services share one
 extractor.
 
+**Insights downloads switch (user, 2026-11-29).** Superadmin → company → Insights card → "Allow
+downloading Insights data" (`profilex_settings.downloads_allowed`, default true,
+`migrations/20261129_insights_downloads_switch.sql`, live). Off = nobody in the company can
+download Insights: `getInsightsPdf`, `downloadCibilReport`, `requestLookupExport` and
+`getPortfolioLookupExport` refuse (`requireInsightsDownloads`, `insights-downloads.server.ts`),
+the PDF / CIBIL Download buttons hide (`useInsightsDownloadsAllowed`) and the Lookup Excel shows a
+note; results stay on screen. Separate from "Direct Excel download" below, which only skips the
+request step.
 **That Excel is request-only for companies** (`migrations/20260927_insights_export_requests.sql`).
 A company admin/manager clicks Request → a superadmin approves/declines on **Superadmin → Insights
 Activity → Excel requests** → approval opens that portfolio's download for 7 days (requester is
@@ -1035,7 +1043,7 @@ Two places generate plausible figures that are not observations. Both are labell
 do not quietly promote either to fact.
 
 - **Time is counted 08:00–20:00 IST only (user, 2026-11-27: "timing should be recorded from morning 8 to evening 8").** `getAgentTimeStats` clamps status intervals to that window (`workWindow`, `WORK_START_HOUR`/`WORK_END_HOUR`) and drops calls outside it, so logged-in, idle, break, ringing, wrap-up, talk and login/logout all agree on every screen (leaderboard, By Team, Team Activity, agent dashboard, Reports). Raw call logs and the status log are untouched; this only changes what is summed. Tested in `scripts/agent-time-window.test.ts`.
-- **A company's fixed break is cut out of time stats (user, 2026-11-28; Axiotta 1:10–2:30 pm = 13:10–14:30).** `clients.fixed_break_start/_end` ("HH:MM" IST, `migrations/20261128_company_fixed_break.sql`; Axiotta's values were set by hand, live), read in `auth.tsx` with the profile (`AuthUser.fixedBreak`; old cached profiles refetch) and handed to `setFixedBreak` — module state in `agent-time-stats.ts`, so every screen that calls `getAgentTimeStats` applies it. Signed-in, picked-break and idle time exclude that window; it is reported on its own as `lunchSeconds` (the part of it the agent's day reached, up to now). Calls saved inside it still count as talk/ring/wrap but are not taken off idle. No UI to edit it yet — set the two columns in SQL. **The agent report's time section (`reports/agent-time-breakdown.tsx`) is built so agents can check it**: Talking + Ringing + Wrap-up + Break + Idle = Signed in, a plain-English line for each, the counting rules stated on the page, and the last day's sign-in segments and call-by-call list. If calls outlast recorded sign-in, signed-in is raised to match and says so.
+- **A company's fixed break is cut out of time stats (user, 2026-11-28; Axiotta 1:10–2:30 pm = 13:10–14:30).** `clients.fixed_break_start/_end` ("HH:MM" IST, `migrations/20261128_company_fixed_break.sql`; Axiotta's values were set by hand, live), read in `auth.tsx` with the profile (`AuthUser.fixedBreak`; old cached profiles refetch) and handed to `setFixedBreak` — module state in `agent-time-stats.ts`, so every screen that calls `getAgentTimeStats` applies it. Signed-in, picked-break and idle time exclude that window; it is reported on its own as `lunchSeconds` (the part of it the agent's day reached, up to now). Calls saved inside it still count as talk/ring/wrap but are not taken off idle. **Admins set the shift and the break on Admin → Settings → Shift & break** (`WorkScheduleCard`, server `work-schedule.server.ts`, rules `work-schedule.ts`): `clients.shift_start/_end` ("HH:MM" IST, `migrations/20261128_company_shift_hours.sql`, live; NULL = 08:00–20:00) feed `setWorkShift`, which `workWindow` uses — so every time figure follows the company's shift. Other users pick a change up within the 2-min profile cache. **The agent report's time section (`reports/agent-time-breakdown.tsx`) is built so agents can check it**: Talking + Ringing + Wrap-up + Break + Idle = Signed in, a plain-English line for each, the counting rules stated on the page, and the last day's sign-in segments and call-by-call list. If calls outlast recorded sign-in, signed-in is raised to match and says so.
 - **`agent-time-stats.ts` is MEASURED since 2026-08-30** (this note said "seeded RNG" until
   2026-11-21 — stale). Talk = `call_logs.duration_seconds`, ring = `ring_seconds` (dial → answer),
   wrap = `wrap_seconds` (call ended on screen → disposition saved, `dashboard.call-queue.tsx`),
@@ -1216,6 +1224,10 @@ Admin → Users, not counted against agent/manager seats.
   pins it), Date-wise Feedback (a column per date), All Feedback, Summary. Access is enforced in
   `portfolioScope`: a manager gets portfolios with their `manager_id` or one of their teams, not
   everything RLS shows them; admins (`/admin/feedback-file`) and auditors get the whole company.
+- **Closed portfolios (user, 2026-11-29):** the Feedback File page's picker lists OPEN portfolios
+  only (`closed_at` NULL); a closed portfolio's file is downloaded from its Portfolio Overview
+  header (`ClosedFeedbackButton` → `FeedbackFileForm fixedPortfolioId`). Same server checks.
+  Auditors have no Portfolio Overview, so they can't reach closed portfolios' files any more.
 - **Feedback File wording (user, 2026-11-10).** Generation Date/Amount = the loan's FIRST PTP: the
   PTP date moves when a promise is renewed, the generation date never does, whatever period the
   file covers (`firstPtpBy`, `earlierPtps`). Date-wise Feedback has a Code and a Feedback column per
@@ -1690,6 +1702,16 @@ Backfilled 2026-11-28 from bank_reported payments: 123 accounts dated, 14 earlie
 left no date, so ~1,000 paid accounts have none. **Paid files can be uploaded to a CLOSED portfolio
 too** (user, 2026-11-28) — the bank's file often arrives after the cycle ends; it only marks
 accounts paid and records payments (RLS `debtors_update` has no closed check).
+**Paid-file rules (user, 2026-11-29):** a Paid Date column is required and a row without a
+readable, non-future date is rejected (`parsePaidDate`, `paid-date.ts`, tested in
+`scripts/paid-date.test.ts`; day-first, Excel serials ok); the payment's `received_at` is that
+date (midday IST), not the upload time. **Each file is the current state (user, 2026-11-29: "uploaded every day … just to update"):** for
+every loan in the file, its earlier `bank_reported` payments (on every debtor row of that loan in
+the portfolio) are deleted by `clearBankReportedPayments` (`paid-file.server.ts`, service role —
+managers have no DELETE on payments) and the file's rows written; loans not in the file are
+untouched; a row repeating loan + amount + date in one file counts once (different
+amounts = separate instalments). Before this, re-uploads of the August files double-counted
+~₹2.34 lakh on 29 Axiotta accounts; cleaned 2026-11-29 (user: keep only the most recent paid file per loan): 33 payment rows deleted, originals in `payments_paidfile_dup_backup_20261129`.
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent

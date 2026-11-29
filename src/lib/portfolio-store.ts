@@ -799,6 +799,9 @@ export interface BulkPaidRow {
    * figures at all — in that case the account is still marked paid, but no payments row is
    * written, because there is no amount to record. */
   amount?: number;
+  /** "YYYY-MM-DD" IST, the day the bank says it was paid (parsePaidDate). A row without one is
+   * never applied (user, 2026-11-29). */
+  paidOn: string | null;
 }
 
 export const PAID_FILES_UPDATED = "paid-files-updated";
@@ -893,8 +896,10 @@ export interface BulkPaidResult {
   skippedAlreadyPaid: number;
   /** Amount on rows whose loan id isn't in this portfolio at all. */
   skippedNotFound: number;
-  /** Loan ids appearing more than once in the file. Each occurrence is recorded separately,
-   * so these INFLATE the portal total — the opposite failure, and worth seeing. */
+  /** Rows with no readable paid date — never applied. */
+  noDate: number;
+  /** Loan ids appearing more than once in the file. Only the first row counts; the rest are
+   * skipped (their amount is in skippedAlreadyPaid). */
   duplicateRefs: number;
 }
 
@@ -923,13 +928,25 @@ export async function applyBulkPaidFile(
   );
   if (exErr) throw exErr;
 
-  const byLoanRef = new Map(
-    (existing ?? [])
-      .filter((d) => d.loan_reference)
-      .map((d) => [(d.loan_reference as string).trim().toLowerCase(), d]),
-  );
+  const byLoanRef = new Map<string, { id: string; status: string }>();
+  // Every debtor row of a loan in this portfolio (a loan uploaded twice has two), so replacing
+  // its bank payments clears all of them.
+  const rowsOfLoan = new Map<string, string[]>();
+  for (const d of existing ?? []) {
+    if (!d.loan_reference) continue;
+    const ref = (d.loan_reference as string).trim().toLowerCase();
+    rowsOfLoan.set(ref, [...(rowsOfLoan.get(ref) ?? []), d.id as string]);
+    const cur = byLoanRef.get(ref);
+    // Prefer the live row over a removed one.
+    if (!cur || (cur.status === "removed" && d.status !== "removed"))
+      byLoanRef.set(ref, { id: d.id as string, status: d.status as string });
+  }
 
-  const toMark: { id: string; amount?: number }[] = [];
+  // The daily file is the CURRENT state (user, 2026-11-29): for each loan it lists, this file's
+  // payments replace the bank-reported payments of earlier files — nothing accumulates.
+  const toMark: { id: string; amount?: number; paidOn: string; wasPaid: boolean }[] = [];
+  const replaceIds = new Set<string>();
+  let noDate = 0;
   let alreadyPaid = 0;
   let notFound = 0;
   let skippedAlreadyPaid = 0;
@@ -937,11 +954,23 @@ export async function applyBulkPaidFile(
   let duplicateRefs = 0;
   const fileTotal = rows.reduce((sum, r) => sum + (r.amount ?? 0), 0);
   const seenRefs = new Set<string>();
+  const seenLoans = new Set<string>();
 
   for (const r of rows) {
     const ref = r.loanReference.trim().toLowerCase();
-    if (seenRefs.has(ref)) duplicateRefs++;
-    seenRefs.add(ref);
+    if (!r.paidOn) {
+      noDate++;
+      continue;
+    }
+    // The same loan with the same amount and date twice in one file is one payment. The same
+    // loan with DIFFERENT amounts is kept: banks list two instalments as two rows.
+    const rowKey = `${ref}#${r.amount ?? ""}#${r.paidOn}`;
+    if (seenRefs.has(rowKey)) {
+      duplicateRefs++;
+      skippedAlreadyPaid += r.amount ?? 0;
+      continue;
+    }
+    seenRefs.add(rowKey);
 
     const debtor = byLoanRef.get(ref);
     if (!debtor) {
@@ -949,15 +978,25 @@ export async function applyBulkPaidFile(
       skippedNotFound += r.amount ?? 0;
       continue;
     }
-    if (debtor.status === "paid") {
-      alreadyPaid++;
-      skippedAlreadyPaid += r.amount ?? 0;
-      continue;
+    const wasPaid = debtor.status === "paid";
+    if (!seenLoans.has(ref)) {
+      seenLoans.add(ref);
+      if (wasPaid) alreadyPaid++;
+      for (const id of rowsOfLoan.get(ref) ?? []) replaceIds.add(id);
     }
-    toMark.push({ id: debtor.id as string, amount: r.amount });
+    toMark.push({ id: debtor.id, amount: r.amount, paidOn: r.paidOn, wasPaid });
   }
 
-  const reconciliation = { fileTotal, skippedAlreadyPaid, skippedNotFound, duplicateRefs };
+  // Clear earlier files' bank payments on the loans this file lists, before writing its own.
+  if (toMark.length) {
+    const { clearBankReportedPayments } = await import("./paid-file.server");
+    const { getAccessToken } = await import("./access-token");
+    await clearBankReportedPayments({
+      data: { accessToken: await getAccessToken(), portfolioId, debtorIds: [...replaceIds] },
+    });
+  }
+
+  const reconciliation = { fileTotal, skippedAlreadyPaid, skippedNotFound, duplicateRefs, noDate };
   const uploadedAt = new Date().toISOString();
   // Every upload is recorded with its date (user, 2026-11-28), even one that marked nothing —
   // "we uploaded it on the 25th" must be checkable. Best-effort: a missing table (code deployed
@@ -1001,20 +1040,20 @@ export async function applyBulkPaidFile(
   for (let i = 0; i < toMark.length; i += CHUNK_SIZE) {
     const chunk = toMark.slice(i, i + CHUNK_SIZE);
 
-    const { error: updateErr } = await supabase
-      .from("debtors")
-      .update({ status: "paid", paid_reported_at: now } as never)
-      .in(
-        "id",
-        chunk.map((c) => c.id),
-      );
-    if (updateErr) throw updateErr;
+    const fresh = [...new Set(chunk.filter((c) => !c.wasPaid).map((c) => c.id))];
+    if (fresh.length) {
+      const { error: updateErr } = await supabase
+        .from("debtors")
+        .update({ status: "paid", paid_reported_at: now } as never)
+        .in("id", fresh);
+      if (updateErr) throw updateErr;
+    }
 
     // Only rows that actually carry a figure become payments. Previously every matched row
     // did, so a file listing the whole book — the only way to use this before the amount
     // column became optional — filled the payments table with ₹0 rows.
     const priced = chunk.flatMap((c) =>
-      c.amount != null && c.amount > 0 ? [{ id: c.id, amount: c.amount }] : [],
+      c.amount != null && c.amount > 0 ? [{ id: c.id, amount: c.amount, paidOn: c.paidOn }] : [],
     );
     if (priced.length) {
       const { error: payErr } = await supabase.from("payments").insert(
@@ -1026,7 +1065,8 @@ export async function applyBulkPaidFile(
           payment_type: "full" as const,
           source: "bank_reported" as const,
           notes: "Reported paid via bank file upload",
-          received_at: now,
+          // The bank's paid date (midday IST, so it lands on that IST day), not the upload time.
+          received_at: `${c.paidOn}T12:00:00+05:30`,
         })),
       );
       if (payErr) throw payErr;

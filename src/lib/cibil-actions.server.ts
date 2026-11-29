@@ -31,6 +31,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
 import type { Json } from "./database.types";
 import { enforceRateLimit } from "./rate-limit.server";
+import { requireInsightsDownloads } from "./insights-downloads.server";
 import { loadSettings, type ProfilexSettings } from "./profilex-actions.server";
 import { normalisePhone } from "./profilex/billing";
 import { CIBIL_SERVICE, getService, priceFor } from "./profilex/catalogue";
@@ -698,6 +699,9 @@ export const downloadCibilReport = createServerFn({ method: "POST" })
     z.object({ accessToken: tokenSchema, reportId: idSchema }).parse(d),
   )
   .handler(async ({ data }) => {
+    const caller = await verifyCaller(data.accessToken);
+    if (!caller) throw new Error("Not authenticated");
+    await requireInsightsDownloads(caller.clientId);
     const row = await loadVisibleReport(
       data.accessToken,
       data.reportId,
