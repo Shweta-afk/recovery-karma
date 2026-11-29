@@ -1,3 +1,5 @@
+import { todayIstKey } from "@/lib/date-filter";
+import { parsePaidDate } from "@/lib/paid-date";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -1049,6 +1051,14 @@ const LOAN_ID_ALIASES = [
   "account_no",
   "lan",
 ];
+const PAID_DATE_ALIASES = [
+  "paid_date",
+  "payment_date",
+  "paiddate",
+  "date_of_payment",
+  "txn_date",
+  "date",
+];
 const PAID_AMOUNT_ALIASES = ["amount", "paid_amount", "paidamount", "paid", "settled_amount"];
 /** Sentinel for "this file has no amount column" — Radix Select cannot hold an empty value. */
 const NO_AMOUNT_COL = "__none__";
@@ -1078,6 +1088,7 @@ function BulkPaidUploadDialog({
   const [rows, setRows] = useState<string[][]>([]);
   const [loanIdCol, setLoanIdCol] = useState("");
   const [amountCol, setAmountCol] = useState(NO_AMOUNT_COL);
+  const [dateCol, setDateCol] = useState("");
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<BulkPaidResult | null>(null);
 
@@ -1087,6 +1098,7 @@ function BulkPaidUploadDialog({
     setRows([]);
     setLoanIdCol("");
     setAmountCol(NO_AMOUNT_COL);
+    setDateCol("");
     setResult(null);
   };
 
@@ -1119,6 +1131,7 @@ function BulkPaidUploadDialog({
       setRows(r);
       setLoanIdCol(guessColumn(h, LOAN_ID_ALIASES));
       setAmountCol(guessColumn(h, PAID_AMOUNT_ALIASES) || NO_AMOUNT_COL);
+      setDateCol(guessColumn(h, PAID_DATE_ALIASES));
       setFileName(file.name);
       setResult(null);
       toast.success(`Parsed ${r.length} rows from ${file.name}`);
@@ -1131,7 +1144,13 @@ function BulkPaidUploadDialog({
       toast.error("Pick the Loan/Account ID column");
       return;
     }
+    if (!dateCol) {
+      toast.error("Pick the Paid Date column — a paid file without paid dates is not accepted");
+      return;
+    }
     const idIdx = headers.indexOf(loanIdCol);
+    const dateIdx = headers.indexOf(dateCol);
+    const today = todayIstKey();
     // Amount is optional: the bank's file is often just the list of loan IDs that paid.
     const amtIdx = amountCol === NO_AMOUNT_COL ? -1 : headers.indexOf(amountCol);
     const parsed: BulkPaidRow[] = rows
@@ -1143,6 +1162,7 @@ function BulkPaidUploadDialog({
           // undefined, not 0 — a blank or unparseable cell means "amount unknown", and
           // applyBulkPaidFile writes no payments row for it rather than a ₹0 one.
           amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+          paidOn: parsePaidDate(r[dateIdx], today),
         };
       })
       .filter((r) => r.loanReference);
@@ -1156,7 +1176,8 @@ function BulkPaidUploadDialog({
           (res.withAmount ? ` · ${res.withAmount} with an amount` : "") +
           (res.withoutAmount ? ` · ${res.withoutAmount} without` : "") +
           (res.alreadyPaid ? ` · ${res.alreadyPaid} already paid` : "") +
-          (res.notFound ? ` · ${res.notFound} not found in this portfolio` : ""),
+          (res.notFound ? ` · ${res.notFound} not found in this portfolio` : "") +
+          (res.noDate ? ` · ${res.noDate} rejected (no paid date)` : ""),
       );
     } catch (e) {
       toast.error(errorText(e, "Failed to apply the paid file"));
@@ -1184,7 +1205,8 @@ function BulkPaidUploadDialog({
           be nothing but loan IDs. A row without an amount is still marked paid, it just records no
           payment figure — rows with a blank or ₹0 amount no longer create ₹0 payment entries.
           Bank-reported payments are never credited to an agent, and already-paid debtors are
-          skipped, so re-uploading the same file is safe.
+          skipped, so re-uploading the same file is safe.{" "}
+          <strong>Every row needs a paid date</strong>— rows without one are rejected.
         </p>
 
         {!headers.length ? (
@@ -1192,7 +1214,7 @@ function BulkPaidUploadDialog({
             <Upload className="h-6 w-6 text-muted-foreground" />
             <span className="text-sm text-foreground font-medium">Click to upload CSV</span>
             <span className="text-xs text-muted-foreground">
-              Two columns: Loan/Account ID, Paid Amount
+              Columns: Loan/Account ID, Paid Date (required), Paid Amount
             </span>
             <input
               type="file"
@@ -1251,6 +1273,22 @@ function BulkPaidUploadDialog({
               </div>
             </div>
 
+            <div className="space-y-1">
+              <Label className="text-xs">Paid Date column (required)</Label>
+              <Select value={dateCol} onValueChange={setDateCol}>
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue placeholder="Select column…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {headers.map((h) => (
+                    <SelectItem key={h} value={h}>
+                      {h}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
             <p className="text-xs text-muted-foreground">{rows.length} rows ready to match.</p>
 
             {result && (
@@ -1288,11 +1326,17 @@ function BulkPaidUploadDialog({
                         </span>
                       </div>
                     )}
+                    {result.noDate > 0 && (
+                      <div className="text-destructive">
+                        {result.noDate} row{result.noDate === 1 ? "" : "s"} rejected — no readable
+                        paid date (blank, unreadable or in the future).
+                      </div>
+                    )}
                     {result.duplicateRefs > 0 && (
                       <div className="text-warning-foreground">
                         {result.duplicateRefs} duplicate loan ID
-                        {result.duplicateRefs === 1 ? "" : "s"} (same loan, same amount) in the file — counted once, the
-                        repeats were skipped.
+                        {result.duplicateRefs === 1 ? "" : "s"} (same loan, same amount) in the file
+                        — counted once, the repeats were skipped.
                       </div>
                     )}
                     {result.recorded !== result.fileTotal && (

@@ -1639,6 +1639,13 @@ Backfilled 2026-11-28 from bank_reported payments: 123 accounts dated, 14 earlie
 left no date, so ~1,000 paid accounts have none. **Paid files can be uploaded to a CLOSED portfolio
 too** (user, 2026-11-28) — the bank's file often arrives after the cycle ends; it only marks
 accounts paid and records payments (RLS `debtors_update` has no closed check).
+**Paid-file rules (user, 2026-11-29):** a Paid Date column is required and a row without a
+readable, non-future date is rejected (`parsePaidDate`, `paid-date.ts`, tested in
+`scripts/paid-date.test.ts`; day-first, Excel serials ok); the payment's `received_at` is that
+date (midday IST), not the upload time. An account that already has a `bank_reported` payment
+never gets another; a row repeating loan + amount + date in one file counts once (different
+amounts = separate instalments). Before this, re-uploads of the August files double-counted
+~₹2.34 lakh on ~29 Axiotta accounts (not cleaned up as of 2026-11-29).
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent
