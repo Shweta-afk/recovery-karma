@@ -1291,7 +1291,7 @@ function BulkPaidUploadDialog({
                     {result.duplicateRefs > 0 && (
                       <div className="text-warning-foreground">
                         {result.duplicateRefs} duplicate loan ID
-                        {result.duplicateRefs === 1 ? "" : "s"} in the file — counted once, the
+                        {result.duplicateRefs === 1 ? "" : "s"} (same loan, same amount) in the file — counted once, the
                         repeats were skipped.
                       </div>
                     )}

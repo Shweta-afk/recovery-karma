@@ -953,13 +953,15 @@ export async function applyBulkPaidFile(
 
   for (const r of rows) {
     const ref = r.loanReference.trim().toLowerCase();
-    // The same loan twice in one file counts once (the first row), never twice.
-    if (seenRefs.has(ref)) {
+    // The same loan with the same amount twice in one file is one payment, not two. The same
+    // loan with DIFFERENT amounts is kept: banks list two instalments as two rows.
+    const rowKey = `${ref}#${r.amount ?? ""}`;
+    if (seenRefs.has(rowKey)) {
       duplicateRefs++;
       skippedAlreadyPaid += r.amount ?? 0;
       continue;
     }
-    seenRefs.add(ref);
+    seenRefs.add(rowKey);
 
     const debtor = byLoanRef.get(ref);
     if (!debtor) {
