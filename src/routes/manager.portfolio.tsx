@@ -1175,7 +1175,7 @@ function BulkPaidUploadDialog({
         `${res.matched} debtor${res.matched === 1 ? "" : "s"} marked paid` +
           (res.withAmount ? ` · ${res.withAmount} with an amount` : "") +
           (res.withoutAmount ? ` · ${res.withoutAmount} without` : "") +
-          (res.alreadyPaid ? ` · ${res.alreadyPaid} already paid` : "") +
+          (res.alreadyPaid ? ` · ${res.alreadyPaid} already paid, updated` : "") +
           (res.notFound ? ` · ${res.notFound} not found in this portfolio` : "") +
           (res.noDate ? ` · ${res.noDate} rejected (no paid date)` : ""),
       );
@@ -1204,8 +1204,9 @@ function BulkPaidUploadDialog({
           The amount column is optional: leave it as &ldquo;No amount column&rdquo; and the file can
           be nothing but loan IDs. A row without an amount is still marked paid, it just records no
           payment figure — rows with a blank or ₹0 amount no longer create ₹0 payment entries.
-          Bank-reported payments are never credited to an agent, and already-paid debtors are
-          skipped, so re-uploading the same file is safe.{" "}
+          Bank-reported payments are never credited to an agent. Each upload is the bank's current
+          picture: for every loan in the file, its payments replace the ones from earlier paid
+          files, so uploading every day (or the same file twice) never adds anything twice.{" "}
           <strong>Every row needs a paid date</strong>— rows without one are rejected.
         </p>
 
@@ -1310,7 +1311,7 @@ function BulkPaidUploadDialog({
                     </div>
                     {result.skippedAlreadyPaid > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Skipped — already marked paid</span>
+                        <span className="text-muted-foreground">Skipped — repeated rows in the file</span>
                         <span className="tabular-nums text-warning-foreground">
                           −{formatINR(result.skippedAlreadyPaid)}
                         </span>
@@ -1360,7 +1361,7 @@ function BulkPaidUploadDialog({
                 )}
                 {result.alreadyPaid > 0 && (
                   <div className="text-muted-foreground">
-                    {result.alreadyPaid} were already paid — skipped
+                    {result.alreadyPaid} were already paid — their amounts were updated to this file's
                   </div>
                 )}
                 {result.notFound > 0 && (

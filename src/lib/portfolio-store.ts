@@ -928,26 +928,24 @@ export async function applyBulkPaidFile(
   );
   if (exErr) throw exErr;
 
-  const byLoanRef = new Map(
-    (existing ?? [])
-      .filter((d) => d.loan_reference)
-      .map((d) => [(d.loan_reference as string).trim().toLowerCase(), d]),
-  );
-
-  // Accounts that already carry a bank-reported payment: a later file never adds a second one
-  // (user, 2026-11-29 — re-uploads had counted ₹2.3 lakh twice on 29 accounts).
-  const ids = (existing ?? []).map((d) => d.id as string);
-  const alreadyReported = new Set<string>();
-  for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
-    const { data: pays } = await supabase
-      .from("payments")
-      .select("debtor_id")
-      .eq("source", "bank_reported")
-      .in("debtor_id", ids.slice(i, i + CHUNK_SIZE));
-    for (const p of pays ?? []) if (p.debtor_id) alreadyReported.add(p.debtor_id as string);
+  const byLoanRef = new Map<string, { id: string; status: string }>();
+  // Every debtor row of a loan in this portfolio (a loan uploaded twice has two), so replacing
+  // its bank payments clears all of them.
+  const rowsOfLoan = new Map<string, string[]>();
+  for (const d of existing ?? []) {
+    if (!d.loan_reference) continue;
+    const ref = (d.loan_reference as string).trim().toLowerCase();
+    rowsOfLoan.set(ref, [...(rowsOfLoan.get(ref) ?? []), d.id as string]);
+    const cur = byLoanRef.get(ref);
+    // Prefer the live row over a removed one.
+    if (!cur || (cur.status === "removed" && d.status !== "removed"))
+      byLoanRef.set(ref, { id: d.id as string, status: d.status as string });
   }
 
-  const toMark: { id: string; amount?: number; paidOn: string }[] = [];
+  // The daily file is the CURRENT state (user, 2026-11-29): for each loan it lists, this file's
+  // payments replace the bank-reported payments of earlier files — nothing accumulates.
+  const toMark: { id: string; amount?: number; paidOn: string; wasPaid: boolean }[] = [];
+  const replaceIds = new Set<string>();
   let noDate = 0;
   let alreadyPaid = 0;
   let notFound = 0;
@@ -956,6 +954,7 @@ export async function applyBulkPaidFile(
   let duplicateRefs = 0;
   const fileTotal = rows.reduce((sum, r) => sum + (r.amount ?? 0), 0);
   const seenRefs = new Set<string>();
+  const seenLoans = new Set<string>();
 
   for (const r of rows) {
     const ref = r.loanReference.trim().toLowerCase();
@@ -963,7 +962,7 @@ export async function applyBulkPaidFile(
       noDate++;
       continue;
     }
-    // The same loan with the same amount twice in one file is one payment, not two. The same
+    // The same loan with the same amount and date twice in one file is one payment. The same
     // loan with DIFFERENT amounts is kept: banks list two instalments as two rows.
     const rowKey = `${ref}#${r.amount ?? ""}#${r.paidOn}`;
     if (seenRefs.has(rowKey)) {
@@ -979,12 +978,22 @@ export async function applyBulkPaidFile(
       skippedNotFound += r.amount ?? 0;
       continue;
     }
-    if (debtor.status === "paid" || alreadyReported.has(debtor.id as string)) {
-      alreadyPaid++;
-      skippedAlreadyPaid += r.amount ?? 0;
-      continue;
+    const wasPaid = debtor.status === "paid";
+    if (!seenLoans.has(ref)) {
+      seenLoans.add(ref);
+      if (wasPaid) alreadyPaid++;
+      for (const id of rowsOfLoan.get(ref) ?? []) replaceIds.add(id);
     }
-    toMark.push({ id: debtor.id as string, amount: r.amount, paidOn: r.paidOn });
+    toMark.push({ id: debtor.id, amount: r.amount, paidOn: r.paidOn, wasPaid });
+  }
+
+  // Clear earlier files' bank payments on the loans this file lists, before writing its own.
+  if (toMark.length) {
+    const { clearBankReportedPayments } = await import("./paid-file.server");
+    const { getAccessToken } = await import("./access-token");
+    await clearBankReportedPayments({
+      data: { accessToken: await getAccessToken(), portfolioId, debtorIds: [...replaceIds] },
+    });
   }
 
   const reconciliation = { fileTotal, skippedAlreadyPaid, skippedNotFound, duplicateRefs, noDate };
@@ -1031,14 +1040,14 @@ export async function applyBulkPaidFile(
   for (let i = 0; i < toMark.length; i += CHUNK_SIZE) {
     const chunk = toMark.slice(i, i + CHUNK_SIZE);
 
-    const { error: updateErr } = await supabase
-      .from("debtors")
-      .update({ status: "paid", paid_reported_at: now } as never)
-      .in(
-        "id",
-        chunk.map((c) => c.id),
-      );
-    if (updateErr) throw updateErr;
+    const fresh = [...new Set(chunk.filter((c) => !c.wasPaid).map((c) => c.id))];
+    if (fresh.length) {
+      const { error: updateErr } = await supabase
+        .from("debtors")
+        .update({ status: "paid", paid_reported_at: now } as never)
+        .in("id", fresh);
+      if (updateErr) throw updateErr;
+    }
 
     // Only rows that actually carry a figure become payments. Previously every matched row
     // did, so a file listing the whole book — the only way to use this before the amount

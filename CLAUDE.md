@@ -1642,8 +1642,11 @@ accounts paid and records payments (RLS `debtors_update` has no closed check).
 **Paid-file rules (user, 2026-11-29):** a Paid Date column is required and a row without a
 readable, non-future date is rejected (`parsePaidDate`, `paid-date.ts`, tested in
 `scripts/paid-date.test.ts`; day-first, Excel serials ok); the payment's `received_at` is that
-date (midday IST), not the upload time. An account that already has a `bank_reported` payment
-never gets another; a row repeating loan + amount + date in one file counts once (different
+date (midday IST), not the upload time. **Each file is the current state (user, 2026-11-29: "uploaded every day … just to update"):** for
+every loan in the file, its earlier `bank_reported` payments (on every debtor row of that loan in
+the portfolio) are deleted by `clearBankReportedPayments` (`paid-file.server.ts`, service role —
+managers have no DELETE on payments) and the file's rows written; loans not in the file are
+untouched; a row repeating loan + amount + date in one file counts once (different
 amounts = separate instalments). Before this, re-uploads of the August files double-counted
 ~₹2.34 lakh on 29 Axiotta accounts; cleaned 2026-11-29 (user: keep only the most recent paid file per loan): 33 payment rows deleted, originals in `payments_paidfile_dup_backup_20261129`.
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
