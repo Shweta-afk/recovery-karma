@@ -166,13 +166,13 @@ function normaliseLead(r: Record<string, unknown>): SalesLeadRow {
   };
 }
 
-async function loadLead(id: string): Promise<SalesLeadRow | null> {
+export async function loadLead(id: string): Promise<SalesLeadRow | null> {
   const { data, error } = await db().from("sales_leads").select(LEAD_COLUMNS).eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? normaliseLead(data as Record<string, unknown>) : null;
 }
 
-async function logActivity(
+export async function logActivity(
   leadId: string,
   kind: string,
   body: string | null,
@@ -191,7 +191,7 @@ async function logActivity(
   if (error) console.error("[sales] could not log activity:", error.message);
 }
 
-async function salesPeople(): Promise<SalesPerson[]> {
+export async function salesPeople(): Promise<SalesPerson[]> {
   const { data, error } = await db()
     .from("sales_users")
     .select("id, name, email, phone, is_active")
@@ -223,7 +223,7 @@ export async function logSalesActivity(entry: {
   if (error) console.error(`[sales] activity log "${entry.action}" failed:`, error.message);
 }
 
-function actorIds(caller: VerifiedSalesCaller) {
+export function actorIds(caller: VerifiedSalesCaller) {
   return { salesUserId: caller.salesUserId, superadminId: caller.superadminId };
 }
 

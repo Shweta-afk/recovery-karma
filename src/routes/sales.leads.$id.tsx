@@ -48,6 +48,7 @@ import {
 } from "@/lib/sales/sales-rules";
 import { fmtDate, fmtDateTime, fmtMoney, personName } from "@/lib/sales/sales-store";
 import { todayIstKey } from "@/lib/date-filter";
+import { LeadDemosCard } from "@/components/sales/lead-demos-card";
 
 export const Route = createFileRoute("/sales/leads/$id")({
   head: () => ({ meta: [{ title: "Lead · SamvadX Sales" }] }),
@@ -132,6 +133,7 @@ function SalesLeadPage() {
         <div className="space-y-4 lg:col-span-2">
           <LeadDetailsCard lead={lead} people={people} canEdit={canEdit} me={me} reload={reload} />
           <ContactsCard lead={lead} contacts={contacts} canEdit={canEdit} reload={reload} />
+          <LeadDemosCard lead={lead} contacts={contacts} people={people} onChanged={reload} />
           <TimelineCard lead={lead} activities={activities} canEdit={canEdit} reload={reload} />
         </div>
         <div className="space-y-4">
