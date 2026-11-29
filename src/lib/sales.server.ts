@@ -15,6 +15,7 @@ import { tokenHasEmailOtp } from "./login-otp";
 import {
   canAssign,
   canEditLead,
+  furthestAfter,
   canSeeLead,
   isSalesSource,
   isSalesStage,
@@ -119,10 +120,11 @@ export interface SalesLeadRow {
   created_at: string;
   updated_at: string;
   stage_changed_at: string;
+  furthest_stage: string;
 }
 
 const LEAD_COLUMNS =
-  "id, company_name, contact_name, phone, email, city, state, source, stage, qualified, owner_id, agents_count, agents_band, accounts_count, lenders, deal_seats, deal_monthly, next_follow_up, lost_reason, notes, website_page, client_id, created_by_name, created_at, updated_at, stage_changed_at";
+  "id, company_name, contact_name, phone, email, city, state, source, stage, qualified, owner_id, agents_count, agents_band, accounts_count, lenders, deal_seats, deal_monthly, next_follow_up, lost_reason, notes, website_page, client_id, created_by_name, created_at, updated_at, stage_changed_at, furthest_stage";
 
 export interface SalesPerson {
   id: string;
@@ -180,9 +182,13 @@ export async function logActivity(
   leadId: string,
   kind: string,
   body: string | null,
-  actorName: string | null,
+  /** Who did it: a signed-in caller (name + sales_users id, for per-person reports) or a plain
+   *  label such as "Demo feedback form". */
+  actor: string | { name: string; salesUserId: string | null } | null,
   occurredAt?: string,
 ) {
+  const actorName = typeof actor === "string" || actor === null ? actor : actor.name;
+  const actorSalesId = actor && typeof actor === "object" ? actor.salesUserId : null;
   const { error } = await db()
     .from("sales_activities")
     .insert({
@@ -190,6 +196,7 @@ export async function logActivity(
       kind,
       body,
       actor_name: actorName,
+      actor_sales_id: actorSalesId,
       ...(occurredAt ? { occurred_at: occurredAt } : {}),
     });
   if (error) console.error("[sales] could not log activity:", error.message);
@@ -407,7 +414,7 @@ export const createLead = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(error.message);
     const id = (row as { id: string }).id;
-    await logActivity(id, "created", "Lead added", caller.name);
+    await logActivity(id, "created", "Lead added", caller);
     return { ok: true as const, id };
   });
 
@@ -440,6 +447,7 @@ export const updateLead = createServerFn({ method: "POST" })
         throw new Error("Say why the lead was lost.");
       }
       patch.stage_changed_at = new Date().toISOString();
+      patch.furthest_stage = furthestAfter(lead.furthest_stage, stage!);
       if (stage !== "lost") patch.lost_reason = null;
     }
     const { error } = await db().from("sales_leads").update(patch).eq("id", lead.id);
@@ -450,7 +458,7 @@ export const updateLead = createServerFn({ method: "POST" })
         lead.id,
         "stage",
         `${stageLabel(lead.stage)} → ${stageLabel(stage!)}${why}`,
-        caller.name,
+        caller,
       );
     }
     return { ok: true as const };
@@ -479,7 +487,7 @@ export const assignLead = createServerFn({ method: "POST" })
       lead.id,
       "assigned",
       newOwner ? `Assigned to ${newOwner.name}` : "Put back in the unassigned pool",
-      caller.name,
+      caller,
     );
     return { ok: true as const };
   });
@@ -521,7 +529,7 @@ export const addLeadActivity = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { caller, lead } = await editableLead(data.accessToken, data.leadId);
-    await logActivity(lead.id, data.kind, data.body, caller.name);
+    await logActivity(lead.id, data.kind, data.body, caller);
     await touch(lead.id);
     return { ok: true as const };
   });
@@ -549,7 +557,7 @@ export const addContact = createServerFn({ method: "POST" })
       email: data.email,
     });
     if (error) throw new Error(error.message);
-    await logActivity(lead.id, "updated", `Contact added: ${data.name}`, caller.name);
+    await logActivity(lead.id, "updated", `Contact added: ${data.name}`, caller);
     return { ok: true as const };
   });
 
@@ -620,7 +628,7 @@ export const completeTask = createServerFn({ method: "POST" })
         lead.id,
         "task_done",
         `Done: ${(row as { title: string }).title}`,
-        caller.name,
+        caller,
       );
     }
     // Next follow-up = the earliest task still open.
@@ -917,7 +925,7 @@ export const sendLeadEmail = createServerFn({ method: "POST" })
       salesSendOptions(),
     );
     const summary = `Emailed ${data.to}: ${data.subject}`;
-    await logActivity(lead.id, "email", summary, caller.name);
+    await logActivity(lead.id, "email", summary, caller);
     await db()
       .from("sales_leads")
       .update({ updated_at: new Date().toISOString() })

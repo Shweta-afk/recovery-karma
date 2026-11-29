@@ -1154,6 +1154,15 @@ existing table was touched.
   List-Unsubscribe header; `sales_unsubscribes` is skipped by every later send. Sent in batches of
   50, 1.2 s apart, after the request returns (single Railway instance). Max 5,000 per send, 5 sends
   an hour per person.
+- **Reports** (phase 4, `/sales/reports`, `20261129_sales_reports.sql`): pure
+  `sales/sales-report.ts` (`buildSalesReport`, tested in `scripts/sales-report.test.ts`), server
+  `sales-report.server.ts`. A salesperson's report covers only leads they OWN (not the pool) and
+  their own logged activity; a superadmin's covers the team, one row per person. Won/lost = stage
+  changed in the period (IST days); the funnel follows leads created in the period by
+  `furthest_stage` (never 'lost'; kept by `furthestAfter` on every stage move — keep it that way
+  when adding a new path that changes `stage`). Per-person activity counts use
+  `sales_activities.actor_sales_id`, set by `logActivity(…, caller)`; entries before 2026-11-29
+  have none. Values are the monthly deal value typed on each lead, not invoiced revenue.
 - **Sales email sender**: `salesSendOptions()` (`email.server.ts`) — `SALES_EMAIL_FROM` (e.g.
   "SamvadX Sales <sales@samvadx.com>") else `EMAIL_FROM`; reply-to `sales@samvadx.com`; bulk may use
   `SALES_BULK_EMAIL_FROM` (a separate sending subdomain protects invoice/sign-in mail from spam

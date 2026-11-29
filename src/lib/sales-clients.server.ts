@@ -316,7 +316,7 @@ export const linkLeadToClient = createServerFn({ method: "POST" })
       .eq("id", lead.id);
     if (error) throw new Error(error.message);
     const msg = name ? `Linked to company ${name}` : "Unlinked from its company";
-    await logActivity(lead.id, "updated", msg, caller.name);
+    await logActivity(lead.id, "updated", msg, caller);
     await logSalesActivity({
       actorName: caller.name,
       ...actorIds(caller),
@@ -403,7 +403,7 @@ export const createInvoiceRequest = createServerFn({ method: "POST" })
         text: `${caller.name} asked for an invoice for ${company}: ${what}.${data.note ? `\n\nNote: ${data.note}` : ""}\n\nIssue it on Superadmin → Invoices, then mark the request done: ${appUrl("/sales/invoice-requests")}`,
       })),
     );
-    if (leadId) await logActivity(leadId, "updated", `Invoice requested: ${what}`, caller.name);
+    if (leadId) await logActivity(leadId, "updated", `Invoice requested: ${what}`, caller);
     await logSalesActivity({
       actorName: caller.name,
       ...actorIds(caller),
@@ -546,7 +546,7 @@ export const decideInvoiceRequest = createServerFn({ method: "POST" })
         await sendEmails([{ to: w.email, subject: msg, text: `${msg}.\n\n${appUrl(`/sales/clients/${r.client_id}`)}` }]);
       }
     }
-    if (r.lead_id) await logActivity(r.lead_id, "updated", msg, caller.name);
+    if (r.lead_id) await logActivity(r.lead_id, "updated", msg, caller);
     await logSalesActivity({
       actorName: caller.name,
       ...actorIds(caller),

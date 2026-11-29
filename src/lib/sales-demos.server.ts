@@ -19,7 +19,7 @@ import {
   verifySalesCaller,
   type VerifiedSalesCaller,
 } from "./sales.server";
-import { canEditLead, canSeeLead } from "./sales/sales-rules";
+import { canEditLead, canSeeLead, furthestAfter } from "./sales/sales-rules";
 import {
   FEEDBACK_TTL_DAYS,
   cleanAttendees,
@@ -273,18 +273,19 @@ export const createDemo = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(error.message);
     const when = fmtIst(data.scheduledAt);
-    await logActivity(lead.id, "meeting", `Demo booked for ${when}`, caller.name);
+    await logActivity(lead.id, "meeting", `Demo booked for ${when}`, caller);
     // Booking a demo moves an early lead forward on its own.
     if (["new", "contacted"].includes(lead.stage)) {
       await db()
         .from("sales_leads")
         .update({
           stage: "demo_booked",
+          furthest_stage: furthestAfter(lead.furthest_stage, "demo_booked"),
           stage_changed_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
         .eq("id", lead.id);
-      await logActivity(lead.id, "stage", "→ Demo booked (demo scheduled)", caller.name);
+      await logActivity(lead.id, "stage", "→ Demo booked (demo scheduled)", caller);
     } else {
       await db()
         .from("sales_leads")
@@ -337,7 +338,7 @@ export const updateDemo = createServerFn({ method: "POST" })
     const { error } = await db().from("sales_demos").update(patch).eq("id", demo.id);
     if (error) throw new Error(error.message);
     if (p.scheduledAt && p.scheduledAt !== demo.scheduled_at) {
-      await logActivity(lead.id, "meeting", `Demo moved to ${fmtIst(p.scheduledAt)}`, caller.name);
+      await logActivity(lead.id, "meeting", `Demo moved to ${fmtIst(p.scheduledAt)}`, caller);
     }
     return { ok: true as const };
   });
@@ -365,7 +366,7 @@ export const setDemoStatus = createServerFn({ method: "POST" })
       lead.id,
       "meeting",
       `Demo of ${fmtIst(demo.scheduled_at)}: ${demoStatusLabel(data.status)}`,
-      caller.name,
+      caller,
     );
     await logSalesActivity({
       actorName: caller.name,
@@ -429,14 +430,19 @@ export const markDemoDone = createServerFn({ method: "POST" })
       lead.id,
       "meeting",
       `Demo done${outcome ? ` (${outcome})` : ""}${data.objections ? `\nObjections: ${data.objections}` : ""}`,
-      caller.name,
+      caller,
     );
     if (["new", "contacted", "demo_booked"].includes(lead.stage)) {
       await db()
         .from("sales_leads")
-        .update({ stage: "demo_done", stage_changed_at: now, updated_at: now })
+        .update({
+          stage: "demo_done",
+          furthest_stage: furthestAfter(lead.furthest_stage, "demo_done"),
+          stage_changed_at: now,
+          updated_at: now,
+        })
         .eq("id", lead.id);
-      await logActivity(lead.id, "stage", "→ Demo done", caller.name);
+      await logActivity(lead.id, "stage", "→ Demo done", caller);
     }
 
     const sent = await requestFeedback(
@@ -492,7 +498,7 @@ export const resendFeedback = createServerFn({ method: "POST" })
         lead.id,
         "email",
         `Feedback reminder sent to ${fb.attendee_email}`,
-        caller.name,
+        caller,
       );
     }
     return { ok };

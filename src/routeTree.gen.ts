@@ -66,6 +66,7 @@ import { Route as SalesClientsRouteImport } from './routes/sales.clients'
 import { Route as SalesDemosRouteImport } from './routes/sales.demos'
 import { Route as SalesInvoiceRequestsRouteImport } from './routes/sales.invoice-requests'
 import { Route as SalesLeadsRouteImport } from './routes/sales.leads'
+import { Route as SalesReportsRouteImport } from './routes/sales.reports'
 import { Route as SalesTeamRouteImport } from './routes/sales.team'
 import { Route as SalesUpdatesRouteImport } from './routes/sales.updates'
 import { Route as SuperadminIndexRouteImport } from './routes/superadmin.index'
@@ -370,6 +371,11 @@ const SalesLeadsRoute = SalesLeadsRouteImport.update({
   path: '/leads',
   getParentRoute: () => SalesRoute,
 } as any)
+const SalesReportsRoute = SalesReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => SalesRoute,
+} as any)
 const SalesTeamRoute = SalesTeamRouteImport.update({
   id: '/team',
   path: '/team',
@@ -516,6 +522,7 @@ export interface FileRoutesByFullPath {
   '/sales/demos': typeof SalesDemosRoute
   '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
+  '/sales/reports': typeof SalesReportsRoute
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -587,6 +594,7 @@ export interface FileRoutesByTo {
   '/sales/demos': typeof SalesDemosRoute
   '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
+  '/sales/reports': typeof SalesReportsRoute
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -665,6 +673,7 @@ export interface FileRoutesById {
   '/sales/demos': typeof SalesDemosRoute
   '/sales/invoice-requests': typeof SalesInvoiceRequestsRoute
   '/sales/leads': typeof SalesLeadsRouteWithChildren
+  '/sales/reports': typeof SalesReportsRoute
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
@@ -744,6 +753,7 @@ export interface FileRouteTypes {
     | '/sales/demos'
     | '/sales/invoice-requests'
     | '/sales/leads'
+    | '/sales/reports'
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
@@ -815,6 +825,7 @@ export interface FileRouteTypes {
     | '/sales/demos'
     | '/sales/invoice-requests'
     | '/sales/leads'
+    | '/sales/reports'
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
@@ -892,6 +903,7 @@ export interface FileRouteTypes {
     | '/sales/demos'
     | '/sales/invoice-requests'
     | '/sales/leads'
+    | '/sales/reports'
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
@@ -1336,6 +1348,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SalesLeadsRouteImport
       parentRoute: typeof SalesRoute
     }
+    '/sales/reports': {
+      id: '/sales/reports'
+      path: '/reports'
+      fullPath: '/sales/reports'
+      preLoaderRoute: typeof SalesReportsRouteImport
+      parentRoute: typeof SalesRoute
+    }
     '/sales/team': {
       id: '/sales/team'
       path: '/team'
@@ -1605,6 +1624,7 @@ interface SalesRouteChildren {
   SalesDemosRoute: typeof SalesDemosRoute
   SalesInvoiceRequestsRoute: typeof SalesInvoiceRequestsRoute
   SalesLeadsRoute: typeof SalesLeadsRouteWithChildren
+  SalesReportsRoute: typeof SalesReportsRoute
   SalesTeamRoute: typeof SalesTeamRoute
   SalesUpdatesRoute: typeof SalesUpdatesRoute
   SalesIndexRoute: typeof SalesIndexRoute
@@ -1616,6 +1636,7 @@ const SalesRouteChildren: SalesRouteChildren = {
   SalesDemosRoute: SalesDemosRoute,
   SalesInvoiceRequestsRoute: SalesInvoiceRequestsRoute,
   SalesLeadsRoute: SalesLeadsRouteWithChildren,
+  SalesReportsRoute: SalesReportsRoute,
   SalesTeamRoute: SalesTeamRoute,
   SalesUpdatesRoute: SalesUpdatesRoute,
   SalesIndexRoute: SalesIndexRoute,
