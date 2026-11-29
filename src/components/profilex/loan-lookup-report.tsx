@@ -366,7 +366,13 @@ export function LoanLookupReport() {
             />
           </div>
 
-          {rows.length > 0 && exportState && (
+          {rows.length > 0 && exportState?.blocked && (
+            <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              Downloading Insights data is switched off for your company. Contact SamvadX to turn it
+              on.
+            </p>
+          )}
+          {rows.length > 0 && exportState && !exportState.blocked && (
             <ExportPanel
               state={exportState}
               note={requestNote}

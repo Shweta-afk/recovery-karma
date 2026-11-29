@@ -889,6 +889,14 @@ ID" sheet + "All fields" sheet (every flattened field of every lookup). Fields a
 KEY NAME across the whole response, so the skip-tracing bundle and standalone services share one
 extractor.
 
+**Insights downloads switch (user, 2026-11-29).** Superadmin → company → Insights card → "Allow
+downloading Insights data" (`profilex_settings.downloads_allowed`, default true,
+`migrations/20261129_insights_downloads_switch.sql`, live). Off = nobody in the company can
+download Insights: `getInsightsPdf`, `downloadCibilReport`, `requestLookupExport` and
+`getPortfolioLookupExport` refuse (`requireInsightsDownloads`, `insights-downloads.server.ts`),
+the PDF / CIBIL Download buttons hide (`useInsightsDownloadsAllowed`) and the Lookup Excel shows a
+note; results stay on screen. Separate from "Direct Excel download" below, which only skips the
+request step.
 **That Excel is request-only for companies** (`migrations/20260927_insights_export_requests.sql`).
 A company admin/manager clicks Request → a superadmin approves/declines on **Superadmin → Insights
 Activity → Excel requests** → approval opens that portfolio's download for 7 days (requester is

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getAccessToken } from "@/lib/access-token";
 import { getInsightsPdf } from "@/lib/insights-pdf.server";
 import { errorText } from "@/lib/app-error";
+import { useInsightsDownloadsAllowed } from "@/lib/use-insights-downloads";
 
 export type InsightsPdfScope =
   | { kind: "borrower"; debtorId: string; traceId?: string }
@@ -26,6 +27,7 @@ export function InsightsPdfButton({
   title?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  if (useInsightsDownloadsAllowed() !== true) return null;
   return (
     <Button
       type="button"
