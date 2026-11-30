@@ -1125,6 +1125,57 @@ promise_date" as promises would start counting callbacks.
 
 ---
 
+## Sales portal (2026-11-27 → 29) — SamvadX selling SamvadX
+
+`/sales`, for Axiotta's own sales team. Role **`sales`** lives in server-only `sales_users` (not
+`agents`, not `superadmins` — superadmins see company money, salespeople must not). Sign-in needs
+the emailed code (`roleNeedsEmailOtp`). Superadmins see all of it plus Sales Team and Sales
+Activity. First salesperson: `/sales-setup` with `SALES_BOOTSTRAP_SECRET` (like
+`/superadmin-setup`); after that only a superadmin adds people. Every table below is server-only;
+all reads/writes go through `verifySalesCaller` in `src/lib/sales.server.ts`. No RLS policy on any
+existing table was touched.
+
+- **Leads** (phase 1, `20261127_sales_portal.sql`): `sales_leads` / `_contacts` / `_activities`
+  (per-lead timeline) / `_tasks`. A salesperson sees their own leads + the unassigned pool; edits
+  only their own (`canSeeLead` / `canEditLead` / `canAssign`, `sales/sales-rules.ts`). Duplicates by
+  `phone_key` (last 10 digits). Pages Pipeline, Leads & Prospects (Excel/CSV import of the old
+  Google Sheet), lead detail. `sales.leads.tsx` renders `<Outlet/>` when `/sales/leads/$id`
+  matches — without that the detail page never shows (bug caught 2026-11-29).
+- **Website form**: samvadx.com's demo form ALSO posts to `/api/sales/lead`
+  (`sales-lead-endpoint.server.ts`, routed in `src/server.ts`): rate-limited, honeypot, always 204.
+  The Google Sheet + operations@ email still get every request.
+- **Activity log** (`20261127_sales_activity_log.sql`): `sales_activity_log`, `/sales/activity`
+  (superadmin), written by `logSalesActivity`.
+- **Demos** (phase 2, `20261128_sales_demos.sql`): `sales_demos`, `sales_demo_feedback`. Mark done
+  emails each chosen attendee a public link `/demo-feedback/<32-hex token>` (14 days, one answer,
+  rate-limited); answers go on the lead timeline; rating ≤ 2 or "not now" emails the owner. Rules
+  in `sales/demo-rules.ts`.
+- **Clients, invoices, updates** (phase 3, `20261129_sales_clients_and_updates.sql`): a won lead is
+  linked to its company (`sales_leads.client_id`, "Company on SamvadX" card). Clients page reuses
+  `computePlatformUsage` (split out of `getPlatformUsage`) but `usageForSales` strips wallet,
+  Insights charges and costs — **salespeople see usage counts and invoices (number, date, amount,
+  Paid/Unpaid/Overdue), never payments, credit notes, wallets or collections.** They can't issue
+  invoices: `sales_invoice_requests` emails every superadmin, who issues it on Superadmin →
+  Invoices and marks the request issued (picking the invoice) or declined; the requester is
+  emailed. **Updates** = bulk email (`sales_campaigns` / `_recipients`): clients' admins or leads by
+  stage, `{{name}}`/`{{company}}`, every email has its own `/unsubscribe/<token>` link +
+  List-Unsubscribe header; `sales_unsubscribes` is skipped by every later send. Sent in batches of
+  50, 1.2 s apart, after the request returns (single Railway instance). Max 5,000 per send, 5 sends
+  an hour per person.
+- **Reports** (phase 4, `/sales/reports`, `20261129_sales_reports.sql`): pure
+  `sales/sales-report.ts` (`buildSalesReport`, tested in `scripts/sales-report.test.ts`), server
+  `sales-report.server.ts`. A salesperson's report covers only leads they OWN (not the pool) and
+  their own logged activity; a superadmin's covers the team, one row per person. Won/lost = stage
+  changed in the period (IST days); the funnel follows leads created in the period by
+  `furthest_stage` (never 'lost'; kept by `furthestAfter` on every stage move — keep it that way
+  when adding a new path that changes `stage`). Per-person activity counts use
+  `sales_activities.actor_sales_id`, set by `logActivity(…, caller)`; entries before 2026-11-29
+  have none. Values are the monthly deal value typed on each lead, not invoiced revenue.
+- **Sales email sender**: `salesSendOptions()` (`email.server.ts`) — `SALES_EMAIL_FROM` (e.g.
+  "SamvadX Sales <sales@samvadx.com>") else `EMAIL_FROM`; reply-to `sales@samvadx.com`; bulk may use
+  `SALES_BULK_EMAIL_FROM` (a separate sending subdomain protects invoice/sign-in mail from spam
+  complaints). None of these are set as of 2026-11-29.
+
 ## Call Auditor portal and the banker's feedback file (2026-11-09)
 
 New company role `auditor` (`/auditor`: Overview, All Calls, Teams & Managers, Reports; no dialer).
@@ -1243,6 +1294,14 @@ portfolio of that team, built by the same `buildFeedbackSheets` as the download 
 `loadPortfolioFeedback` (`portfolio-feedback-data.server.ts`, shared with the download's server
 action); split into parts above 25 MB. Never includes recording links. Day/month list only loans
 worked in the period; "all" lists every loan.
+A feedback schedule may name `portfolio_ids` (`20261128_feedback_schedule_portfolios.sql`, live):
+then ONE email with just those portfolios' files (e.g. AU portfolios to the AU bank's list);
+empty = every live portfolio, one email per team. A chosen portfolio that later closes is skipped.
+**Portfolio pickers show live portfolios only (user, 2026-11-28)**: `isLivePortfolio`
+(`portfolio-live.ts`: not closed and not past `end_date`, same rule as `debtor_list`) on the
+Feedback File picker, Insights Loan ID lookup, Insights outcome filter, auditor call filter,
+the manager Portfolio page dropdown and the schedule picker. Closed portfolios stay reachable
+where that's the point: Reopen, the Portfolio table's Closed pill, Archive.
 
 ## Superadmin portal (platform owner) — rebuilt 2026-10-09
 

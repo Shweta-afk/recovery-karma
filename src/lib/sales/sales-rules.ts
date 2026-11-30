@@ -29,6 +29,30 @@ export function isSalesStage(v: unknown): v is SalesStage {
   return SALES_STAGES.some((s) => s.key === v);
 }
 
+/** Pipeline order for "how far did it get". Lost is not a step, so it never counts as further. */
+const STAGE_RANK: Record<string, number> = {
+  new: 0,
+  contacted: 1,
+  demo_booked: 2,
+  demo_done: 3,
+  proposal: 4,
+  negotiation: 5,
+  won: 6,
+};
+
+/** The furthest stage after moving to `next`: never goes backwards, and moving to Lost keeps
+ *  whatever was reached before. */
+export function furthestAfter(previous: string | null | undefined, next: string): SalesStage {
+  const prev = previous && previous in STAGE_RANK ? previous : "new";
+  if (!(next in STAGE_RANK)) return prev as SalesStage;
+  return (STAGE_RANK[next] > STAGE_RANK[prev] ? next : prev) as SalesStage;
+}
+
+/** Whether a lead got at least as far as `stage`. */
+export function reached(furthest: string, stage: string): boolean {
+  return (STAGE_RANK[furthest] ?? 0) >= (STAGE_RANK[stage] ?? 99);
+}
+
 export function stageLabel(stage: string): string {
   return SALES_STAGES.find((s) => s.key === stage)?.label ?? stage;
 }

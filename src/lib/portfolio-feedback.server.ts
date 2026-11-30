@@ -50,12 +50,13 @@ export const listFeedbackPortfolios = createServerFn({ method: "POST" })
         lender_name: string | null;
         total_accounts: number | null;
         closed_at: string | null;
+        end_date: string | null;
         team_id: string | null;
       }>((a, b) =>
         inScope(
           admin
             .from("portfolios")
-            .select("id, name, lender_name, total_accounts, closed_at, team_id")
+            .select("id, name, lender_name, total_accounts, closed_at, end_date, team_id")
             .eq("client_id", caller.clientId)
             .is("deleted_at", null),
         )

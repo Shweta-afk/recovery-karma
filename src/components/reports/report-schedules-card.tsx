@@ -9,6 +9,8 @@ import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import { listReportEmailLists, type ReportEmailList } from "@/lib/report-email.server";
+import { listFeedbackPortfolios } from "@/lib/portfolio-feedback.server";
+import { isLivePortfolio } from "@/lib/portfolio-live";
 import {
   deleteReportSchedule,
   listReportSchedules,
@@ -32,7 +34,11 @@ import {
 
 type Draft = Omit<ReportSchedule, "id" | "clientId" | "lastSentOn" | "lastResult"> & {
   id?: string;
+  /** Screen only: "only the portfolios I pick" chosen (the server ignores it). */
+  pick?: boolean;
 };
+
+const picking = (d: Draft) => d.pick ?? d.portfolioIds.length > 0;
 
 const blank = (kind: ScheduleKind, listId: string): Draft =>
   kind === "mis"
@@ -41,6 +47,7 @@ const blank = (kind: ScheduleKind, listId: string): Draft =>
         name: "Daily Collection MIS",
         listId,
         sheets: ["daily"],
+        portfolioIds: [],
         period: "day",
         sendTime: "09:00",
         weekdays: [1, 2, 3, 4, 5, 6],
@@ -53,6 +60,7 @@ const blank = (kind: ScheduleKind, listId: string): Draft =>
         name: "End-of-day Feedback Files",
         listId,
         sheets: [],
+        portfolioIds: [],
         period: "day",
         sendTime: "20:00",
         weekdays: [1, 2, 3, 4, 5, 6],
@@ -71,6 +79,8 @@ export function ReportSchedulesCard({ kind = "mis" }: { kind?: ScheduleKind }) {
 function Inner({ kind }: { kind: ScheduleKind }) {
   const [schedules, setSchedules] = useState<ReportSchedule[]>([]);
   const [lists, setLists] = useState<ReportEmailList[]>([]);
+  // Feedback schedules: live portfolios to pick from (closed ones are never offered).
+  const [portfolios, setPortfolios] = useState<LivePortfolio[]>([]);
   const [ready, setReady] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -85,6 +95,15 @@ function Inner({ kind }: { kind: ScheduleKind }) {
       setSchedules(s.schedules);
       setReady(s.emailReady);
       setLists(l.lists);
+      if (kind === "feedback") {
+        const all = await listFeedbackPortfolios({ data: { accessToken } });
+        setPortfolios(
+          all
+            .filter((p) => isLivePortfolio(p))
+            .map((p) => ({ id: p.id, name: p.name, team: p.team_name ?? "No team" }))
+            .sort((a, b) => a.team.localeCompare(b.team) || a.name.localeCompare(b.name)),
+        );
+      }
     } catch (e) {
       toast.error(errorText(e, "Could not load scheduled emails"));
     }
@@ -205,7 +224,16 @@ function Inner({ kind }: { kind: ScheduleKind }) {
               <p className="text-xs text-muted-foreground">
                 {kind === "mis"
                   ? s.sheets.map((k) => MIS_SHEET_LABEL[k]).join(" · ")
-                  : `One email per team · ${FEEDBACK_PERIOD_LABEL[s.period]}`}
+                  : `${
+                      s.portfolioIds.length
+                        ? `One email · ${s.portfolioIds
+                            .map(
+                              (id) =>
+                                portfolios.find((p) => p.id === id)?.name ?? "closed portfolio",
+                            )
+                            .join(", ")}`
+                        : "One email per team, every live portfolio"
+                    } · ${FEEDBACK_PERIOD_LABEL[s.period]}`}
               </p>
               {s.lastResult && (
                 <p className="text-xs text-muted-foreground">
@@ -323,6 +351,14 @@ function Inner({ kind }: { kind: ScheduleKind }) {
                 </Button>
               ))}
             </div>
+            {kind === "feedback" && (
+              <PortfolioPicker
+                portfolios={portfolios}
+                value={draft.portfolioIds}
+                pick={picking(draft)}
+                onChange={(portfolioIds, pick) => setDraft({ ...draft, portfolioIds, pick })}
+              />
+            )}
             {kind === "mis" && (
               <div className="space-y-1">
                 {MIS_SHEETS.map((k: MisSheetKey) => (
@@ -352,7 +388,8 @@ function Inner({ kind }: { kind: ScheduleKind }) {
                   !draft.name.trim() ||
                   !draft.listId ||
                   (kind === "mis" && !draft.sheets.length) ||
-                  !draft.weekdays.length
+                  !draft.weekdays.length ||
+                  (kind === "feedback" && picking(draft) && !draft.portfolioIds.length)
                 }
                 onClick={save}
               >
@@ -376,5 +413,70 @@ function Inner({ kind }: { kind: ScheduleKind }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+interface LivePortfolio {
+  id: string;
+  name: string;
+  team: string;
+}
+
+/** Every team (one email each) or just the ticked portfolios (one email). Live portfolios only. */
+function PortfolioPicker({
+  portfolios,
+  value,
+  pick: chosenMode,
+  onChange,
+}: {
+  portfolios: LivePortfolio[];
+  value: string[];
+  pick: boolean;
+  onChange: (ids: string[], pick: boolean) => void;
+}) {
+  const teams = [...new Set(portfolios.map((p) => p.team))];
+  const toggle = (id: string) =>
+    onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id], true);
+  return (
+    <div className="space-y-2 rounded-md border border-border p-2">
+      <p className="text-xs font-medium">Which portfolios</p>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="radio" checked={!chosenMode} onChange={() => onChange([], false)} />
+        Every live portfolio — one email per team
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="radio" checked={chosenMode} onChange={() => onChange(value, true)} />
+        Only the portfolios I pick — one email with just those (e.g. AU portfolios to the AU list)
+      </label>
+      {chosenMode && (
+        <div className="max-h-56 space-y-2 overflow-y-auto pl-5">
+          {!portfolios.length && (
+            <p className="text-xs text-muted-foreground">No live portfolios.</p>
+          )}
+          {teams.map((t) => (
+            <div key={t}>
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                {t}
+              </p>
+              {portfolios
+                .filter((p) => p.team === t)
+                .map((p) => (
+                  <label key={p.id} className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={value.includes(p.id)}
+                      onChange={() => toggle(p.id)}
+                    />
+                    {p.name}
+                  </label>
+                ))}
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            {value.length ? `${value.length} picked` : "Tick at least one portfolio"}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }

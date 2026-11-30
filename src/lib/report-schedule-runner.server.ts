@@ -25,6 +25,7 @@ import {
 import { buildFeedbackSheets } from "./portfolio-feedback";
 import { loadPortfolioFeedback } from "./portfolio-feedback-data.server";
 import { xlsxBuffer } from "./xlsx-server.server";
+import { isLivePortfolio } from "./portfolio-live";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -34,6 +35,7 @@ export function toSchedule(r: Record<string, unknown>): ReportSchedule {
     id: String(r.id),
     kind: r.kind === "feedback" ? "feedback" : "mis",
     period: r.period === "month" || r.period === "all" ? r.period : "day",
+    portfolioIds: ((r.portfolio_ids as string[] | null) ?? []).map(String),
     clientId: String(r.client_id),
     listId: String(r.list_id),
     name: String(r.name),
@@ -132,7 +134,9 @@ const safeName = (s: string) =>
     .trim()
     .slice(0, 60) || "portfolio";
 
-/** One email per team: that team's open portfolios' Feedback Files, one Excel each. */
+/** Feedback Files, one Excel per portfolio. Chosen portfolios → one email with just those;
+ *  none chosen → one email per team with each team's open portfolios. Closed portfolios are
+ *  never sent (a chosen one that has since closed is skipped and named in the result). */
 export async function sendScheduledFeedback(
   s: ReportSchedule,
   at: Date,
@@ -154,7 +158,7 @@ export async function sendScheduledFeedback(
   const [{ data: portfolios }, { data: teams }, { data: agents }] = await Promise.all([
     db()
       .from("portfolios")
-      .select("id, name, lender_name, team_id")
+      .select("id, name, lender_name, team_id, end_date")
       .eq("client_id", s.clientId)
       .is("deleted_at", null)
       .is("closed_at", null)
@@ -165,16 +169,19 @@ export async function sendScheduledFeedback(
   const teamName = new Map(
     ((teams ?? []) as { id: string; name: string }[]).map((t) => [t.id, t.name]),
   );
-  const byTeam = new Map<string, { id: string; name: string; lender_name: string | null }[]>();
-  for (const p of (portfolios ?? []) as {
-    id: string;
-    name: string;
-    lender_name: string | null;
-    team_id: string | null;
-  }[]) {
-    const team = (p.team_id && teamName.get(p.team_id)) || "No team";
-    byTeam.set(team, [...(byTeam.get(team) ?? []), p]);
+  type Pf = { id: string; name: string; lender_name: string | null; team_id: string | null };
+  // Live only: not closed (filtered in the query) and not past its end date.
+  const open = ((portfolios ?? []) as (Pf & { end_date: string | null })[]).filter((p) =>
+    isLivePortfolio(p, istParts(at).day),
+  );
+  const chosen = s.portfolioIds.length ? new Set(s.portfolioIds) : null;
+  const byTeam = new Map<string, Pf[]>();
+  for (const p of open) {
+    if (chosen && !chosen.has(p.id)) continue;
+    const group = chosen ? s.name : (p.team_id && teamName.get(p.team_id)) || "No team";
+    byTeam.set(group, [...(byTeam.get(group) ?? []), p]);
   }
+  const skipped = chosen ? s.portfolioIds.filter((id) => !open.some((p) => p.id === id)).length : 0;
 
   let sent = 0;
   let emailsTried = 0;
@@ -234,7 +241,7 @@ export async function sendScheduledFeedback(
     for (const [gi, group] of groups.entries()) {
       const part = groups.length > 1 ? ` (part ${gi + 1} of ${groups.length})` : "";
       const lines = group.map((a) => `${a.name}: ${a.loans} loans`).join("\n");
-      const html = `<p style="font-family:Arial,sans-serif;font-size:13px;">Feedback Files for team <b>${team.replace(/[<>&]/g, "")}</b> — ${periodText} (${FEEDBACK_PERIOD_LABEL[s.period]}), sent automatically by SamvadX (${s.name.replace(/[<>&]/g, "")}).</p><ul style="font-family:Arial,sans-serif;font-size:13px;">${group
+      const html = `<p style="font-family:Arial,sans-serif;font-size:13px;">Feedback Files for ${chosen ? "" : "team "}<b>${team.replace(/[<>&]/g, "")}</b> — ${periodText} (${FEEDBACK_PERIOD_LABEL[s.period]}), sent automatically by SamvadX (${s.name.replace(/[<>&]/g, "")}).</p><ul style="font-family:Arial,sans-serif;font-size:13px;">${group
         .map((a) => `<li>${a.name.replace(/[<>&]/g, "")}: ${a.loans} loans</li>`)
         .join("")}</ul>`;
       for (const to of emails) {
@@ -242,7 +249,7 @@ export async function sendScheduledFeedback(
         const ok = await sendOneEmail({
           to,
           subject: `Feedback File — ${team} — ${periodText}${part}`,
-          text: `Feedback Files for team ${team}, ${periodText}:\n${lines}`,
+          text: `Feedback Files for ${chosen ? "" : "team "}${team}, ${periodText}:\n${lines}`,
           html,
           attachments: group.map(({ filename, content }) => ({ filename, content })),
         });
@@ -251,9 +258,14 @@ export async function sendScheduledFeedback(
     }
   }
 
-  const result = byTeam.size
-    ? `${sent}/${emailsTried} emails sent — ${byTeam.size} team${byTeam.size === 1 ? "" : "s"}, ${files} file${files === 1 ? "" : "s"}, ${periodText}`
-    : "No open portfolios to send";
+  const groups = chosen ? "1 email" : `${byTeam.size} team${byTeam.size === 1 ? "" : "s"}`;
+  const result =
+    (byTeam.size
+      ? `${sent}/${emailsTried} emails sent — ${groups}, ${files} file${files === 1 ? "" : "s"}, ${periodText}`
+      : "No open portfolios to send") +
+    (skipped
+      ? ` (${skipped} chosen portfolio${skipped === 1 ? " is" : "s are"} no longer live, skipped)`
+      : "");
   await db()
     .from("report_email_log")
     .insert({

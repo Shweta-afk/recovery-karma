@@ -20,6 +20,7 @@ import { downloadXlsx } from "@/lib/xlsx-export";
 import { EmailReportButton } from "@/components/report-email";
 import { istDayKeyDaysAgo } from "@/lib/call-audit";
 import { buildFeedbackSheets } from "@/lib/portfolio-feedback";
+import { isLivePortfolio } from "@/lib/portfolio-live";
 import { getPortfolioFeedbackData, listFeedbackPortfolios } from "@/lib/portfolio-feedback.server";
 
 type PortfolioOption = Awaited<ReturnType<typeof listFeedbackPortfolios>>[number];
@@ -64,8 +65,10 @@ export function FeedbackFileForm({ fixedPortfolioId }: { fixedPortfolioId?: stri
         .map((p) => [p.team_id as string, p.team_name ?? "Unnamed team"]),
     ).entries(),
   ];
+  // Live portfolios only (user, 2026-11-28): closed or past their end date are not offered.
   const shown = (portfolios ?? []).filter(
-    (p) => !p.closed_at && (team === "all" || (team === "none" ? !p.team_id : p.team_id === team)),
+    (p) =>
+      isLivePortfolio(p) && (team === "all" || (team === "none" ? !p.team_id : p.team_id === team)),
   );
 
   const allTime = !range.from && !range.to;

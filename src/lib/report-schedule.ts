@@ -16,6 +16,9 @@ export interface ReportSchedule {
   sheets: MisSheetKey[];
   /** Feedback only. */
   period: FeedbackPeriod;
+  /** Feedback only: just these portfolios, in one email. Empty = every open portfolio, one email
+   *  per team. */
+  portfolioIds: string[];
   /** "HH:MM" IST */
   sendTime: string;
   /** 0 = Sunday … 6 = Saturday */

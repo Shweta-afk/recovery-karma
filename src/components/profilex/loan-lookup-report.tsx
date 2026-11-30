@@ -57,6 +57,7 @@ interface PortfolioOption {
   lender: string;
   product: string;
   closed: boolean;
+  live: boolean;
 }
 
 const ALL = "all";
@@ -121,7 +122,8 @@ export function LoanLookupReport() {
         const res = await listInsightsPortfolios({
           data: { accessToken: await getAccessToken() },
         });
-        setPortfolios(res.portfolios);
+        // Live portfolios only (user, 2026-11-28).
+        setPortfolios(res.portfolios.filter((p) => p.live));
         const stored = readStored();
         if (stored && res.portfolios.some((p) => p.id === stored)) setPortfolioId(stored);
       } catch (e) {
@@ -283,7 +285,6 @@ export function LoanLookupReport() {
               {portfolios.map((p) => (
                 <SelectItem key={p.id} value={p.id} className="text-xs">
                   {[p.name, p.lender].filter(Boolean).join(" · ")}
-                  {p.closed ? " (closed)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>

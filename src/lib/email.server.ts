@@ -17,6 +17,27 @@ export interface OutgoingEmail {
   to: string;
   subject: string;
   text: string;
+  /** Extra mail headers, e.g. List-Unsubscribe on product-update emails. */
+  headers?: Record<string, string>;
+}
+
+export interface SendOptions {
+  /** Overrides EMAIL_FROM, e.g. "SamvadX Sales <sales@samvadx.com>". Same verified domain. */
+  from?: string;
+  replyTo?: string;
+}
+
+/** Sales portal mail (2026-11-29): from SALES_EMAIL_FROM when set (e.g. "SamvadX Sales
+ *  <sales@samvadx.com>"), else the normal EMAIL_FROM; replies always go to sales@samvadx.com.
+ *  `bulk` = product updates, which may use their own SALES_BULK_EMAIL_FROM (a separate
+ *  sending subdomain keeps spam complaints away from invoices and sign-in mail). */
+export function salesSendOptions(bulk = false): SendOptions {
+  const sales = process.env.SALES_EMAIL_FROM?.trim();
+  const bulkFrom = process.env.SALES_BULK_EMAIL_FROM?.trim();
+  return {
+    from: (bulk && bulkFrom) || sales || undefined,
+    replyTo: process.env.SALES_REPLY_TO?.trim() || "sales@samvadx.com",
+  };
 }
 
 export function emailConfigured(): boolean {
@@ -55,9 +76,12 @@ export async function sendOneEmail(email: {
  * Never throws: returns how many Resend accepted, so a failed email can't undo the action that
  * triggered it. Returns null when email isn't configured.
  */
-export async function sendEmails(emails: OutgoingEmail[]): Promise<number | null> {
+export async function sendEmails(
+  emails: OutgoingEmail[],
+  options: SendOptions = {},
+): Promise<number | null> {
   if (!emailConfigured()) return null;
-  const from = process.env.EMAIL_FROM!;
+  const from = options.from || process.env.EMAIL_FROM!;
   let sent = 0;
   for (let i = 0; i < emails.length; i += BATCH_SIZE) {
     const batch = emails.slice(i, i + BATCH_SIZE);
@@ -69,7 +93,14 @@ export async function sendEmails(emails: OutgoingEmail[]): Promise<number | null
           "Content-Type": "application/json",
         },
         body: JSON.stringify(
-          batch.map((e) => ({ from, to: [e.to], subject: e.subject, text: e.text })),
+          batch.map((e) => ({
+            from,
+            to: [e.to],
+            subject: e.subject,
+            text: e.text,
+            ...(options.replyTo ? { reply_to: options.replyTo } : {}),
+            ...(e.headers ? { headers: e.headers } : {}),
+          })),
         ),
       });
       if (!res.ok) {

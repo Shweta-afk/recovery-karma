@@ -104,7 +104,7 @@ export const getAuditOrg = createServerFn({ method: "POST" })
         .order("name"),
       admin
         .from("portfolios")
-        .select("id, name")
+        .select("id, name, closed_at, end_date")
         .eq("client_id", caller.clientId)
         .is("deleted_at", null)
         .order("uploaded_at", { ascending: false }),
@@ -123,7 +123,12 @@ export const getAuditOrg = createServerFn({ method: "POST" })
         managerName: t.manager_id ? (nameById.get(t.manager_id) ?? null) : null,
       })),
       agents: agents.data as { id: string; name: string; role: string; is_active: boolean }[],
-      portfolios: portfolios.data as { id: string; name: string }[],
+      portfolios: portfolios.data as {
+        id: string;
+        name: string;
+        closed_at: string | null;
+        end_date: string | null;
+      }[],
     };
   });
 

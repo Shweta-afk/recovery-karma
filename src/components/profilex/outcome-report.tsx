@@ -29,7 +29,7 @@ import {
 import { Stat } from "@/components/reports/stat-card";
 import { ReportSection, DataTable } from "@/components/reports/data-table";
 import { getAccessToken } from "@/lib/access-token";
-import { getInsightsOutcomeReport } from "@/lib/profilex-actions.server";
+import { getInsightsOutcomeReport, listInsightsPortfolios } from "@/lib/profilex-actions.server";
 import { serviceLabel } from "@/lib/profilex-store";
 import { downloadCsv } from "@/lib/csv-export";
 import {
@@ -183,6 +183,18 @@ export function InsightsOutcomeReport({
   const [turnout, setTurnout] = useState(ALL);
   const [query, setQuery] = useState("");
   const [groupBy, setGroupBy] = useState<GroupBy>("service");
+  // The Portfolio dropdown offers live portfolios only (user, 2026-11-28); null until loaded.
+  const [liveIds, setLiveIds] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await listInsightsPortfolios({ data: { accessToken: await getAccessToken() } });
+        setLiveIds(new Set(res.portfolios.filter((p) => p.live).map((p) => p.id)));
+      } catch {
+        setLiveIds(null);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,11 +232,15 @@ export function InsightsOutcomeReport({
   const portfolioOptions = useMemo(
     () =>
       distinct(
-        rows.filter((r) => manager === ALL || r.managerId === manager),
+        rows.filter(
+          (r) =>
+            (manager === ALL || r.managerId === manager) &&
+            (!liveIds || !r.portfolioId || liveIds.has(r.portfolioId)),
+        ),
         (r) => r.portfolioId,
         (r) => [r.portfolioName, r.lenderName].filter(Boolean).join(" · "),
       ),
-    [rows, manager],
+    [rows, manager, liveIds],
   );
   const serviceOptions = useMemo(
     () =>

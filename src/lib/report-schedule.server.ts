@@ -9,6 +9,7 @@ import { emailConfigured } from "./email.server";
 import { sendSchedule, toSchedule } from "./report-schedule-runner.server";
 import { MIS_SHEETS } from "./collection-mis-email";
 import type { ReportSchedule, ScheduleKind } from "./report-schedule";
+import { isLivePortfolio } from "./portfolio-live";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -57,6 +58,7 @@ const scheduleSchema = z.object({
   listId: idSchema,
   sheets: z.array(z.enum(MIS_SHEETS)).max(MIS_SHEETS.length),
   period: z.enum(["day", "month", "all"]),
+  portfolioIds: z.array(idSchema).max(200),
   sendTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7),
   reportDay: z.enum(["yesterday", "today"]),
@@ -79,12 +81,26 @@ export const saveReportSchedule = createServerFn({ method: "POST" })
       .eq("client_id", c.clientId)
       .maybeSingle();
     if (!list) throw new Error("Email list not found");
+    const portfolioIds = data.kind === "feedback" ? [...new Set(data.portfolioIds)] : [];
+    if (portfolioIds.length) {
+      const { data: pfs } = await db()
+        .from("portfolios")
+        .select("id, end_date")
+        .eq("client_id", c.clientId)
+        .is("deleted_at", null)
+        .is("closed_at", null)
+        .in("id", portfolioIds);
+      const live = ((pfs ?? []) as { end_date: string | null }[]).filter((p) => isLivePortfolio(p));
+      if (live.length !== portfolioIds.length)
+        throw new Error("Pick only open portfolios of your company");
+    }
     const row = {
       name: data.name,
       list_id: data.listId,
       kind: data.kind,
       sheets: data.kind === "mis" ? data.sheets : [],
       period: data.period,
+      portfolio_ids: portfolioIds,
       send_time: data.sendTime,
       weekdays: [...new Set(data.weekdays)].sort(),
       report_day: data.reportDay,

@@ -33,6 +33,7 @@ import {
   Stethoscope,
   Kanban,
   Presentation,
+  Megaphone,
   Contact,
   UserPlus,
   TableProperties,
@@ -133,6 +134,10 @@ const salesItems = [
   { title: "Pipeline", url: "/sales", icon: Kanban },
   { title: "Leads & Prospects", url: "/sales/leads", icon: Contact },
   { title: "Demos", url: "/sales/demos", icon: Presentation },
+  { title: "Clients", url: "/sales/clients", icon: Building2 },
+  { title: "Invoice requests", url: "/sales/invoice-requests", icon: FileText },
+  { title: "Updates", url: "/sales/updates", icon: Megaphone },
+  { title: "Reports", url: "/sales/reports", icon: BarChart3 },
 ];
 const salesAdminItems = [
   { title: "Sales Team", url: "/sales/team", icon: UserPlus },
