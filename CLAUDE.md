@@ -1730,7 +1730,7 @@ statuses `bank_confirmed` / `duplicate` in `PaymentStatus`. Before this an agent
 bank file counted the same money twice. Fixed on existing rows 2026-11-30 by
 `scripts/debug/20261130-apply-bank-final-rule.sql` (63 agent payments ₹8,81,177 bank-confirmed,
 4 ₹24,000 duplicates, all Axiotta; originals in `payments_bankfinal_backup_20261130`, undo in the
-script). NOT covered: the same loan's bank payment in two portfolios (Aug 2026, ₹1,16,484 extra).
+script). The same loan's bank payment repeated across portfolios (Aug 2026, 17 rows, ₹1,16,484) was marked `duplicate` on 2026-11-30, originals in `payments_bankdup_backup_20261130`.
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent
