@@ -181,23 +181,47 @@ export function getAgentTimeStats(
   dateIso: string,
   intervals: StatusInterval[] = [],
 ): AgentTimeStats {
-  // Only calls made inside the working window count (a call's time = its disposition time).
+  // Every second of a call is counted only where it falls inside the shift, outside the fixed
+  // break (user, 2026-11-30). A call runs ring → talk → wrap and ends when its form is saved
+  // (`d.time`), so each part is a real stretch of time we can clip. Before this a call counted in
+  // full if its FORM was saved inside the shift: a form left open from 5:36 pm to 10:03 am the
+  // next morning counted as 16 h of wrap-up.
   const { start: dayStart, end: dayEnd } = workWindow(dateIso);
-  const disps = allDisps.filter((d) => {
-    const t = new Date(d.time).getTime();
-    return t >= dayStart && t < dayEnd;
+  const lunch = fixedBreakWindow(dateIso);
+  const inShift = (from: number, to: number): number => {
+    const lo = Math.max(from, dayStart);
+    const hi = Math.min(to, dayEnd);
+    return hi > lo ? unionSeconds(subtractRange([[lo, hi]], lunch)) : 0;
+  };
+  const parts = allDisps.map((d) => {
+    const saved = new Date(d.time).getTime();
+    const wrapFrom = saved - (d.wrapSeconds ?? 0) * 1000;
+    const talkFrom = wrapFrom - (d.durationSeconds ?? 0) * 1000;
+    const ringFrom = talkFrom - (d.ringSeconds ?? 0) * 1000;
+    return {
+      d,
+      start: ringFrom,
+      wrap: inShift(wrapFrom, saved),
+      talk: inShift(talkFrom, wrapFrom),
+      ring: inShift(ringFrom, talkFrom),
+    };
   });
-  const callingSeconds = disps.reduce((s, d) => s + (d.durationSeconds ?? 0), 0);
+  // A call counts on this day if any of it falls inside the shift (or, for a call with no
+  // recorded durations, if it was saved inside the shift).
+  const counted = parts.filter((p) => {
+    const saved = new Date(p.d.time).getTime();
+    return p.wrap + p.talk + p.ring > 0 || (saved >= dayStart && saved < dayEnd);
+  });
+  const disps = counted.map((p) => p.d);
+  const callingSeconds = counted.reduce((s, p) => s + p.talk, 0);
 
   // Summed only over calls that actually carry the field. `null` when none do, so a period of
   // pre-migration calls reports "not recorded" instead of a confident 0.
-  const withRing = disps.filter((d) => d.ringSeconds != null);
-  const withWrap = disps.filter((d) => d.wrapSeconds != null);
-  const ringingSeconds = withRing.length
-    ? withRing.reduce((s, d) => s + (d.ringSeconds ?? 0), 0)
+  const ringingSeconds = counted.some((p) => p.d.ringSeconds != null)
+    ? counted.reduce((s, p) => s + p.ring, 0)
     : null;
-  const dispositionSeconds = withWrap.length
-    ? withWrap.reduce((s, d) => s + (d.wrapSeconds ?? 0), 0)
+  const dispositionSeconds = counted.some((p) => p.d.wrapSeconds != null)
+    ? counted.reduce((s, p) => s + p.wrap, 0)
     : null;
 
   const mine = intervals.filter((i) => i.agentId === agentId);
@@ -229,10 +253,10 @@ export function getAgentTimeStats(
   // A row carried over from an earlier day (app left open overnight keeps heartbeating) is not a
   // login (user, 2026-11-27): it counts only from the agent's first call of the day, and not at
   // all on a day with no calls. A real sign-in or status change today opens a new row anyway.
-  const firstCallAt = disps.reduce((min, d) => {
-    const secs = (d.durationSeconds ?? 0) + (d.ringSeconds ?? 0) + (d.wrapSeconds ?? 0);
-    return Math.min(min, new Date(d.time).getTime() - secs * 1000);
-  }, Number.POSITIVE_INFINITY);
+  const firstCallAt = counted.reduce(
+    (min, p) => Math.min(min, Math.max(p.start, dayStart)),
+    Number.POSITIVE_INFINITY,
+  );
 
   const istMidnight = new Date(`${dateIso}T00:00:00+05:30`).getTime();
 
@@ -255,7 +279,6 @@ export function getAgentTimeStats(
   // The company's fixed break (Axiotta 1:10–2:30 pm) is cut out of signed-in and break time, so
   // nobody is "idle" at lunch; it is reported on its own as `lunchSeconds`. Only the part of the
   // window the agent's day actually reached counts — up to now for today.
-  const lunch = fixedBreakWindow(dateIso);
   let lunchSeconds: number | null = null;
   if (lunch) {
     const lo = online.length ? Math.min(...online.map((r) => r[0])) : null;
@@ -268,18 +291,9 @@ export function getAgentTimeStats(
   const loggedInSeconds = unionSeconds(subtractRange(online, lunch));
   const breakSeconds = Math.min(unionSeconds(subtractRange(breaks, lunch)), loggedInSeconds);
 
-  // Calls saved during the fixed break still count toward talk/ring/wrap above, but their time is
-  // not part of the (lunch-free) signed-in time, so it must not be taken off idle either.
-  const outsideLunch = lunch
-    ? disps.filter((d) => {
-        const t = new Date(d.time).getTime();
-        return t < lunch[0] || t >= lunch[1];
-      })
-    : disps;
-  const accountedCalls = outsideLunch.reduce(
-    (a, d) => a + (d.durationSeconds ?? 0) + (d.ringSeconds ?? 0) + (d.wrapSeconds ?? 0),
-    0,
-  );
+  // Call time is already clipped to the shift and kept out of the fixed break, like signed-in
+  // time, so it can be taken straight off idle.
+  const accountedCalls = callingSeconds + (ringingSeconds ?? 0) + (dispositionSeconds ?? 0);
 
   // Whatever is left of the logged-in day after calling, ringing, wrapping and breaks. Floored
   // at zero: clock skew between an agent's browser and the server can otherwise make the parts

@@ -46,16 +46,29 @@ describe("time is measured 8 am – 8 pm IST", () => {
     expect(s.breakSeconds).toBe(30 * 60);
     expect(s.loggedInSeconds).toBe(4 * 3600 - 0);
   });
-  test("calls outside the window do not count", () => {
+  test("only the part of a call inside the shift counts", () => {
     const s = getAgentTimeStats(
       "a@x.com",
-      [call("07:59", 600), call("09:00", 300), call("20:00", 900), call("19:59", 100)],
+      // 07:59 save: all before 8. 20:00 save: all of it before 8 pm. 08:05 save: 600 s of talk
+      // started 07:54:40, so only 05:00 − 00:20 wrap = 280 s of talk is inside.
+      [call("07:59", 600), call("09:00", 300), call("20:00", 900), call("19:59", 100), call("08:05", 600)],
       DAY,
       [iv("available", "08:00", "20:00")],
     );
-    expect(s.callingSeconds).toBe(400);
-    expect(s.ringingSeconds).toBe(20);
-    expect(s.dispositionSeconds).toBe(40);
+    expect(s.callingSeconds).toBe(300 + 900 + 100 + 280);
+    expect(s.ringingSeconds).toBe(30);
+    expect(s.dispositionSeconds).toBe(80);
+  });
+  test("a form left open overnight counts only from the shift start", () => {
+    const left = {
+      time: at("10:03"),
+      durationSeconds: 24,
+      ringSeconds: 10,
+      wrapSeconds: 59219, // call ended 17:36 the evening before
+    } as unknown as DispositionRecord;
+    const s = getAgentTimeStats("a@x.com", [left], DAY, [iv("available", "08:00", "12:00")]);
+    expect(s.dispositionSeconds).toBe(2 * 3600 + 3 * 60);
+    expect(s.callingSeconds).toBe(0);
   });
   test("someone only signed in overnight has no tracked time, not a negative", () => {
     const s = getAgentTimeStats("a@x.com", [], DAY, [iv("available", "21:00", "23:00")]);
@@ -169,12 +182,12 @@ describe("a company's fixed break (Axiotta 1:10–2:30 pm)", () => {
       expect(s.lunchSeconds).toBe(80 * 60);
     });
   });
-  test("a call saved during lunch still counts as a call but does not reduce idle", () => {
+  test("a call made during the fixed break is not counted (outside working time)", () => {
     withBreak(() => {
       const s = getAgentTimeStats("a@x.com", [call("13:30", 300)], DAY, [
         iv("available", "08:00", "20:00"),
       ]);
-      expect(s.callingSeconds).toBe(300);
+      expect(s.callingSeconds).toBe(0);
       expect(s.idleSeconds).toBe(12 * 3600 - 80 * 60);
     });
   });
