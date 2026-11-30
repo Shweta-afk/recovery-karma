@@ -1715,8 +1715,10 @@ readable, non-future date is rejected (`parsePaidDate`, `paid-date.ts`, tested i
 `scripts/paid-date.test.ts`; day-first, Excel serials ok); the payment's `received_at` is that
 date (midday IST), not the upload time. **Each file is the current state (user, 2026-11-29: "uploaded every day … just to update"):** for
 every loan in the file, its earlier `bank_reported` payments (on every debtor row of that loan in
-the portfolio) are deleted by `clearBankReportedPayments` (`paid-file.server.ts`, service role —
-managers have no DELETE on payments) and the file's rows written; loans not in the file are
+ANY portfolio of the company — 2026-11-30) are deleted by `clearBankReportedPayments`
+(`paid-file.server.ts` → SQL `clear_bank_payments_for_loans(client, refs)`,
+`migrations/20261130_clear_bank_payments_company_wide.sql`, live, service_role only; managers have
+no DELETE on payments) and the file's rows written; loans not in the file are
 untouched; a row repeating loan + amount + date in one file counts once (different
 amounts = separate instalments). Before this, re-uploads of the August files double-counted
 ~₹2.34 lakh on 29 Axiotta accounts; cleaned 2026-11-29 (user: keep only the most recent paid file per loan): 33 payment rows deleted, originals in `payments_paidfile_dup_backup_20261129`.
