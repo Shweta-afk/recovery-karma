@@ -1,5 +1,6 @@
 // The daily bank paid file is the CURRENT state (user, 2026-11-29): for every loan it lists,
-// the bank-reported payments from earlier files are replaced by this file's. Agents/managers
+// the bank-reported payments from earlier files are replaced by this file's — in every portfolio
+// of the company (2026-11-30). Agents/managers
 // have no DELETE on payments under RLS, so the clear step runs here with the service role,
 // after checking the caller and that every debtor is in a portfolio of the caller's company.
 import { createServerFn } from "@tanstack/react-start";
@@ -31,27 +32,28 @@ export const clearBankReportedPayments = createServerFn({ method: "POST" })
       .eq("client_id", c.clientId)
       .maybeSingle();
     if (!pf) throw new Error("Portfolio not found");
-    let removed = 0;
-    let amount = 0;
+    // The loan IDs of THIS portfolio's debtors the browser named (it can only narrow), then
+    // every bank payment on those loans in any portfolio of the company (user, 2026-11-30).
+    const refs = new Set<string>();
     for (let i = 0; i < data.debtorIds.length; i += 200) {
-      const chunk = data.debtorIds.slice(i, i + 200);
-      // Only debtors of THIS portfolio — the browser's list can only narrow.
       const { data: own } = await db()
         .from("debtors")
-        .select("id")
+        .select("loan_reference")
         .eq("portfolio_id", data.portfolioId)
-        .in("id", chunk);
-      const ids = ((own ?? []) as { id: string }[]).map((r) => r.id);
-      if (!ids.length) continue;
-      const { data: del, error } = await db()
-        .from("payments")
-        .delete()
-        .eq("source", "bank_reported")
-        .in("debtor_id", ids)
-        .select("amount");
-      if (error) throw new Error(error.message);
-      removed += (del ?? []).length;
-      amount += ((del ?? []) as { amount: number }[]).reduce((s, r) => s + Number(r.amount), 0);
+        .in("id", data.debtorIds.slice(i, i + 200));
+      for (const r of (own ?? []) as { loan_reference: string | null }[]) {
+        const ref = r.loan_reference?.trim().toLowerCase();
+        if (ref) refs.add(ref);
+      }
     }
+    if (!refs.size) return { removed: 0, amount: 0 };
+    const { data: res, error } = await db().rpc("clear_bank_payments_for_loans", {
+      p_client: c.clientId,
+      p_refs: [...refs],
+    });
+    if (error) throw new Error(error.message);
+    const row = (Array.isArray(res) ? res[0] : res) as { removed: number; amount: number } | null;
+    const removed = row?.removed ?? 0;
+    const amount = Number(row?.amount ?? 0);
     return { removed, amount };
   });
