@@ -4,7 +4,11 @@ import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
 
 export type PaymentMethod = "upi" | "card" | "netbanking" | "cash" | "cheque" | "link";
-export type PaymentStatus = "pending" | "completed" | "failed" | "refunded";
+/** `bank_confirmed`: an agent-entered payment the bank's paid file has since reported — kept on
+ *  record, not counted (the bank's row counts). `duplicate`: same money entered twice. Totals
+ *  everywhere count `completed` only (migrations/20261130_bank_paid_file_is_final.sql). */
+export type PaymentStatus =
+  "pending" | "completed" | "failed" | "refunded" | "bank_confirmed" | "duplicate";
 export type PaymentType = "full" | "partial" | "settlement" | "emi";
 /** 'agent' — an agent logged this via a call disposition. 'bank_reported' — a manager's bulk
  * paid-file upload marked it (see applyBulkPaidFile in portfolio-store.ts); no agent gets

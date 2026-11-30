@@ -65,6 +65,11 @@ const STATUS_META: Record<PaymentStatus, { label: string; cls: string }> = {
   },
   failed: { label: "Failed", cls: "bg-destructive/8 text-destructive/70 border-destructive/15" },
   refunded: { label: "Refunded", cls: "bg-blue-500/8 text-blue-500/70 border-blue-400/15" },
+  bank_confirmed: {
+    label: "Bank confirmed",
+    cls: "bg-muted text-muted-foreground border-border",
+  },
+  duplicate: { label: "Duplicate", cls: "bg-muted text-muted-foreground border-border" },
 };
 
 const SETTLEMENT_META: Record<SettlementRecord["status"], { label: string; cls: string }> = {

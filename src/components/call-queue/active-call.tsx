@@ -270,7 +270,12 @@ function ActiveCallContent({
         }),
         amount: p.amount,
         method: p.method ?? "—",
-        status: p.status === "completed" ? "paid" : p.status === "failed" ? "bounced" : p.status,
+        status:
+          p.status === "completed" || p.status === "bank_confirmed"
+            ? "paid"
+            : p.status === "failed"
+              ? "bounced"
+              : p.status,
         ref: p.notes || undefined,
       }));
   }, [debtor.id, debtor.paymentHistory, dispositionsTick]);
