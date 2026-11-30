@@ -19,7 +19,7 @@
  * Productive/Progressive boards occupy this same corner during a run, and an agent mid-call is
  * not starting another manual dial.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Phone, PhoneOutgoing, X, History, Link2, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -52,6 +52,7 @@ import { OUTCOME_META } from "@/lib/call-queue/types";
 import type { QueueDebtor } from "@/lib/call-queue/types";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/ui/copy-button";
+import { REDIAL_EVENT, type RedialRequest } from "@/lib/redial";
 
 /** Agents and managers see their own recent manual calls; an admin sees everyone's. */
 const RECENT_LIMIT = 5;
@@ -155,6 +156,25 @@ export function ManualDialDock() {
       .slice(0, isAdmin ? 50 : RECENT_LIMIT);
   }, [tick, isAdmin, myId]);
 
+  // "Call" on an Activity History row (lib/redial.ts). Kept above the early returns below so the
+  // hook order never changes; reads the latest dial through a ref.
+  const dialRef = useRef<(phone?: string, nameHint?: string) => Promise<void>>(async () => {});
+  const activeRef = useRef(activeCall);
+  activeRef.current = activeCall;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const req = (e as CustomEvent<RedialRequest>).detail;
+      if (!req?.phone) return;
+      if (activeRef.current) {
+        toast.error("Finish the call you are on first.");
+        return;
+      }
+      void dialRef.current(req.phone, req.name);
+    };
+    window.addEventListener(REDIAL_EVENT, on);
+    return () => window.removeEventListener(REDIAL_EVENT, on);
+  }, []);
+
   // The boards own this corner during a dial run, and there is nothing to dial while a call is
   // already up.
   if (activeCall) return null;
@@ -167,12 +187,14 @@ export function ManualDialDock() {
   // Managers dial only where the company has "Managers can call" switched on.
   if (user?.role === "manager" && canCall !== true) return null;
 
-  const dial = async () => {
-    const dialled = number.trim();
+  /** With `phone`, a redial from another page: dial that number, not the dock's typed one, and
+   *  find its account by the number (the dock's own lookups are for what was typed). */
+  const dial = async (phone?: string, nameHint?: string) => {
+    const dialled = (phone ?? number).trim();
     if (!dialled) return;
     // Clicked before the number lookup came back: wait for it, so the call still lands on the
     // borrower's account instead of being logged as a stranger.
-    let account = target;
+    let account = phone ? null : target;
     if (!account && phoneKey(dialled)) {
       account = (await resolvePhone(dialled).catch(() => []))[0] ?? null;
     }
@@ -193,7 +215,7 @@ export function ManualDialDock() {
         }
       : ({
           id: `manual-${Date.now()}`,
-          name: name.trim() || dialled,
+          name: (phone ? nameHint : name)?.trim() || dialled,
           phone: dialled,
           loanReference: "Manual Dial",
           loanAmount: 0,
@@ -225,7 +247,7 @@ export function ManualDialDock() {
       elapsed: 0,
     });
     singleCall.dial(debtor, {
-      callerId: callerId === "auto" ? undefined : callerId,
+      callerId: phone || callerId === "auto" ? undefined : callerId,
       manual: true,
     });
     if (account && onAgentSide && !pathname.startsWith("/dashboard/call-queue")) {
@@ -242,6 +264,8 @@ export function ManualDialDock() {
     setNumber("");
     setName("");
   };
+
+  dialRef.current = dial;
 
   if (!open) {
     return (

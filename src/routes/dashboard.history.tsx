@@ -46,6 +46,8 @@ import { DIAL_MODE_META, UNKNOWN_DIAL_MODE_LABEL, type DialMode } from "@/lib/ca
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { EMPTY_RANGE, inDateRange, isRangeActive, type DateRange } from "@/lib/date-filter";
 import { useActiveTeam } from "@/lib/active-team-store";
+import { useCanCall } from "@/lib/calling-access";
+import { requestRedial } from "@/lib/redial";
 import { useTeamAgents, useRoster, withSelf } from "@/lib/team-store";
 
 export const Route = createFileRoute("/dashboard/history")({
@@ -254,6 +256,9 @@ function ActivityHistoryPage() {
 
   const { user } = useAuth();
   const myId = user?.email ?? user?.id ?? "";
+  // Call again from a row (2026-11-30), like Call Queue's Call button. Agents always; managers
+  // where the company lets managers call — the same rule as the Manual Dial dock that places it.
+  const canCall = useCanCall() === true;
 
   // A manager/admin can view any agent they're responsible for, not just their own calls — the
   // underlying cache already has team-wide data (RLS scopes it for Call Audit), this page just
@@ -660,6 +665,19 @@ function ActivityHistoryPage() {
                             {e.loanId} · {e.contact}
                             <CopyButton value={e.contact} label="Phone number" />
                           </div>
+                          {canCall && e.contact && e.channel !== "sms" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="mt-1 h-6 gap-1 px-2 text-[11px]"
+                              onClick={() =>
+                                requestRedial({ phone: e.contact, name: e.debtorName })
+                              }
+                            >
+                              <Phone className="h-3 w-3" />
+                              Call
+                            </Button>
+                          ) : null}
                         </TableCell>
                         <TableCell>
                           {e.direction === "outbound" ? (
