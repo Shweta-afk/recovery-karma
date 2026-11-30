@@ -1661,6 +1661,17 @@ managers have no DELETE on payments) and the file's rows written; loans not in t
 untouched; a row repeating loan + amount + date in one file counts once (different
 amounts = separate instalments). Before this, re-uploads of the August files double-counted
 ~₹2.34 lakh on 29 Axiotta accounts; cleaned 2026-11-29 (user: keep only the most recent paid file per loan): 33 payment rows deleted, originals in `payments_paidfile_dup_backup_20261129`.
+**The bank's paid file is final (user, 2026-11-30;
+`migrations/20261130_bank_paid_file_is_final.sql`, live).** Trigger `payments_bank_confirms_agent`:
+inserting a `bank_reported` payment turns every still-`completed` agent payment on the same loan
+(any debtor row, same company, `lower(trim(loan_reference))`) into status `bank_confirmed` — kept,
+not counted (every total sums `completed` only). Trigger `payments_skip_duplicate_agent` silently
+skips an agent payment identical to one already on the debtor (same amount, same IST day). New
+statuses `bank_confirmed` / `duplicate` in `PaymentStatus`. Before this an agent's "Paid" and the
+bank file counted the same money twice. Fixed on existing rows 2026-11-30 by
+`scripts/debug/20261130-apply-bank-final-rule.sql` (63 agent payments ₹8,81,177 bank-confirmed,
+4 ₹24,000 duplicates, all Axiotta; originals in `payments_bankfinal_backup_20261130`, undo in the
+script). NOT covered: the same loan's bank payment in two portfolios (Aug 2026, ₹1,16,484 extra).
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent
