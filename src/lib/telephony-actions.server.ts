@@ -500,9 +500,9 @@ export const saveCompanyTelephony = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireSuperadmin(data.accessToken);
-    if (data.callWindowStart < "08:00" || data.callWindowEnd > "19:00") {
+    if (data.callWindowStart < "08:00" || data.callWindowEnd > "20:00") {
       throw new Error(
-        "Calling hours must stay within 08:00–19:00 IST (RBI rule for recovery calls).",
+        "Calling hours must stay within 08:00–20:00 IST.",
       );
     }
     if (data.callWindowStart >= data.callWindowEnd) {

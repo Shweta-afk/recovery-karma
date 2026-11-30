@@ -366,7 +366,9 @@ fails if a route or component outside the superadmin ones mentions it outside co
 - **Every dial goes through `prepareCall` (`telephony/guard.server.ts`)**, with the rules in pure
   `guard-rules.ts` (tested in `scripts/telephony-check.ts`). It checks, in order: the company's
   `do_not_call` list, whether `telephony_settings` is enabled, the IST calling window (never wider
-  than 08:00–19:00, the RBI rule for recovery calls, also enforced by a CHECK constraint), and
+  than 08:00–20:00, enforced by a CHECK constraint — was 08:00–19:00, RBI's recovery-call guidance; the
+  user chose 8 pm on 2026-11-30 knowing that, `migrations/20261130_calling_hours_until_8pm.sql`, live.
+  Axiotta's window and its open portfolios' dialer windows were moved to end 20:00 the same day), and
   that SkyCRM agents have an extension. It then reserves a channel through the
   `telephony_reserve_channel` RPC, which runs under an advisory lock and caps each company at its
   `channel_limit` and the platform at 60. A company with no settings row can still use `sim`;

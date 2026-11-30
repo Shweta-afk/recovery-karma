@@ -272,12 +272,12 @@ export function CompanyTelephonyCard({ clientId }: { clientId: string }) {
                   className="h-8 text-xs"
                 />
               </Field>
-              <Field label="Calling hours (IST)" hint="Must stay within 08:00–19:00">
+              <Field label="Calling hours (IST)" hint="Must stay within 08:00–20:00 (RBI recovery-call guidance is 08:00–19:00)">
                 <div className="flex items-center gap-2">
                   <Input
                     type="time"
                     min="08:00"
-                    max="19:00"
+                    max="20:00"
                     value={draft.callWindowStart}
                     onChange={(e) => up({ callWindowStart: e.target.value })}
                     className="h-8 text-xs"
@@ -286,7 +286,7 @@ export function CompanyTelephonyCard({ clientId }: { clientId: string }) {
                   <Input
                     type="time"
                     min="08:00"
-                    max="19:00"
+                    max="20:00"
                     value={draft.callWindowEnd}
                     onChange={(e) => up({ callWindowEnd: e.target.value })}
                     className="h-8 text-xs"

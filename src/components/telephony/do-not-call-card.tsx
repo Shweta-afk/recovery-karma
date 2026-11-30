@@ -43,7 +43,7 @@ export function CallingHoursCard() {
         <p className="text-sm font-medium">{hours ?? "…"}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           Enforced on every call and dialer run. Set by your platform admin, and never wider than
-          08:00–19:00 (RBI rule for recovery calls).
+          08:00–20:00.
         </p>
       </CardContent>
     </Card>
