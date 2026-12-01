@@ -37,6 +37,7 @@ import {
   Contact,
   UserPlus,
   TableProperties,
+  MessageCircleQuestion,
 } from "lucide-react";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import {
@@ -103,6 +104,8 @@ const adminItems = [
     url: "/admin/billing",
     icon: FileSignature,
   },
+  // Questions SamvadX raised with this company (superadmin → company → Controls).
+  { title: "Questions from SamvadX", url: "/admin/questions", icon: MessageCircleQuestion },
   { title: "System Settings", url: "/admin/settings", icon: Settings },
 ];
 

@@ -1355,6 +1355,38 @@ the data is cross-company and only the service role may read it.
   filing), payments received and unpaid invoices. Says so instead of failing if `invoices` is
   missing.
 
+**Company Controls (superadmin → company → Controls tab, user, 2026-12-01).**
+`migrations/20261201_company_controls.sql` (live). Rules pure in `company-controls.ts` (tested in
+`scripts/company-controls.test.ts`); actions `company-controls.server.ts`; tab
+`components/superadmin/company-controls-tab.tsx`.
+- **Block** (`clients.blocked_at/_reason`): every login of the company banned (`ban_duration`),
+  session nonces rotated (open tabs evicted), `verifyCaller` refuses (`companySignInAllowed` in
+  supabase-admin.server.ts), the app shows a "company blocked" screen with the reason. Data kept.
+  Unblock unbans only `is_active` users. Logins that are ALSO a superadmin or salesperson are never
+  banned (`protectedAuthIds`). An already-issued access token still reads its own data through RLS
+  until it expires (≤ 1 h) — RLS helpers were not changed.
+- **Delete = close, erase later** (user's choice): `closed_at/_reason`, `erase_after` (default 30
+  days, 7–365, typed company name to confirm). Same lock-out as block; hidden from Companies unless
+  "Show closed". **Restore** any time before `erase_after`. On that IST day the hourly job
+  (`company-erasure.server.ts`, started in `server.ts`, imported nowhere else) deletes the company's
+  recordings / dead-account / saved-archive Storage files, calls SQL `erase_company_data` (service
+  role only; refuses unless closed and due) and deletes the logins. Erased: borrowers, call logs,
+  payments ON borrowers, lookups, CIBIL, archives, portfolios, teams, status logs, notifications,
+  settings lists; users are ANONYMISED (rows are referenced by ledgers); numbers go back to the pool.
+  Kept: `clients` row (`erased_at`), invoices, invoice payments, credit notes, billing details,
+  contracts, Insights wallets + ledger, superadmin log. Tested on live in a rolled-back transaction.
+  **When adding a table that holds company data, add it to `erase_company_data`.**
+- **Pause a service** (`client_service_pauses`, server-only): `requireService` (`service-pause.server.ts`,
+  30 s cache) — calling in `prepareCall`; insights in `runProfilexTrace`, `runManualInsight`, both CIBIL
+  actions and `holdInsightsSpend`; downloads in `requireInsightsDownloads`, Feedback File data,
+  dead-account files, `sendReportEmail`, `sendSchedule` (scheduled and "send now"); uploads in
+  `clearBankReportedPayments` and DB triggers `refuse_paused_upload` on portfolios / debtors /
+  bank_reported payments INSERT (uploads are browser writes). Browser-built Excel/CSV downloads from
+  data already on screen are NOT stopped by "downloads".
+- **Questions** (`company_questions` + `_messages`, server-only): superadmin raises one → in-app
+  notification to every active company admin + email (when Resend is set up); admins answer on
+  **Admin → Questions from SamvadX** (`admin.questions.tsx`, blue banner on every admin page while
+  one is open); a reply emails the superadmins. Status open → answered → closed (`statusAfterMessage`).
 **Health Check (`/superadmin/health`, 2026-11-20)** — the daily check for bugs we have already
 had once: wrong recording on a call, calls ended on screen while the agent talked, stuck-open
 calls, extensions with no end records, phones going offline, failed-call share, calls with no

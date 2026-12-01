@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
+import { requireService } from "./service-pause.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose client for brevity
 const db = () => getSupabaseAdmin() as any;
@@ -25,6 +26,7 @@ export const clearBankReportedPayments = createServerFn({ method: "POST" })
     if (!c) throw new Error("Not authenticated");
     if (c.role !== "admin" && c.role !== "manager")
       throw new Error("Only managers and admins can upload paid files");
+    await requireService(c.clientId, "uploads");
     const { data: pf } = await db()
       .from("portfolios")
       .select("id")

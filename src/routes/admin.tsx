@@ -3,7 +3,8 @@ import { AppShell } from "@/components/app-shell";
 import { homeRouteForRole, useAuth } from "@/lib/auth";
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { AlertTriangle, FileSignature } from "lucide-react";
+import { AlertTriangle, FileSignature, MessageCircleQuestion } from "lucide-react";
+import { getMyCompanyQuestions } from "@/lib/company-controls.server";
 import { getAccessToken } from "@/lib/access-token";
 import { getMyPendingContractCount } from "@/lib/contracts.server";
 import { CONTRACTS_VISIBLE_TO_COMPANIES } from "@/lib/contracts";
@@ -53,6 +54,45 @@ function PendingContractsBanner() {
         ? "A contract change needs your acceptance."
         : `${pending} contract changes need your acceptance.`}{" "}
       Review under Billing &amp; Agreements →
+    </Link>
+  );
+}
+
+/** On every admin page while SamvadX has asked something this company hasn't answered yet
+ *  (superadmin → company → Controls). Rechecks every 5 minutes and after a reply is sent. */
+function OpenQuestionsBanner() {
+  const [open, setOpen] = useState(0);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const qs = await getMyCompanyQuestions({ data: { accessToken: await getAccessToken() } });
+        if (!cancelled) setOpen(qs.filter((q) => q.status === "open").length);
+      } catch {
+        // Silent: the Questions page reports its own errors.
+      }
+    };
+    void load();
+    const t = setInterval(load, 5 * 60_000);
+    window.addEventListener("company-questions-updated", load);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+      window.removeEventListener("company-questions-updated", load);
+    };
+  }, []);
+  if (open === 0 || pathname.startsWith("/admin/questions")) return null;
+  return (
+    <Link
+      to="/admin/questions"
+      className="flex items-center gap-2 border-b border-sky-400/50 bg-sky-500/10 px-4 py-2 text-xs font-medium text-sky-800 hover:bg-sky-500/15 dark:text-sky-300"
+    >
+      <MessageCircleQuestion className="h-3.5 w-3.5 flex-shrink-0" />
+      {open === 1
+        ? "SamvadX has a question for your company."
+        : `SamvadX has ${open} questions for your company.`}{" "}
+      Answer under Questions from SamvadX →
     </Link>
   );
 }
@@ -141,6 +181,7 @@ function AdminLayout() {
   return (
     <AppShell>
       <CompanyDetailsBanner />
+      <OpenQuestionsBanner />
       {CONTRACTS_VISIBLE_TO_COMPANIES && <PendingContractsBanner />}
       <Outlet />
     </AppShell>

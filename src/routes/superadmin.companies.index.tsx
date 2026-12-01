@@ -118,6 +118,8 @@ function SuperadminCompaniesPage() {
 
   const [search, setSearch] = useState("");
   const [healthFilter, setHealthFilter] = useState<CompanyHealth | "all">("all");
+  // Closed companies (company page → Controls) are hidden unless asked for.
+  const [showClosed, setShowClosed] = useState(false);
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
     key: "calls",
     desc: true,
@@ -182,10 +184,16 @@ function SuperadminCompaniesPage() {
     return new Set([...counts].filter(([, n]) => n > 1).map(([name]) => name));
   }, [report]);
 
+  const controlById = useMemo(() => new Map(rows.map((r) => [r.id, r.controlState])), [rows]);
+  const closedCount = rows.filter(
+    (r) => r.controlState === "closed" || r.controlState === "erased",
+  ).length;
+
   const companies = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (report?.companies ?? []).filter(
       (c) =>
+        (showClosed || !["closed", "erased"].includes(controlById.get(c.clientId) ?? "active")) &&
         (healthFilter === "all" || c.health === healthFilter) &&
         (!q ||
           c.companyName.toLowerCase().includes(q) ||
@@ -198,7 +206,7 @@ function SuperadminCompaniesPage() {
       const cmp = va < vb ? -1 : va > vb ? 1 : 0;
       return sort.desc ? -cmp : cmp;
     });
-  }, [report, search, healthFilter, sort]);
+  }, [report, search, healthFilter, sort, showClosed, controlById]);
 
   const healthCounts = useMemo(() => {
     const counts: Partial<Record<CompanyHealth, number>> = {};
@@ -424,6 +432,16 @@ function SuperadminCompaniesPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {closedCount > 0 && (
+                <Button
+                  size="sm"
+                  variant={showClosed ? "secondary" : "outline"}
+                  className="h-8 text-xs"
+                  onClick={() => setShowClosed((v) => !v)}
+                >
+                  {showClosed ? "Hide" : "Show"} closed ({closedCount})
+                </Button>
+              )}
               <ExcelButton disabled={!report || companies.length === 0} onExport={exportExcel} />
             </div>
           </div>
@@ -497,7 +515,21 @@ function SuperadminCompaniesPage() {
                         }
                       >
                         <td className="py-2.5 pr-4">
-                          <div className="font-medium text-foreground">{c.companyName}</div>
+                          <div className="font-medium text-foreground">
+                            {c.companyName}
+                            {(() => {
+                              const st = controlById.get(c.clientId);
+                              return st && st !== "active" ? (
+                                <Badge variant="destructive" className="ml-2 text-[10px]">
+                                  {st === "blocked"
+                                    ? "Blocked"
+                                    : st === "closed"
+                                      ? "Closed"
+                                      : "Erased"}
+                                </Badge>
+                              ) : null;
+                            })()}
+                          </div>
                           <div className="text-[10px] text-muted-foreground">
                             {c.subdomain ? `${c.subdomain}.samvadx.com` : "No subdomain"}
                             {c.plan ? ` · ${c.plan}` : ""}

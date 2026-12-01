@@ -31,6 +31,7 @@ import { Route as AdminInsightsRouteImport } from './routes/admin.insights'
 import { Route as AdminLiveCallsRouteImport } from './routes/admin.live-calls'
 import { Route as AdminMisRouteImport } from './routes/admin.mis'
 import { Route as AdminPortfolioRouteImport } from './routes/admin.portfolio'
+import { Route as AdminQuestionsRouteImport } from './routes/admin.questions'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
 import { Route as AdminTeamsRouteImport } from './routes/admin.teams'
@@ -194,6 +195,11 @@ const AdminMisRoute = AdminMisRouteImport.update({
 const AdminPortfolioRoute = AdminPortfolioRouteImport.update({
   id: '/portfolio',
   path: '/portfolio',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminQuestionsRoute = AdminQuestionsRouteImport.update({
+  id: '/questions',
+  path: '/questions',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
@@ -491,6 +497,7 @@ export interface FileRoutesByFullPath {
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/mis': typeof AdminMisRoute
   '/admin/portfolio': typeof AdminPortfolioRoute
+  '/admin/questions': typeof AdminQuestionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/teams': typeof AdminTeamsRoute
@@ -563,6 +570,7 @@ export interface FileRoutesByTo {
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/mis': typeof AdminMisRoute
   '/admin/portfolio': typeof AdminPortfolioRoute
+  '/admin/questions': typeof AdminQuestionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/teams': typeof AdminTeamsRoute
@@ -642,6 +650,7 @@ export interface FileRoutesById {
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/mis': typeof AdminMisRoute
   '/admin/portfolio': typeof AdminPortfolioRoute
+  '/admin/questions': typeof AdminQuestionsRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/settings': typeof AdminSettingsRoute
   '/admin/teams': typeof AdminTeamsRoute
@@ -722,6 +731,7 @@ export interface FileRouteTypes {
     | '/admin/live-calls'
     | '/admin/mis'
     | '/admin/portfolio'
+    | '/admin/questions'
     | '/admin/reports'
     | '/admin/settings'
     | '/admin/teams'
@@ -794,6 +804,7 @@ export interface FileRouteTypes {
     | '/admin/live-calls'
     | '/admin/mis'
     | '/admin/portfolio'
+    | '/admin/questions'
     | '/admin/reports'
     | '/admin/settings'
     | '/admin/teams'
@@ -872,6 +883,7 @@ export interface FileRouteTypes {
     | '/admin/live-calls'
     | '/admin/mis'
     | '/admin/portfolio'
+    | '/admin/questions'
     | '/admin/reports'
     | '/admin/settings'
     | '/admin/teams'
@@ -1101,6 +1113,13 @@ declare module '@tanstack/react-router' {
       path: '/portfolio'
       fullPath: '/admin/portfolio'
       preLoaderRoute: typeof AdminPortfolioRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/questions': {
+      id: '/admin/questions'
+      path: '/questions'
+      fullPath: '/admin/questions'
+      preLoaderRoute: typeof AdminQuestionsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/reports': {
@@ -1493,6 +1512,7 @@ interface AdminRouteChildren {
   AdminLiveCallsRoute: typeof AdminLiveCallsRoute
   AdminMisRoute: typeof AdminMisRoute
   AdminPortfolioRoute: typeof AdminPortfolioRoute
+  AdminQuestionsRoute: typeof AdminQuestionsRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminTeamsRoute: typeof AdminTeamsRoute
@@ -1509,6 +1529,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminLiveCallsRoute: AdminLiveCallsRoute,
   AdminMisRoute: AdminMisRoute,
   AdminPortfolioRoute: AdminPortfolioRoute,
+  AdminQuestionsRoute: AdminQuestionsRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminTeamsRoute: AdminTeamsRoute,
@@ -1700,13 +1721,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

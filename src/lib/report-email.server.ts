@@ -14,6 +14,7 @@ import {
   parseEmailList,
   safeAttachmentName,
 } from "./report-email";
+import { requireService } from "./service-pause.server";
 
 // Tables are newer than database.types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
@@ -156,6 +157,7 @@ export const sendReportEmail = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const c = await caller(data.accessToken);
+    await requireService(c.clientId, "downloads");
     if (!emailConfigured())
       throw new Error("Email is not set up yet (RESEND_API_KEY / EMAIL_FROM)");
     const filename = safeAttachmentName(data.filename);

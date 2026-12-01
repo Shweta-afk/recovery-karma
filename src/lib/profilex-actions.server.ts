@@ -54,6 +54,7 @@ import { fetchAllRows } from "./fetch-all-rows";
 import { appError } from "./app-error";
 import { holdInsightsSpend } from "./insights-wallet.server";
 import { insightsDownloadsAllowed, INSIGHTS_DOWNLOADS_OFF } from "./insights-downloads.server";
+import { requireService } from "./service-pause.server";
 
 // This project has no generated Supabase `Database` types, so every `.from(...)` resolves to
 // `never` and each column read is a type error (the older stores simply live with ~300 of
@@ -450,6 +451,7 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await verifyCaller(data.accessToken);
     if (!caller) throw new Error("Not authenticated");
+    await requireService(caller.clientId, "insights");
     if (caller.role !== "manager" && caller.role !== "admin") {
       throw new Error("Only managers or admins can run a lookup");
     }
@@ -1501,6 +1503,7 @@ export const runManualInsight = createServerFn({ method: "POST" })
     const caller = await verifyCaller(data.accessToken);
     if (!caller) throw new Error("Not authenticated");
     if (caller.role !== "admin") throw new Error("Only admins can run a manual lookup");
+    await requireService(caller.clientId, "insights");
     enforceRateLimit(`profilex-manual:${caller.authUserId}`, 20, 60_000);
 
     const service = getService(data.serviceId);

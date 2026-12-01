@@ -47,7 +47,9 @@ export interface AuthUser {
   /** The company's verification status (20260909_company_verification_and_subdomain.sql).
    *  Undefined for a superadmin, who has no client_id. AppShell shows a "pending" gate screen
    *  instead of the app for anything other than "approved". */
-  companyStatus?: "pending" | "approved" | "rejected";
+  companyStatus?: "pending" | "approved" | "rejected" | "blocked" | "closed";
+  /** Shown on the "company blocked" screen. */
+  companyBlockedReason?: string | null;
   /** The company's own sign-in subdomain (null = the platform address). Undefined = not known,
    *  e.g. a profile cached before this field existed — never treated as "no subdomain", or a
    *  stale cache would bounce a company's users off their own address. */
@@ -233,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // profile and the company's verification status (20260909_company_verification_and_
             // subdomain.sql), which the "pending" gate screen below needs on every login.
             .select(
-              "name, email, role, agent_phone, agent_extension, session_nonce, clients(status, subdomain, fixed_break_start, fixed_break_end, shift_start, shift_end)",
+              "name, email, role, agent_phone, agent_extension, session_nonce, clients(status, subdomain, fixed_break_start, fixed_break_end, shift_start, shift_end, blocked_at, blocked_reason, closed_at)",
             )
             .eq("auth_user_id", authUserId)
             .maybeSingle(),
@@ -265,6 +267,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fixed_break_end?: string | null;
       shift_start?: string | null;
       shift_end?: string | null;
+      blocked_at?: string | null;
+      blocked_reason?: string | null;
+      closed_at?: string | null;
     };
     const embeddedClient = data.clients as EmbeddedClient | EmbeddedClient[] | null;
     const clientStatus = Array.isArray(embeddedClient) ? embeddedClient[0] : embeddedClient;
@@ -279,7 +284,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       agentPhone: ((data.agent_phone as string | null)?.trim() ||
         (data.agent_extension as string | null)?.trim() ||
         null) as string | null,
-      companyStatus: clientStatus?.status as AuthUser["companyStatus"],
+      // Closed / blocked by SamvadX (company page → Controls) outranks the approval status.
+      companyStatus: (clientStatus?.closed_at
+        ? "closed"
+        : clientStatus?.blocked_at
+          ? "blocked"
+          : clientStatus?.status) as AuthUser["companyStatus"],
+      companyBlockedReason: clientStatus?.blocked_reason ?? null,
       companySubdomain: clientStatus ? (clientStatus.subdomain ?? null) : undefined,
       fixedBreak:
         clientStatus?.fixed_break_start && clientStatus?.fixed_break_end
@@ -494,6 +505,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) {
       setLoading(false);
       loggingInRef.current = false;
+      // A banned login: the user was deactivated, or SamvadX blocked or closed their company.
+      if (/banned/i.test(error.message ?? ""))
+        return {
+          error:
+            "This account can't sign in. Your company may be blocked by SamvadX, or your user was deactivated — contact your admin or SamvadX.",
+          user: null,
+        };
       return { error: errorText(error, "Could not sign in"), user: null };
     }
     // Company addresses (company-address.ts, session-actions.server.ts's

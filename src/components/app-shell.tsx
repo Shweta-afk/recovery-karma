@@ -182,6 +182,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   // below only ever applies to agent/manager/admin. A missing companyStatus on an ordinary
   // user (a profile cached before this feature existed) fails OPEN rather than locking
   // everyone out on deploy day; the 2-minute profile cache TTL picks up the real value shortly.
+  if (user.companyStatus === "blocked" || user.companyStatus === "closed") {
+    return (
+      <div className="flex min-h-screen w-full flex-col items-center justify-center gap-4 bg-background p-8 text-center">
+        <span className="text-4xl">🔒</span>
+        <h2 className="text-lg font-semibold text-foreground">
+          {user.companyStatus === "closed"
+            ? "This company's SamvadX account is closed"
+            : "This company is blocked by SamvadX"}
+        </h2>
+        <p className="max-w-sm text-sm text-muted-foreground">
+          {user.companyStatus === "blocked" && user.companyBlockedReason
+            ? `Reason: ${user.companyBlockedReason}. `
+            : ""}
+          Nobody in your company can use SamvadX right now. Contact SamvadX if you think this is a
+          mistake.
+        </p>
+        <Button variant="outline" size="sm" onClick={handleLogout}>
+          <LogOut className="h-4 w-4" />
+          Logout
+        </Button>
+      </div>
+    );
+  }
+
   if (user.companyStatus && user.companyStatus !== "approved") {
     return (
       <div className="flex min-h-screen w-full flex-col items-center justify-center gap-4 bg-background p-8 text-center">

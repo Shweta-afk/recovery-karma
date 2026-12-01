@@ -52,6 +52,7 @@ import {
 } from "./cibil/payprime";
 import { appError } from "./app-error";
 import { holdInsightsSpend } from "./insights-wallet.server";
+import { requireService } from "./service-pause.server";
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST's fluent builder;
    the chain is `any` by necessity, as in profilex-actions.server.ts. */
@@ -411,6 +412,7 @@ export const runCibilBorrower = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
+    await requireService(caller.clientId, "insights");
     if (caller.role !== "manager" && caller.role !== "admin") {
       throw new Error("Only managers can pull a CIBIL report");
     }
@@ -556,6 +558,7 @@ export const runCibilManual = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     if (caller.role !== "admin") throw new Error("Only admins can run a manual CIBIL report");
+    await requireService(caller.clientId, "insights");
     enforceRateLimit(`cibil:${caller.authUserId}`, 10, 60_000);
 
     const { on, settings } = await cibilState(caller.clientId);

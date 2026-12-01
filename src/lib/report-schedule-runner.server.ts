@@ -26,6 +26,7 @@ import { buildFeedbackSheets } from "./portfolio-feedback";
 import { loadPortfolioFeedback } from "./portfolio-feedback-data.server";
 import { xlsxBuffer } from "./xlsx-server.server";
 import { isLivePortfolio } from "./portfolio-live";
+import { pausedServices } from "./service-pause.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -288,7 +289,10 @@ export async function sendScheduledFeedback(
 }
 
 /** Send any kind of schedule now. */
-export function sendSchedule(s: ReportSchedule, at: Date, sentByName: string) {
+export async function sendSchedule(s: ReportSchedule, at: Date, sentByName: string) {
+  // Downloads & exports paused by SamvadX (company page → Controls): no report leaves.
+  if ((await pausedServices(s.clientId)).has("downloads"))
+    return { sent: 0, total: 0, result: "Not sent: downloads are paused by SamvadX" };
   return s.kind === "feedback"
     ? sendScheduledFeedback(s, at, sentByName)
     : sendScheduledMis(s, at, sentByName);
@@ -303,6 +307,7 @@ async function tick(): Promise<void> {
     if (!isDue(s, now)) continue;
     const f = await loadFeatures(s.clientId);
     if (!f.reportEmails || (s.kind === "mis" && !f.misReports)) continue;
+    if ((await pausedServices(s.clientId)).has("downloads")) continue;
     const today = istParts(now).day;
     // Claim: only one tick (or process) can move last_sent_on forward for today.
     const q = db().from("report_email_schedules").update({ last_sent_on: today }).eq("id", s.id);

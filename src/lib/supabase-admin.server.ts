@@ -114,6 +114,8 @@ async function verifyCallerUncached(accessToken: string): Promise<VerifiedCaller
     error: unknown;
   };
   if (error || !data?.client_id) return null;
+  // A company SamvadX blocked or closed (company page → Controls) has no powers either.
+  if (!(await companySignInAllowed(data.client_id))) return null;
   // A deactivated user (Admin → Users) has no powers, even with a session that was still open.
   if (data.is_active === false) return null;
   // An admin's password-only session (no emailed code yet) gets no admin powers here — same
@@ -126,6 +128,23 @@ async function verifyCallerUncached(accessToken: string): Promise<VerifiedCaller
     clientId: data.client_id,
     role: data.role,
   };
+}
+
+/** False for a company that is blocked, closed or erased. Read on each uncached verify (the
+ *  verified-caller cache holds a result for a minute; blocking forgets its users' entries). A
+ *  read error (columns missing before the migration) allows, as before. */
+async function companySignInAllowed(clientId: string): Promise<boolean> {
+  const { data, error } = (await getSupabaseAdmin()
+    .from("clients")
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .select("blocked_at, closed_at, erased_at" as any)
+    .eq("id", clientId)
+    .maybeSingle()) as {
+    data: { blocked_at: string | null; closed_at: string | null; erased_at: string | null } | null;
+    error: unknown;
+  };
+  if (error || !data) return true;
+  return !data.blocked_at && !data.closed_at && !data.erased_at;
 }
 
 export interface VerifiedSuperadmin {

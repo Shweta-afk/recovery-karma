@@ -28,6 +28,7 @@ import { insightsPriceChanges } from "./profilex/price-changes";
 import { fetchAllRows } from "./fetch-all-rows";
 import { APP_PING_BODY, APP_PING_PATH, addressFor, subdomainProblem } from "./company-address";
 import type { Json } from "./database.types";
+import { companyState } from "./company-controls";
 
 function db() {
   return getSupabaseAdmin();
@@ -251,6 +252,8 @@ export interface CompanyRow {
   adminEmails: string[];
   /** GSTIN given at sign-up / in the company's details; "Not registered" or null if neither. */
   gstin: string | null;
+  /** Company page → Controls: blocked, closed (waiting to be erased) or erased. */
+  controlState: "active" | "blocked" | "closed" | "erased";
 }
 
 /** Every company, with role counts and its ProfileX company-wallet balance — the "see users of
@@ -273,7 +276,12 @@ export const getCompanies = createServerFn({ method: "POST" })
       { data: agents, error: aErr },
       { data: wallets, error: wErr },
     ] = await Promise.all([
-      admin.from("clients").select("id, company_name, plan, created_at, status, subdomain"),
+      admin
+        .from("clients")
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- columns newer than generated types
+        .select(
+          "id, company_name, plan, created_at, status, subdomain, blocked_at, closed_at, erased_at" as any,
+        ),
       admin.from("agents").select("client_id, role, email"),
       admin.from("profilex_company_wallets").select("client_id, balance"),
     ]);
@@ -315,13 +323,16 @@ export const getCompanies = createServerFn({ method: "POST" })
     );
 
     const rows: CompanyRow[] = (
-      (clients ?? []) as {
+      (clients ?? []) as unknown as {
         id: string;
         company_name: string;
         plan: string;
         created_at: string;
         status: "pending" | "approved" | "rejected";
         subdomain: string | null;
+        blocked_at?: string | null;
+        closed_at?: string | null;
+        erased_at?: string | null;
       }[]
     )
       .map((c) => {
@@ -339,6 +350,11 @@ export const getCompanies = createServerFn({ method: "POST" })
           subdomain: c.subdomain,
           adminEmails: adminEmailsByClient.get(c.id) ?? [],
           gstin: gstinByClient.get(c.id) ?? null,
+          controlState: companyState({
+            blocked_at: c.blocked_at ?? null,
+            closed_at: c.closed_at ?? null,
+            erased_at: c.erased_at ?? null,
+          }),
         };
       })
       // Pending companies first — that's the queue a superadmin actually needs to work through.

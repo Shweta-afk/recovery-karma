@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CompanyControlsTab } from "@/components/superadmin/company-controls-tab";
 import { getAccessToken } from "@/lib/access-token";
 import {
   getCompanyUsers,
@@ -71,7 +72,7 @@ import { CompanyFeaturesCard } from "@/components/superadmin/company-features-ca
 type EditableRole = "agent" | "manager" | "admin" | "auditor";
 type CompanyStatus = "pending" | "approved" | "rejected";
 
-const TABS = ["overview", "users", "billing", "calling", "settings"] as const;
+const TABS = ["overview", "users", "billing", "calling", "settings", "controls"] as const;
 type CompanyTab = (typeof TABS)[number];
 
 const STATUS_BADGE: Record<
@@ -407,6 +408,7 @@ function SuperadminCompanyDetailPage() {
           <TabsTrigger value="billing">Billing</TabsTrigger>
           <TabsTrigger value="calling">Calling</TabsTrigger>
           <TabsTrigger value="settings">Settings</TabsTrigger>
+          <TabsTrigger value="controls">Controls</TabsTrigger>
         </TabsList>
 
         {/* ── Overview ─────────────────────────────────────────────────────── */}
@@ -902,6 +904,10 @@ function SuperadminCompanyDetailPage() {
           </Card>
 
           <CompanyInsightsSettingsCard clientId={clientId} />
+        </TabsContent>
+
+        <TabsContent value="controls" className="pt-2">
+          <CompanyControlsTab clientId={clientId} />
         </TabsContent>
       </Tabs>
     </div>

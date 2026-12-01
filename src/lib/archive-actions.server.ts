@@ -15,6 +15,7 @@ import { monthsBetween } from "./archive-shared";
 import { archiveDeadAccounts, signedDeadAccountFileUrl } from "./dead-account-archive.server";
 import { snapshotDebtorVersions } from "./archive-snapshot.server";
 import { appError } from "./app-error";
+import { requireService } from "./service-pause.server";
 
 interface LooseDb {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- no generated Database types
@@ -116,6 +117,7 @@ export const getDeadAccountFileUrl = createServerFn({ method: "POST" })
     const caller = await verifyCaller(data.accessToken);
     if (!caller) throw new Error("Not authenticated");
     if (caller.role !== "admin") throw new Error("Only admins can download archived accounts");
+    await requireService(caller.clientId, "downloads");
     enforceRateLimit(`dead-file-url:${caller.authUserId}`, 30, 60_000);
     return { url: await signedDeadAccountFileUrl(caller.clientId, data.fileId) };
   });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { getAgentTimeStats, setFixedBreak } from "../src/lib/agent-time-stats";
 import {
   buildAgentDayRow,
@@ -48,7 +48,9 @@ const d2 = [call(D2, "15:00", "callback"), call(D2, "21:30", "voicemail")];
 const ivs = [iv(D1, "09:00", "18:00"), iv(D1, "15:00", "15:30", "break"), iv(D2, "09:30", "19:00")];
 
 describe("a stored day gives the same figures as the live calculation", () => {
-  setFixedBreak({ start: "13:10", end: "14:30" });
+  // Module state: set for these tests only, or it leaks into every test file run after this one.
+  beforeAll(() => setFixedBreak({ start: "13:10", end: "14:30" }));
+  afterAll(() => setFixedBreak(null));
   test("time", () => {
     for (const [day, disps] of [
       [D1, d1],

@@ -5,6 +5,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, verifySuperadminCaller } from "./supabase-admin.server";
+import { requireService } from "./service-pause.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- column newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -25,6 +26,7 @@ export const INSIGHTS_DOWNLOADS_OFF =
   "Downloading Insights data is switched off for your company. Contact SamvadX to turn it on.";
 
 export async function requireInsightsDownloads(clientId: string): Promise<void> {
+  await requireService(clientId, "downloads");
   if (!(await insightsDownloadsAllowed(clientId))) throw new Error(INSIGHTS_DOWNLOADS_OFF);
 }
 

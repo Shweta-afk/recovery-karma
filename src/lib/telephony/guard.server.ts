@@ -33,6 +33,7 @@ import {
   teamQueueForRun,
   type OpenPredictiveRow,
 } from "./predictive-rules";
+import { requireService } from "../service-pause.server";
 
 export interface DialAgent {
   id: string;
@@ -446,6 +447,8 @@ export async function prepareCall(args: {
   /** The chosen number's prefix — sent to SkyCRM so the borrower sees that number. */
   callerPrefix?: string;
 }> {
+  // Calling paused by SamvadX (company page → Controls).
+  await requireService(args.clientId, "calling");
   const settings =
     args.settings === undefined ? await loadTelephonySettings(args.clientId) : args.settings;
   const onDoNotCall = args.skipDoNotCall

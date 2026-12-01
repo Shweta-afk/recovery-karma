@@ -8,6 +8,7 @@ import { z, tokenSchema, idSchema, isoDateSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { appError } from "./app-error";
 import { loadPortfolioFeedback, pageAll } from "./portfolio-feedback-data.server";
+import { requireService } from "./service-pause.server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- newer tables and views than the generated types */
 
@@ -108,6 +109,7 @@ export const getPortfolioFeedbackData = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
+    await requireService(caller.clientId, "downloads");
     const inScope = await portfolioScope(caller);
     const { data: portfolio, error: pfErr } = await inScope(
       (getSupabaseAdmin() as any)

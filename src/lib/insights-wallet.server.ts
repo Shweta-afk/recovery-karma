@@ -4,6 +4,7 @@
 // migrations/20261028_company_wallet_admin_charges.sql). Shared by runProfilexTrace,
 // runManualInsight and both CIBIL pulls so every path charges the same way.
 import { getSupabaseAdmin, type VerifiedCaller } from "./supabase-admin.server";
+import { requireService } from "./service-pause.server";
 
 type Rpc = (
   fn: string,
@@ -24,6 +25,8 @@ export async function holdInsightsSpend(
   amount: number,
   opts: { note: string; onRefused: (reason: string) => Promise<void> },
 ): Promise<InsightsHold> {
+  // Insights paused by SamvadX (company page → Controls): no lookup is charged or run.
+  await requireService(caller.clientId, "insights");
   const none: InsightsHold = { settle: async () => {} };
   const isManager = caller.role === "manager" && !!caller.agentId;
   const isAdmin = caller.role === "admin";
