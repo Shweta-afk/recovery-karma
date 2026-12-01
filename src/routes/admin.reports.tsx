@@ -49,7 +49,12 @@ import { teamToday } from "@/lib/team-today";
 import { usePosByDebtor } from "@/lib/pos-lookup";
 import { formatINR } from "@/lib/mock-debtors";
 import { MonthlyTrendPanel, type TrendGroup } from "@/components/reports/monthly-trend";
-import { scopeToAgents, unattributedCollected } from "@/lib/monthly-trend";
+import {
+  collectorsOffRoster,
+  scopeToAgents,
+  teamPayments,
+  unattributedCollected,
+} from "@/lib/monthly-trend";
 import {
   getAgentTimeStats,
   formatDuration,
@@ -344,15 +349,13 @@ function AdminReportsPage() {
       ).length;
       // Always today (IST), whatever the date range above. A bank-reported payment credits no
       // person, so it reaches a team through its portfolio — same rule as the monthly trend.
-      const roster = new Set(team.agentIds);
-      const teamPortfolioIds = new Set(teamPortfolios.map((p) => p.id));
       const today = teamToday(
         disps.filter((d) => d.teamId === team.id),
         disps,
-        payments.filter((p) =>
-          p.agentId === null
-            ? p.portfolioId !== undefined && teamPortfolioIds.has(p.portfolioId)
-            : roster.has(p.agentId),
+        teamPayments(
+          payments,
+          teamPortfolios.map((p) => p.id),
+          team.agentIds,
         ),
         todayIstKey(),
       );
@@ -408,23 +411,17 @@ function AdminReportsPage() {
   // like they lost money.
   const teamTrendGroups = useMemo<TrendGroup[]>(
     () =>
-      teams.map((team) => {
-        const roster = new Set(team.agentIds);
-        const teamPortfolioIds = new Set(
+      teams.map((team) => ({
+        id: team.id,
+        name: team.name,
+        sub: `${team.agentIds.length} agent${team.agentIds.length === 1 ? "" : "s"}`,
+        disps: disps.filter((d) => d.teamId === team.id),
+        payments: teamPayments(
+          payments,
           portfolios.filter((p) => p.teamId === team.id).map((p) => p.id),
-        );
-        return {
-          id: team.id,
-          name: team.name,
-          sub: `${team.agentIds.length} agent${team.agentIds.length === 1 ? "" : "s"}`,
-          disps: disps.filter((d) => d.teamId === team.id),
-          payments: payments.filter((p) =>
-            p.agentId === null
-              ? p.portfolioId !== undefined && teamPortfolioIds.has(p.portfolioId)
-              : roster.has(p.agentId),
-          ),
-        };
-      }),
+          team.agentIds,
+        ),
+      })),
     [teams, disps, payments, portfolios],
   );
 
@@ -437,12 +434,21 @@ function AdminReportsPage() {
         }
       }
     }
-    return Array.from(seen.entries()).map(([aid, meta]) => ({
+    const agents = Array.from(seen.entries()).map(([aid, meta]) => ({
       id: aid,
       name: meta.name,
       sub: meta.teamName,
       ...scopeToAgents(disps, payments, [aid]),
     }));
+    // Managers (and anyone else off every agent list) who recorded payments get a row too.
+    const others = collectorsOffRoster(payments, seen.keys()).map((o) => ({
+      id: o.id,
+      name: o.name,
+      sub: o.role === "manager" ? "Manager" : o.role === "admin" ? "Admin" : "Not on a team",
+      disps: [],
+      payments: o.payments,
+    }));
+    return [...agents, ...others];
   }, [teams, disps, payments]);
 
   const companyUnattributed = useMemo(() => unattributedCollected(payments), [payments]);

@@ -508,6 +508,58 @@ export function scopeToAgents(
   };
 }
 
+/**
+ * A team's money: every payment on an account in one of the team's portfolios, whoever
+ * recorded it — an agent, a manager, or the bank's paid file (user, 2026-12-01).
+ *
+ * Before this, a payment with a collector counted only if that collector was on the team's
+ * agent list. Managers are never on it, so a manager working her own accounts (Nita, TVS
+ * Writeoff, ₹94,919 in Nov 2026) counted for no team at all, and a shared agent's payment on
+ * another team's portfolio counted for the wrong one. A payment with no account behind it (no
+ * portfolio) still falls back to the agent list.
+ */
+export function teamPayments(
+  payments: PaymentRecord[],
+  teamPortfolioIds: Iterable<string>,
+  rosterEmails: Iterable<string>,
+): PaymentRecord[] {
+  const portfolios = new Set(teamPortfolioIds);
+  const roster = new Set(rosterEmails);
+  return payments.filter((p) =>
+    p.portfolioId !== undefined
+      ? portfolios.has(p.portfolioId)
+      : p.agentId !== null && roster.has(p.agentId),
+  );
+}
+
+/**
+ * People who recorded payments but are on none of the given agent lists — in practice
+ * managers collecting on accounts they hold themselves. Listed next to the agents so their
+ * money has a row of its own instead of vanishing from the per-person tables.
+ */
+export function collectorsOffRoster(
+  payments: PaymentRecord[],
+  rosterEmails: Iterable<string>,
+): { id: string; name: string; role: PaymentRecord["collectorRole"]; payments: PaymentRecord[] }[] {
+  const roster = new Set(rosterEmails);
+  const byPerson = new Map<
+    string,
+    { id: string; name: string; role: PaymentRecord["collectorRole"]; payments: PaymentRecord[] }
+  >();
+  for (const p of payments) {
+    if (p.agentId === null || roster.has(p.agentId)) continue;
+    const row = byPerson.get(p.agentId) ?? {
+      id: p.agentId,
+      name: p.agentName && p.agentName !== "—" ? p.agentName : p.agentId,
+      role: p.collectorRole,
+      payments: [],
+    };
+    row.payments.push(p);
+    byPerson.set(p.agentId, row);
+  }
+  return [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** ₹ of completed payments in the window that no agent is credited with — a paid-file upload.
  * Reported next to team/company totals so the difference against the sum of agents is
  * accounted for rather than looking like a bug. */
