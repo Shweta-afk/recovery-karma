@@ -1364,6 +1364,19 @@ wallet empty / stuck lookups / lookups charged below ProfileX's cost or ₹0. SQ
 service_role only); thresholds and wording are pure in `src/lib/health-checks.ts` (tested in
 `scripts/health-checks.test.ts`); server `health-checks.server.ts`; Overview shows a one-line
 banner. **When you fix a new class of bug, add its symptom here** so it can't hide for days again.
+**Failed calls and missing call ids (2026-12-01).** SkyCRM's end record calls a call FAILED when
+the AGENT pressed End before the borrower answered (186 of 240 "failed" on 1 Dec). The webhook now
+records those as `canceled` (`agentCancelled`, webhook-reconcile.server.ts; ledger `ended_by` is
+read for it), and `calls_failed` leaves agent-ended calls out; `no_callid` leaves out `canceled` /
+`superseded` calls (ended or redialled before SkyCRM's first event — no id is expected)
+(`migrations/20261201_health_check_failed_and_callid.sql`, live). 1 Dec after: 66/1,259 failed,
+0 without an id. Past ledger rows were not relabelled.
+**Callback / PTP reminders (2026-12-01, user: agents "don't get to know").** `CallbackReminders`
+(`components/callback-reminders.tsx`), mounted in `dashboard.tsx` and `manager.tsx`, checks every
+minute: an earlier day's reminder pops at once, today's at its time (`isReminderDue`,
+reminder-store.ts); the popup stays until closed, has "Open" to the borrower (agents), and a system
+notification if the browser allows. Before, Call Queue showed due reminders once on page load,
+ignoring the time, for 7 s, then marked them notified.
 **Answered calls with no recording (`recording_missing`, 2026-11-26,
 `migrations/20261126_health_check_recording_missing.sql`, live).** ~2,100 answered calls of 4–20 Nov
 were marked "no recording" though SkyCRM had one: the importer asked `cdr_report` for one multi-day

@@ -107,11 +107,25 @@ export function getAgentReminders(agentId: string): Reminder[] {
   return getReminders().filter((r) => r.agentId === agentId);
 }
 
-/** Reminders for this agent that are due on/before `todayISO` and not yet shown. */
-export function getDueReminders(agentId: string, todayISO: string): Reminder[] {
+/** Reminders for this agent that are due and not yet shown. A reminder from an earlier day is
+ *  due at once; today's is due at its time (HH:mm IST) — or at the start of the day if it has
+ *  none. Before 2026-12-01 a callback was "due" the moment its DATE arrived, so a 2:50 pm callback
+ *  popped up (for 7 s) whenever the agent opened Call Queue that morning, and never again. */
+export function getDueReminders(agentId: string, todayISO: string, nowHHMM = "23:59"): Reminder[] {
   return getReminders().filter(
-    (r) => r.agentId === agentId && !r.notified && r.dueDate && r.dueDate <= todayISO,
+    (r) => r.agentId === agentId && !r.notified && isReminderDue(r, todayISO, nowHHMM),
   );
+}
+
+export function isReminderDue(
+  r: Pick<Reminder, "dueDate" | "dueTime">,
+  todayISO: string,
+  nowHHMM: string,
+): boolean {
+  if (!r.dueDate) return false;
+  if (r.dueDate < todayISO) return true;
+  if (r.dueDate > todayISO) return false;
+  return !r.dueTime || r.dueTime.slice(0, 5) <= nowHHMM;
 }
 
 export async function markReminderNotified(id: string): Promise<void> {

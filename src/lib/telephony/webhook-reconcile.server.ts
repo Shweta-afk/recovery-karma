@@ -17,6 +17,15 @@ import type { CallStatusEvent } from "./types";
 
 /** Swap a vendor-keyed webhook event onto our providerCallId and keep the ledger current.
  *  Events from providers that already echo our id (no vendorCallId/agentHandle) pass through. */
+/** A "failed" end on a call the agent ended themselves, never answered, is a cancellation. */
+export function agentCancelled(
+  status: string,
+  endedBy: string | null | undefined,
+  answeredAt: string | null | undefined,
+): boolean {
+  return status === "failed" && endedBy === "agent" && !answeredAt;
+}
+
 export async function reconcileWithLedger(
   status: CallStatusEvent,
 ): Promise<{ status: CallStatusEvent; ownerClientId?: string; stale?: boolean }> {
@@ -47,7 +56,13 @@ export async function reconcileWithLedger(
     };
   }
   const now = new Date().toISOString();
-  const patch: Record<string, unknown> = { status: status.status };
+  // The agent pressed End before the borrower picked up: SkyCRM's end record calls that FAILED
+  // (or CONGESTION). It is a cancelled call, not a failure (user, 2026-12-01: 186 of 240
+  // "failed" calls that day were these), so record it as one.
+  const finalStatus = agentCancelled(status.status, ledger.ended_by, ledger.answered_at)
+    ? "canceled"
+    : status.status;
+  const patch: Record<string, unknown> = { status: finalStatus };
   if (status.vendorCallId && !ledger.vendor_callid) patch.vendor_callid = status.vendorCallId;
   if (status.status === "connected" && !ledger.answered_at) patch.answered_at = now;
   if (!live) {

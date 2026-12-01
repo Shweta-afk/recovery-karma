@@ -1,3 +1,4 @@
+import { CallbackReminders } from "@/components/callback-reminders";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { CallSessionProvider } from "@/lib/call-session";
@@ -66,6 +67,8 @@ function ManagerLayout() {
         <IncomingCallPopup />
         <ManualDialDock />
         <BrowserPhone />
+        <CallbackReminders />
+        <CallbackReminders />
       </CallSessionProvider>
     );
   }

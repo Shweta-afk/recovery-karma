@@ -586,11 +586,13 @@ export interface LedgerRow {
   predictive_queue?: string | null;
   /** Predictive: the extension sent in the request — what hangup uses before an agent has it. */
   request_extension?: string | null;
+  /** "agent" once the agent pressed End (20261110_ledger_ended_by.sql). */
+  ended_by?: string | null;
 }
 
 const LEDGER_BASE_COLS =
   "id, client_id, agent_id, provider_call_id, direction, agent_handle, remote_phone, vendor_callid, status, started_at, answered_at, ended_at, vendor_events, duration_seconds, did_id";
-const LEDGER_COLS = `${LEDGER_BASE_COLS}, predictive_queue, request_extension`;
+const LEDGER_COLS = `${LEDGER_BASE_COLS}, predictive_queue, request_extension, ended_by`;
 
 /** Run a ledger read with the predictive columns, or without them before 20261117 is applied. */
 async function readLedger<T>(

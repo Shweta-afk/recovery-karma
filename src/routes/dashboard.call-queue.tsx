@@ -130,13 +130,7 @@ import {
   type DispositionRecord,
   type CallOutcome as StoredOutcome,
 } from "@/lib/disposition-store";
-import {
-  saveReminder,
-  getDueReminders,
-  markReminderNotified,
-  refreshReminders,
-  type Reminder,
-} from "@/lib/reminder-store";
+import { saveReminder, type Reminder } from "@/lib/reminder-store";
 import { buildDispositionSms } from "@/lib/sms-templates";
 import { escalateMissedCasesToManager } from "@/lib/ptp-escalation-store";
 
@@ -952,29 +946,8 @@ export function CallQueueContent({
     setActiveCall(null);
   };
 
-  // When a PTP / callback date has arrived, remind the agent (fires once per due reminder).
-  // Self only: markReminderNotified() burns the reminder, so a manager glancing at this agent's
-  // queue would consume their due-reminder popups and the agent would never see them.
-  useEffect(() => {
-    // Self only (never true for the combined multi-agent view — isCombined forces isSelf false).
-    if (!isSelf || isCombined) return;
-    refreshReminders().then(() => {
-      // IST, not UTC. Reminder due-dates are IST calendar dates, but toISOString() reports
-      // the UTC day — so an agent on an early shift (before 05:30 IST) was shown YESTERDAY's
-      // reminders, burning them via markReminderNotified, and never shown today's at all.
-      const todayISO = todayIstKey();
-      const due = getDueReminders(agentId, todayISO);
-      due.forEach((r) => {
-        toast(r.message, {
-          icon: "🔔",
-          duration: 7000,
-          description: `Follow up with ${r.debtorName}`,
-        });
-        markReminderNotified(r.id).catch(() => {});
-      });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentKey, isSelf]);
+  // PTP / callback reminders are shown app-wide by <CallbackReminders> (dashboard.tsx), at the
+  // reminder's time — not here on page load (2026-12-01).
 
   // Missed-PTP escalation, step 1 of the chain (agent -> manager) — see
   // ptp-escalation-store.ts. Runs opportunistically whenever this page loads or the agent logs
