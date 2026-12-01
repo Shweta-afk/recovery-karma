@@ -42,6 +42,7 @@ import {
   type DialAgent,
 } from "./guard.server";
 import { evaluateCall, normalisePhone, STALE_CALL_MINUTES } from "./guard-rules";
+import { abandonAction, validDialToken } from "./abandon-rules";
 import { notInWrapUp } from "./wrap-up";
 import {
   freeAgentHandles,
@@ -1393,10 +1394,17 @@ export const startCall = createServerFn({ method: "POST" })
       /** Placed from the Manual Dial dock: goes out on the admin's Manual Dial numbers, even when
        *  a loan ID ties it to an account. Otherwise an account's call uses its portfolio's numbers. */
       manual?: boolean;
+      /** One-time token per dial; the browser abandons it when it stops waiting (abandonDial). */
+      dialToken?: string;
     }) => d,
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data?.accessToken);
+    const dialToken = validDialToken(data.dialToken) ? data.dialToken : null;
+    // The browser already gave up on this dial (the request was held, e.g. across a server
+    // restart): ringing now would reach a borrower the agent has moved past.
+    if (dialToken && (await dialAbandoned(dialToken)))
+      throw new Error("This call took too long to start and was cancelled — call again.");
     // A real call costs money and rings real phones; 30/min per user is well above any human.
     enforceRateLimit(`start-call:${caller.authUserId}`, 30, 60_000);
     await assertMayDial(caller);
@@ -1423,6 +1431,17 @@ export const startCall = createServerFn({ method: "POST" })
       requestedCallerId: kind === "manual" ? requestedCallerId : undefined,
       kind,
     });
+    if (dialToken) {
+      await updateLedger(ledgerId, { dial_token: dialToken });
+      if (await dialAbandoned(dialToken)) {
+        await updateLedger(ledgerId, {
+          ended_at: new Date().toISOString(),
+          status: "canceled",
+          vendor_events: "abandoned: the agent's screen gave up before it was dialled",
+        });
+        throw new Error("This call took too long to start and was cancelled — call again.");
+      }
+    }
 
     ensureSubscribed();
     let providerCallId: string;
@@ -1450,7 +1469,70 @@ export const startCall = createServerFn({ method: "POST" })
     }
     await updateLedger(ledgerId, { provider_call_id: providerCallId });
     rememberOwner(caller.clientId, providerCallId, data.callLogId);
+    // Abandoned while the calling service was being asked: end it now (safely — see endAbandoned).
+    if (dialToken && (await dialAbandoned(dialToken))) {
+      await endAbandoned(caller.clientId, dialToken);
+      throw new Error("This call took too long to start and was cancelled — call again.");
+    }
     return { providerCallId };
+  });
+
+async function dialAbandoned(token: string): Promise<boolean> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
+  const { data, error } = await (getSupabaseAdmin() as any)
+    .from("telephony_dial_abandons")
+    .select("token")
+    .eq("token", token)
+    .maybeSingle();
+  return !error && !!data;
+}
+
+/** End the ledger call placed for an abandoned token: with the calling service if the agent has
+ *  no newer call, otherwise only in the ledger (abandon-rules.ts explains why). */
+async function endAbandoned(clientId: string, token: string): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- column newer than generated types
+  const db = getSupabaseAdmin() as any;
+  const { data: row } = await db
+    .from("telephony_calls")
+    .select("id, provider_call_id, agent_handle, started_at, ended_at")
+    .eq("dial_token", token)
+    .eq("client_id", clientId)
+    .maybeSingle();
+  if (!row) return;
+  let newer = false;
+  if (row.agent_handle) {
+    const { data: n } = await db
+      .from("telephony_calls")
+      .select("id")
+      .eq("agent_handle", row.agent_handle)
+      .gt("started_at", row.started_at)
+      .limit(1);
+    newer = !!n?.length;
+  }
+  const action = abandonAction(row, newer);
+  if (action === "hangup" && row.provider_call_id) {
+    await providerHangup(row.provider_call_id).catch(() => {});
+  } else if (action !== "none") {
+    await updateLedgerIfOpen(row.id, {
+      ended_at: new Date().toISOString(),
+      status: "canceled",
+      vendor_events: "abandoned: the agent had already moved to another call",
+    });
+  }
+}
+
+/** The browser stopped waiting for this dial (or a newer one replaced it): never ring it late. */
+export const abandonDial = createServerFn({ method: "POST" })
+  .inputValidator((d: { accessToken: string; dialToken: string }) => d)
+  .handler(async ({ data }) => {
+    const caller = await requireCaller(data?.accessToken);
+    if (!validDialToken(data.dialToken)) throw new Error("Invalid dial token");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
+    await (getSupabaseAdmin() as any)
+      .from("telephony_dial_abandons")
+      .upsert({ token: data.dialToken, client_id: caller.clientId }, { ignoreDuplicates: true });
+    await endAbandoned(caller.clientId, data.dialToken);
+    return { ok: true };
   });
 
 /**

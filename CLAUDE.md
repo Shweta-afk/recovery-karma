@@ -543,6 +543,21 @@ a reply that comes back after a newer dial (`seq !== dialSeq`) is hung up at onc
 lands on its own call (`isSameCall`, `dialer/same-call.ts`, tested in `scripts/same-call.test.ts`:
 by call id, else by borrower — never "has no id"). Forms saved wrongly before are not corrected.
 
+**A dial the browser gave up on is never placed late (2026-12-01).** Every push to `main`
+restarts the ONE server; dial requests sent during the restart were held up to ~2 min and then
+placed — the browser had stopped waiting at 20 s and the agent was on the next borrower, so the
+phone rang someone else (Gaurav, 1 Dec: Dheeraj's form saved 17:13:25, dial placed 17:15:39). Late
+dials came in bursts at 12:54, 15:16, 15:39 and 17:13 — each just after a deploy. Now each single
+call carries a one-time `dialToken`; on its 20 s timeout (or when a newer dial replaced it) the
+browser calls `abandonDial`, which records it in server-only `telephony_dial_abandons`
+(`migrations/20261201_dial_tokens.sql`, live; `telephony_calls.dial_token`). `startCall` checks the
+token before reserving, before ringing and after the vendor returns; an abandoned call already
+placed is ended — but NOT with the calling service when the agent already has a newer call on that
+extension (hang-up is by extension + number and would cut the live conversation; ledger only).
+Rules pure in `telephony/abandon-rules.ts` (tested in `scripts/abandon-dial.test.ts`).
+**Push to `main` outside calling hours (before 08:00 / after 20:00 IST) unless it is an urgent fix
+— a restart mid-shift drops dialer runs and holds calls.**
+
 ### Listen / Whisper / Barge (`call_monitor_api`) — status 2026-11-17
 
 Testers: no error, phone silent. Two changes: (1) the listener is now sent as `monitor_extention`

@@ -22,6 +22,7 @@ import { isSameCall } from "./same-call";
 import {
   startCall as serverStartCall,
   hangupCall as serverHangupCall,
+  abandonDial as serverAbandonDial,
   getCallStatus as serverGetCallStatus,
 } from "@/lib/telephony/server";
 import type { CallStatus } from "@/lib/telephony/types";
@@ -126,6 +127,24 @@ let cancelledSeq = 0;
  */
 let inflightDial: Promise<unknown> = Promise.resolve();
 
+/** One-time token per server dial (telephony/server.ts abandonDial). */
+function newDialToken(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** Tell the server this dial must never ring (refused if not placed yet, ended if it was). */
+function abandon(dialToken: string): void {
+  void (async () => {
+    try {
+      await serverAbandonDial({ data: { accessToken: await getAccessToken(), dialToken } });
+    } catch (err) {
+      console.warn("[single-call] could not abandon a late dial:", err);
+    }
+  })();
+}
+
 /** Tells the browser phone (browser-phone.tsx HANG_UP_EVENT) to drop the agent's own leg. */
 function hangUpBrowserPhone() {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
@@ -189,6 +208,7 @@ export function useSingleCall(
         // Server mode: call real provider via server function
         stateRef.current = "dialing";
         const seq = ++dialSeq;
+        const dialToken = newDialToken();
         // The caller (startCall in the route) always seeds ActiveCall before dialling, so
         // `c` is non-null here. The old fallback built a differently-shaped object that was
         // not an ActiveCall at all — leave the state alone rather than corrupt it.
@@ -236,6 +256,7 @@ export function useSingleCall(
                     callerId: opts?.callerId,
                     manual: opts?.manual,
                     aiScore: debtor.aiScore,
+                    dialToken,
                   },
                 }),
                 START_CALL_TIMEOUT_MS,
@@ -270,12 +291,9 @@ export function useSingleCall(
               console.warn(
                 `[single-call] call to ${debtor.id} came back after the agent moved on — ending it`,
               );
-              serverHangupCall({
-                data: {
-                  accessToken: await getAccessToken(),
-                  providerCallId: result.providerCallId,
-                },
-              }).catch(() => {});
+              // Through abandon, not a plain hang-up: the server won't hang up by extension while
+              // the agent is already on the newer call (that would cut the live conversation).
+              abandon(dialToken);
               return;
             }
             pidRef.current = result.providerCallId;
@@ -391,6 +409,11 @@ export function useSingleCall(
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             console.error("Failed to start call:", msg);
+            // We stopped waiting, but the request may still reach the server — during a server
+            // restart dials were held up to 2 minutes and then rang a borrower the agent had moved
+            // past (2026-12-01, Gaurav 17:13 → 17:15). Abandon it so it is never placed late.
+            const timedOut = /timed out after/i.test(msg);
+            if (timedOut) abandon(dialToken);
             // The agent has already moved on to another call: this failure isn't theirs to see,
             // and closing "the call on screen" here would close the NEW one.
             if (seq !== dialSeq) return;
@@ -404,10 +427,13 @@ export function useSingleCall(
             // (do-not-call, calling hours, lines busy…): nothing was dialled, so close the call
             // instead of opening a disposition. Agents were saving "No answer" for calls that
             // never happened (5 in a row to a do-not-call number, 2026-11-11).
-            const maybePlaced = /timed out after/i.test(msg);
-            if (maybePlaced) {
-              toast.error(`Call failed to start: ${msg}`);
-              setActiveCall((c) => (c ? { ...c, phase: "ended" } : c));
+            // A timed-out dial has just been abandoned above, so it was not (or no longer) placed:
+            // close it like a refused one rather than asking for a disposition.
+            if (timedOut) {
+              toast.error("The call took too long to start and was cancelled — call again.", {
+                duration: 8000,
+              });
+              setActiveCall((c) => (c && !c.providerCallId ? null : c));
             } else {
               toast.error(`Call not placed: ${msg}`, { duration: 8000 });
               setActiveCall((c) => (c && !c.providerCallId ? null : c));
