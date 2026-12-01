@@ -1748,6 +1748,20 @@ bank file counted the same money twice. Fixed on existing rows 2026-11-30 by
 `scripts/debug/20261130-apply-bank-final-rule.sql` (63 agent payments ₹8,81,177 bank-confirmed,
 4 ₹24,000 duplicates, all Axiotta; originals in `payments_bankfinal_backup_20261130`, undo in the
 script). The same loan's bank payment repeated across portfolios (Aug 2026, 17 rows, ₹1,16,484) was marked `duplicate` on 2026-11-30, originals in `payments_bankdup_backup_20261130`.
+**Daily agent summary (user, 2026-12-01: "save some data and just keep it static").**
+`agent_day_stats` = one row per agent per IST day (calls, contacts, PTPs + amount, paid + amount,
+talk, ringing, wrap-up, break, idle, signed-in, lunch, login/logout); `agent_day_stats_runs` = which
+company-days are built (with the shift/break used). `migrations/20261201_agent_day_stats.sql`, live;
+RLS select: admin = company, others = `auth_visible_agent_ids()`; writes service role only. Built by
+`agent-day-stats.server.ts` with the SAME `getAgentTimeStats` (company's shift/break set for the
+synchronous compute, then restored) over calls SAVED that day: nightly after 00:30 IST for the 3
+days before today (`startAgentDayStats` in `server.ts`); a company with nothing built back-fills
+from 2026-08-30; saving Shift & break rebuilds this month's finished days (earlier months keep the
+times they were measured under). Today is never stored. Pure rules `agent-day-stats.ts` (tested in
+`scripts/agent-day-stats.test.ts`: a stored day = the live figures). **Team Activity reads it**
+(`fetchStoredDays`, `agent-day-stats-store.ts`): built day → stored row (no row = nothing that
+day), any other day (today) → live. An open-start range keeps call counts on the full call list.
+Not yet used by Reports or the agent/manager dashboards.
 **Manager → Team Activity (2026-11-28)** shows every figure as a column (Now, login–logout,
 signed in, talking, ringing, wrap-up, break, idle, calls + contact %, PTPs, collected), team totals
 on top, and a click on an agent opens the same `AgentTimeBreakdown` + outcome split as the agent

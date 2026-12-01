@@ -194,7 +194,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * the uuid column, the error was swallowed, and login / logout / break / idle showed nothing on
  * Team Activity, the agent dashboard and Reports. Returns uuid → the key the caller used.
  */
-async function resolveAgentKeys(keys: string[]): Promise<Map<string, string>> {
+export async function resolveAgentKeys(keys: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const emails: string[] = [];
   for (const k of keys) {

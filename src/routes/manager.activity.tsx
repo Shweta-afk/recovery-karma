@@ -44,6 +44,17 @@ import {
 } from "@/lib/agent-presence-store";
 import { currentStatusOf, isOnBreak, statusLabel } from "@/lib/agent-current-status";
 import { AgentTimeBreakdown } from "@/components/reports/agent-time-breakdown";
+import { fetchStoredDays, type StoredDays } from "@/lib/agent-day-stats-store";
+import {
+  EMPTY_COUNTS,
+  addCounts,
+  callCounts,
+  countsToCalcStats,
+  emptyDayStats,
+  rowToCounts,
+  rowToStats,
+  sumStats,
+} from "@/lib/agent-day-stats";
 import { OutcomeBreakdown } from "@/components/reports/outcome-breakdown";
 import {
   useTeamAgents,
@@ -65,7 +76,8 @@ import {
 } from "@/lib/disposition-store";
 import { escalateMissedCasesToAdmin } from "@/lib/ptp-escalation-store";
 import {
-  getAgentTimeStatsRange,
+  getAgentTimeStats,
+  daysBetween,
   formatDuration,
   formatDurationOrDash,
   formatClockTime,
@@ -236,6 +248,23 @@ function TeamActivityPage() {
       clearInterval(t);
     };
   }, [agentKey, fromDay, toDay]);
+  // Finished days are read from the nightly summary (agent_day_stats) instead of being
+  // recalculated from every call; only days not built yet (always today) are calculated live.
+  const [stored, setStored] = useState<StoredDays | null>(null);
+  useEffect(() => {
+    const ids = agentKey ? agentKey.split("|") : [];
+    let live = true;
+    setStored(null);
+    const lastPast = toDay < todayIso ? toDay : null;
+    const yesterday = new Date(Date.parse(`${todayIso}T00:00:00Z`) - 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    void fetchStoredDays(ids, fromDay, lastPast ?? yesterday).then((s) => live && setStored(s));
+    return () => {
+      live = false;
+    };
+  }, [agentKey, fromDay, toDay, todayIso]);
+
   const [expanded, setExpanded] = useState<string | null>(null);
   const periodLabel = ranged ? describeRange(dateRange) : "Today";
 
@@ -254,17 +283,43 @@ function TeamActivityPage() {
       const scoped = ranged
         ? mine.filter((d) => inDateRange(d.time, dateRange))
         : mine.filter((d) => istDayKey(d.time) === todayIso);
+      // Day by day: a built day comes from the summary (no row = nothing that day), any other
+      // day is calculated from its own calls and sign-in periods.
+      const days = daysBetween(fromDay, toDay);
+      const storedRows = new Map((stored?.rows.get(agent.id) ?? []).map((r) => [r.day, r]));
+      const perDay = days.map((day) => {
+        if (stored?.built.has(day)) {
+          const row = storedRows.get(day);
+          return row
+            ? { stats: rowToStats(agent.id, row), counts: rowToCounts(row) }
+            : { stats: emptyDayStats(agent.id), counts: EMPTY_COUNTS };
+        }
+        const dayDisps = scoped.filter((d) => istDayKey(d.time) === day);
+        return {
+          stats: getAgentTimeStats(agent.id, dayDisps, day, intervals),
+          counts: callCounts(dayDisps),
+        };
+      });
+      // An open-ended range ("all time") counts calls beyond the 31 days of time figures, so its
+      // call counts stay on the full list.
+      const counts =
+        ranged && !dateRange.from
+          ? null
+          : perDay.reduce((a, p) => addCounts(a, p.counts), EMPTY_COUNTS);
       return {
         agent,
-        stats: getAgentTimeStatsRange(agent.id, scoped, fromDay, toDay, intervals),
-        today: calcStats(scoped),
+        stats: sumStats(
+          agent.id,
+          perDay.map((p) => p.stats),
+        ),
+        today: counts ? countsToCalcStats(counts) : calcStats(scoped),
         disps: scoped,
         now: toDay === todayIso ? currentStatusOf(intervals, agent.id, now) : null,
         lastCall: scoped.reduce<string | null>((m, d) => (m && m > d.time ? m : d.time), null),
       };
     });
     // intervals arrive after the first render; without them here the table never picked them up.
-  }, [agents, allDisps, ranged, dateRange, fromDay, toDay, todayIso, intervals, now]);
+  }, [agents, allDisps, ranged, dateRange, fromDay, toDay, todayIso, intervals, now, stored]);
 
   // Team totals for the period, above the table.
   const totals = useMemo(() => {

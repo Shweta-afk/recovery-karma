@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
+import { rebuildAfterShiftChange } from "./agent-day-stats.server";
 import { validateWorkSchedule } from "./work-schedule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- columns newer than generated types
@@ -38,5 +39,7 @@ export const saveWorkSchedule = createServerFn({ method: "POST" })
       })
       .eq("id", c.clientId);
     if (error) throw new Error(error.message);
+    // This month's stored days follow the new times (earlier months keep theirs).
+    rebuildAfterShiftChange(c.clientId);
     return { ok: true };
   });
