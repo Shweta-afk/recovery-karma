@@ -1228,7 +1228,9 @@ Admin → Users, not counted against agent/manager seats.
   everything RLS shows them; admins (`/admin/feedback-file`) and auditors get the whole company.
 - **Closed portfolios (user, 2026-11-29):** the Feedback File page's picker lists OPEN portfolios
   only (`closed_at` NULL); a closed portfolio's file is downloaded from its Portfolio Overview
-  header (`ClosedFeedbackButton` → `FeedbackFileForm fixedPortfolioId`). Same server checks.
+  header (`ClosedFeedbackButton` → `FeedbackFileForm fixedPortfolioId`), shown for EVERY closed
+  portfolio — closed by hand or by its end date passing (2026-12-01: it showed only for `closed_at`,
+  so 305 end-date-closed portfolios had no way to their file). Same server checks.
   Auditors have no Portfolio Overview, so they can't reach closed portfolios' files any more.
 - **Feedback File wording (user, 2026-11-10).** Generation Date/Amount = the loan's FIRST PTP: the
   PTP date moves when a promise is renewed, the generation date never does, whatever period the

@@ -1299,7 +1299,11 @@ export function PortfolioDetail({
             )}
             <PortfolioNumbersButton portfolioId={p.id} portfolioName={p.name} />
             <PurgeRequestButton portfolioId={p.id} portfolioName={p.name} />
-            {raw?.closedAt && <ClosedFeedbackButton portfolioId={p.id} portfolioName={p.name} />}
+            {/* Closed by hand OR by its end date passing — both are left off the Feedback File
+                page's picker, so this is the only way to their file. */}
+            {p.status === "closed" && (
+              <ClosedFeedbackButton portfolioId={p.id} portfolioName={p.name} />
+            )}
             {onUploadPaid && (
               <Button
                 size="sm"

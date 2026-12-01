@@ -24,7 +24,7 @@ export function ClosedFeedbackButton({
         title="Download the bank's feedback file for this closed portfolio"
       >
         <FileSpreadsheet className="h-3 w-3" />
-        Feedback file
+        Download feedback file
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
