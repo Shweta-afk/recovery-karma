@@ -18,6 +18,7 @@ import { applyEvent, isTerminal } from "@/lib/telephony/call-machine";
 import { createSimProvider, type SimProvider } from "@/lib/telephony/sim-provider";
 import type { CallState, TelephonyEvent } from "@/lib/telephony/types";
 import { toCallPhase } from "./live-adapter";
+import { isSameCall } from "./same-call";
 import {
   startCall as serverStartCall,
   hangupCall as serverHangupCall,
@@ -116,6 +117,15 @@ let latestServerCallId: string | null = null;
 let dialSeq = 0;
 let cancelledSeq = 0;
 
+/**
+ * The server request of the last dial placed from ANY instance. A new dial waits for it to finish
+ * before asking the server for its own call (2026-12-01). Starting a call takes several seconds;
+ * agents on Progressive Dial saved "No answer" and moved on before it came back, so the next
+ * borrower's request overtook it and the previous borrower's phone rang while the screen showed
+ * the next one (Aditi, 1 Dec 15:39–15:41: every dial landed 5–14 s after its form was saved).
+ */
+let inflightDial: Promise<unknown> = Promise.resolve();
+
 /** Tells the browser phone (browser-phone.tsx HANG_UP_EVENT) to drop the agent's own leg. */
 function hangUpBrowserPhone() {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
@@ -197,6 +207,24 @@ export function useSingleCall(
               );
             }
             const accessToken = await getAccessToken();
+            // One dial at a time, across every screen (see inflightDial).
+            const previous = inflightDial;
+            let release: () => void = () => {};
+            inflightDial = new Promise<void>((r) => (release = r));
+            await withTimeout(
+              previous.catch(() => {}),
+              START_CALL_TIMEOUT_MS,
+              "Waiting for the last call",
+            ).catch(() => {});
+            // The agent moved on (a newer dial, or Cancel) while this one waited: don't place it.
+            if (seq !== dialSeq || cancelPendingRef.current || cancelledSeq === seq) {
+              release();
+              if (seq === dialSeq) {
+                cancelPendingRef.current = false;
+                reset();
+              }
+              return;
+            }
             const place = async () =>
               withTimeout(
                 serverStartCall({
@@ -215,7 +243,11 @@ export function useSingleCall(
               );
             let result: Awaited<ReturnType<typeof place>>;
             try {
-              result = await place();
+              try {
+                result = await place();
+              } finally {
+                release();
+              }
             } catch (first) {
               // SkyCRM says the phone isn't registered although it looked ready here (a
               // registration lost on their side, 2026-11-16): reconnect the phone and try once
@@ -231,6 +263,21 @@ export function useSingleCall(
               result = await place();
             }
             void accessToken;
+            // A newer call was started (here or on another screen) while this one was being
+            // placed: this borrower is no longer on screen, so end the call at once instead of
+            // letting it ring through to the agent under someone else's name.
+            if (seq !== dialSeq) {
+              console.warn(
+                `[single-call] call to ${debtor.id} came back after the agent moved on — ending it`,
+              );
+              serverHangupCall({
+                data: {
+                  accessToken: await getAccessToken(),
+                  providerCallId: result.providerCallId,
+                },
+              }).catch(() => {});
+              return;
+            }
             pidRef.current = result.providerCallId;
             latestServerCallId = result.providerCallId;
             // Recorded on the call straight away (not only once a status arrives) so any
@@ -266,7 +313,7 @@ export function useSingleCall(
             timerRef.current = setInterval(async () => {
               // A newer call has been placed (possibly from another screen): this one is no
               // longer what the agent is looking at.
-              if (latestServerCallId !== result.providerCallId) {
+              if (latestServerCallId !== result.providerCallId || seq !== dialSeq) {
                 reset();
                 return;
               }
@@ -286,7 +333,7 @@ export function useSingleCall(
               // stoppedRef catches that even though clearInterval already fired, since
               // clearInterval only prevents the NEXT tick, not this one finishing late.
               if (stoppedRef.current || !status) return;
-              if (latestServerCallId !== result.providerCallId) return;
+              if (latestServerCallId !== result.providerCallId || seq !== dialSeq) return;
               sawStatus = true;
               if (status.status === "connected") sawConnected = true;
               // The server says the call ended, but the agent's browser phone is still connected:
@@ -297,7 +344,7 @@ export function useSingleCall(
                   `[single-call] server says "${status.status}" but the browser phone is still in the call — keeping it open`,
                 );
                 setActiveCall((c) =>
-                  c && (!c.providerCallId || c.providerCallId === result.providerCallId)
+                  c && isSameCall(c, debtor.id, result.providerCallId)
                     ? {
                         ...c,
                         phase: c.phase === "ended" ? "ended" : "connected",
@@ -310,7 +357,7 @@ export function useSingleCall(
               }
               const phase = toCallPhase(callStateFor(status.status));
               setActiveCall((c) =>
-                c && (!c.providerCallId || c.providerCallId === result.providerCallId)
+                c && isSameCall(c, debtor.id, result.providerCallId)
                   ? {
                       ...c,
                       // An ended call never comes back to life: a late "ringing"/"connected"
@@ -344,6 +391,9 @@ export function useSingleCall(
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             console.error("Failed to start call:", msg);
+            // The agent has already moved on to another call: this failure isn't theirs to see,
+            // and closing "the call on screen" here would close the NEW one.
+            if (seq !== dialSeq) return;
             // The caller's own toast (e.g. "Calling X…") fires synchronously, right after
             // dial() is invoked — well before this async API call has resolved either way,
             // so it can never actually report failure. This is the ONLY place that learns

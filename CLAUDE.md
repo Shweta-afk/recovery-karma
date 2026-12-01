@@ -531,6 +531,18 @@ fix are not corrected. Also, while the browser phone is still connected (`isPhon
 `telephony/phone-status.ts`), `use-single-call.ts` keeps the call screen open whatever the server
 says; the phone's own end closes it.
 
+**Progressive Dial rang the previous borrower under the next one's name (fixed 2026-12-01).**
+Starting a call takes several seconds; agents saved "No answer" before the dial was placed and
+Progressive moved on, so requests piled up and landed late (Aditi, 1 Dec 15:39–15:41: each dial
+reached SkyCRM 5–14 s after its form was saved). A late reply then (a) kept ringing — the agent's
+phone connected the PREVIOUS borrower while the screen showed the next — and (b) its status poll
+wrote onto whatever call had no id yet (`!c.providerCallId`), so 5995's "no answer" ended 7501's
+screen and 7501's form was saved with 5995's call id. Now in `use-single-call.ts`: one server dial
+at a time across every screen (`inflightDial`), a dial superseded while waiting is never placed,
+a reply that comes back after a newer dial (`seq !== dialSeq`) is hung up at once, and status only
+lands on its own call (`isSameCall`, `dialer/same-call.ts`, tested in `scripts/same-call.test.ts`:
+by call id, else by borrower — never "has no id"). Forms saved wrongly before are not corrected.
+
 ### Listen / Whisper / Barge (`call_monitor_api`) — status 2026-11-17
 
 Testers: no error, phone silent. Two changes: (1) the listener is now sent as `monitor_extention`
