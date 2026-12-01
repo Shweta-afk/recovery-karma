@@ -15,7 +15,9 @@ import {
   deltaPct,
   istDayKey,
   monthWindow,
+  collectorsOffRoster,
   scopeToAgents,
+  teamPayments,
   unattributedCollected,
 } from "@/lib/monthly-trend";
 
@@ -284,6 +286,69 @@ function scoping() {
   );
 }
 
+// ─── team money: by the account's portfolio, whoever recorded it ────────────────
+
+function teamMoney() {
+  const tvs = "portfolio-tvs";
+  const rbl = "portfolio-rbl";
+  const payments = [
+    // The team's agent, on the team's portfolio.
+    pay("2026-11-10T06:00:00Z", 1_000, { agentId: "a@x.com", portfolioId: tvs }),
+    // The team's manager working her own account — on no agent list (the Nita case).
+    pay("2026-11-11T06:00:00Z", 5_000, {
+      agentId: "nita@x.com",
+      agentName: "Nita",
+      collectorRole: "manager",
+      portfolioId: tvs,
+    }),
+    // The bank's paid file on the team's portfolio.
+    pay("2026-11-12T06:00:00Z", 9_000, {
+      agentId: null,
+      source: "bank_reported",
+      portfolioId: tvs,
+    }),
+    // The team's agent on ANOTHER team's portfolio (shared agent) — belongs to that team.
+    pay("2026-11-13T06:00:00Z", 2_000, { agentId: "a@x.com", portfolioId: rbl }),
+    // No account behind it: falls back to the agent list.
+    pay("2026-11-14T06:00:00Z", 300, { agentId: "a@x.com", portfolioId: undefined }),
+    pay("2026-11-14T07:00:00Z", 700, { agentId: "z@x.com", portfolioId: undefined }),
+  ];
+
+  const tvsTeam = teamPayments(payments, [tvs], ["a@x.com"]);
+  eq(
+    "team: counts agent + manager + paid file on its portfolio, and an ad-hoc payment by its agent",
+    tvsTeam.reduce((s, p) => s + p.amount, 0),
+    1_000 + 5_000 + 9_000 + 300,
+  );
+  ok(
+    "team: a manager's payment on the team's account is counted",
+    tvsTeam.some((p) => p.agentId === "nita@x.com"),
+  );
+  ok(
+    "team: its agent's payment on another team's portfolio is not",
+    !tvsTeam.some((p) => p.portfolioId === rbl),
+  );
+  eq(
+    "team: the other team gets the shared agent's payment",
+    teamPayments(payments, [rbl], ["b@x.com"]).reduce((s, p) => s + p.amount, 0),
+    2_000,
+  );
+
+  const others = collectorsOffRoster(tvsTeam, ["a@x.com"]);
+  eq("others: one person off the agent list", others.length, 1);
+  eq("others: it is the manager", others[0]?.name, "Nita");
+  eq("others: with her role", others[0]?.role, "manager");
+  eq(
+    "others: and her money",
+    others[0]?.payments.reduce((s, p) => s + p.amount, 0),
+    5_000,
+  );
+  ok(
+    "others: the paid file is nobody's row",
+    collectorsOffRoster(payments, ["a@x.com", "nita@x.com", "z@x.com"]).length === 0,
+  );
+}
+
 // ─── empty data ─────────────────────────────────────────────────────────────────
 
 function empties() {
@@ -383,6 +448,7 @@ comparison();
 deltas();
 series();
 scoping();
+teamMoney();
 empties();
 distinctAccounts();
 posAndPicker();

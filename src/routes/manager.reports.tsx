@@ -51,7 +51,12 @@ import {
 } from "@/lib/report-metrics-store";
 import { getPayments, refreshPayments, type PaymentRecord } from "@/lib/payments-store";
 import { MonthlyTrendPanel, type TrendGroup } from "@/components/reports/monthly-trend";
-import { scopeToAgents, unattributedCollected } from "@/lib/monthly-trend";
+import {
+  collectorsOffRoster,
+  scopeToAgents,
+  teamPayments as paymentsOfTeam,
+  unattributedCollected,
+} from "@/lib/monthly-trend";
 import { formatINR } from "@/lib/mock-debtors";
 import { downloadCsv } from "@/lib/csv-export";
 import { EmailReportButton } from "@/components/report-email";
@@ -213,28 +218,36 @@ function ManagerReportsPage() {
     [rangedDisps],
   );
 
-  // The team's money, both ways it arrives: what the team's agents collected, plus what the
-  // bank reported against the team's own portfolios (agent_id null — nobody collected it, but
-  // it is unarguably this team's recovery and omitting it understates the team every month a
-  // paid file lands).
-  const teamPayments = useMemo(() => {
-    const roster = new Set(teamAgents.map((a) => a.id));
-    const teamPortfolioIds = new Set(portfolios.map((p) => p.id));
-    return allPayments.filter((p) =>
-      p.agentId === null
-        ? p.portfolioId !== undefined && teamPortfolioIds.has(p.portfolioId)
-        : roster.has(p.agentId),
-    );
-  }, [allPayments, teamAgents, portfolios]);
-
-  const agentTrendGroups = useMemo<TrendGroup[]>(
+  // The team's money: every payment on the team's portfolios, whoever recorded it — its agents,
+  // its manager working accounts of her own, or the bank's paid file (see paymentsOfTeam).
+  const teamPayments = useMemo(
     () =>
-      teamAgents.map((a) => {
-        const scoped = scopeToAgents(disps, allPayments, [a.id]);
-        return { id: a.id, name: a.name, sub: a.id, ...scoped };
-      }),
-    [teamAgents, disps, allPayments],
+      paymentsOfTeam(
+        allPayments,
+        portfolios.map((p) => p.id),
+        teamAgents.map((a) => a.id),
+      ),
+    [allPayments, teamAgents, portfolios],
   );
+
+  const agentTrendGroups = useMemo<TrendGroup[]>(() => {
+    const agents = teamAgents.map((a) => {
+      const scoped = scopeToAgents(disps, allPayments, [a.id]);
+      return { id: a.id, name: a.name, sub: a.id, ...scoped };
+    });
+    // A manager collecting on the team's accounts gets a row beside the agents.
+    const others = collectorsOffRoster(
+      teamPayments,
+      teamAgents.map((a) => a.id),
+    ).map((o) => ({
+      id: o.id,
+      name: o.name,
+      sub: o.role === "manager" ? "Manager" : o.role === "admin" ? "Admin" : "Not on this team",
+      disps: [],
+      payments: o.payments,
+    }));
+    return [...agents, ...others];
+  }, [teamAgents, disps, allPayments, teamPayments]);
 
   const teamUnattributed = useMemo(() => unattributedCollected(teamPayments), [teamPayments]);
 
