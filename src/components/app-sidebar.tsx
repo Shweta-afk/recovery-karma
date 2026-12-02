@@ -38,6 +38,7 @@ import {
   UserPlus,
   TableProperties,
   MessageCircleQuestion,
+  Gauge,
 } from "lucide-react";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import {
@@ -92,6 +93,7 @@ const adminItems = [
   { title: "Users", url: "/admin/users", icon: UserCog },
   { title: "Teams", url: "/admin/teams", icon: Users },
   { title: "Reports", url: "/admin/reports", icon: BarChart3 },
+  { title: "Manager Scorecard", url: "/admin/manager-scorecard", icon: Gauge },
   { title: "Collection MIS", url: "/admin/mis", icon: TableProperties },
   { title: "Feedback File", url: "/admin/feedback-file", icon: FileSpreadsheet },
   { title: "Call Auditor", url: "/auditor", icon: Headphones },

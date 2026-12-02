@@ -1334,6 +1334,21 @@ Feedback File picker, Insights Loan ID lookup, Insights outcome filter, auditor 
 the manager Portfolio page dropdown and the schedule picker. Closed portfolios stay reachable
 where that's the point: Reopen, the Portfolio table's Closed pill, Archive.
 
+## Manager Scorecard (Admin → Manager Scorecard, 2026-12-02)
+
+`/admin/manager-scorecard`, admins only: one row per manager for a date range (default this
+month), with arrows against the same number of days just before. Counts from SQL
+`manager_scorecard(client, from, to)` (`migrations/20261202_manager_scorecard.sql`, live,
+service_role only) via `manager-scorecard.server.ts`; rates, previous period and Excel in pure
+`manager-scorecard.ts` (tested in `scripts/manager-scorecard.test.ts`). A portfolio belongs to ONE
+manager: its team's manager, else `portfolios.manager_id`. Columns: coverage (live accounts
+called in the range), contact rate (calls on their accounts by anyone; contact rule = platform-usage's),
+collected (completed payments), PTPs kept (promises/Partially Paid balances due in the range up to
+yesterday, paid between promise and due date), missed → admin (`ptp_escalations` admin ÷ manager),
+team idle (`agent_day_stats`, finished days only), auditor reviews + how many the manager opened,
+Insights lookups/cost, own calls, retention requests waiting. Not measured: settlement response time,
+manager sign-in time. Shared agents count on every team they're on.
+
 ## Superadmin portal (platform owner) — rebuilt 2026-10-09
 
 The view for SamvadX/Axiotta itself, across every company. Pages (sidebar order): **Overview**
