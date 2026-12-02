@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { coalesced } from "./refresh-coalesce";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
@@ -103,7 +104,15 @@ export function getPortfolioRecovered(portfolioId: string): {
 
 /** Pulls the `payments` table (joined against debtors/portfolios/agents for display fields)
  * and refreshes the local cache. Mirrors disposition-store.refreshDispositions(). */
-export async function refreshPayments(): Promise<void> {
+// Concurrent callers share one read (refresh-coalesce.ts): the call screen, Call Queue and a save
+// used to start three at once, each paying the payments RLS cost (~300 ms) again.
+const runPaymentsRefresh = coalesced(refreshPaymentsNow);
+
+export function refreshPayments(): Promise<void> {
+  return runPaymentsRefresh();
+}
+
+async function refreshPaymentsNow(): Promise<void> {
   // payments outgrows PostgREST's 1000-row cap, so it's paginated same as before. `debtors`
   // used to be a full-table read too (fetchDebtorsShared) purely to build a name/portfolio
   // lookup for whichever debtor each payment happens to reference — which meant downloading

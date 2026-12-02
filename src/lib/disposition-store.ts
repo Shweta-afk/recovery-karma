@@ -2,6 +2,7 @@ import { supabase } from "./supabase";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
+import { coalesced, mergeRecent, needsFullRefresh, RECENT_WINDOW_MS } from "./refresh-coalesce";
 // Type-only (erased) — the valid call_logs.outcome union, shared with fetch-debtors.
 import type { CallLogOutcome } from "./fetch-debtors";
 import type { DialMode } from "./call-queue/types";
@@ -123,7 +124,40 @@ export function getDispositions(): DispositionRecord[] {
  * that aren't denormalized onto call_logs itself) and refreshes the local cache. `teamId` is
  * derived from team membership at read time — never stored — so it can't go stale like the
  * old localStorage version's manually-set `teamId` field did. */
-export async function refreshDispositions(): Promise<void> {
+// Incremental refresh state (refresh-coalesce.ts explains why): after one full read in this tab,
+// refreshes re-read only the last RECENT_WINDOW_MS of calls, with a full read every
+// FULL_REFRESH_MS or when asked ({ full: true }).
+let lastFullAt: number | null = null;
+let lastFullUser: string | null = null;
+let fullRequested = false;
+
+const runRefresh = coalesced(refreshDispositionsNow);
+
+/** Re-reads call_logs into the cache. Concurrent calls share one read; `full: true` for a change
+ * to rows older than a few hours (they are otherwise picked up by the next 10-minute full read). */
+export function refreshDispositions(opts: { full?: boolean } = {}): Promise<void> {
+  if (opts.full) fullRequested = true;
+  return runRefresh();
+}
+
+async function refreshDispositionsNow(): Promise<void> {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const user = session?.user?.id ?? null;
+  const now = Date.now();
+  const full = needsFullRefresh({
+    requested: fullRequested,
+    lastFullAt,
+    lastFullUser,
+    user,
+    cachedRows: cache.read().length,
+    now,
+  });
+  fullRequested = false;
+  const windowStart = now - RECENT_WINDOW_MS;
+  const windowStartIso = new Date(windowStart).toISOString();
+
   // call_logs crosses PostgREST's 1000-row cap on any real client, so it's paginated. `debtors`
   // used to be too (fetchDebtorsShared) — a full-table read just to look up the name/portfolio
   // of whichever debtor each call log happens to reference, meaning every debtor the caller can
@@ -131,17 +165,18 @@ export async function refreshDispositions(): Promise<void> {
   // logged. Fetched by id, once call_logs' own debtor_ids are known, instead — still every
   // referenced debtor regardless of row-1000 truncation, just not every debtor that exists.
   const [callLogs, portfolios, agents, teamAgents] = await Promise.all([
-    fetchAllRows((from, to) =>
-      supabase
+    fetchAllRows((from, to) => {
+      const q = supabase
         .from("call_logs")
         // `*` rather than an explicit column list: naming contact_name/contact_phone here
         // makes the whole query 400 on any database where that migration has not been applied
         // yet, which silently empties every history view. Selecting all columns keeps reads
         // working across schema drift — the ad-hoc fields are simply absent until then.
-        .select("*")
+        .select("*");
+      return (full ? q : q.gte("created_at", windowStartIso))
         .order("created_at", { ascending: false })
-        .range(from, to),
-    ),
+        .range(from, to);
+    }),
     supabase.from("portfolios").select("id, name, team_id, closed_at"),
     supabase.from("agents").select("id, email, name"),
     supabase.from("team_agents").select("team_id, agent_id"),
@@ -314,7 +349,12 @@ export async function refreshDispositions(): Promise<void> {
     };
   });
 
-  if (!cache.write(disps)) {
+  const next = full ? disps : mergeRecent(cache.read(), disps, windowStart);
+  if (full) {
+    lastFullAt = now;
+    lastFullUser = user;
+  }
+  if (!cache.write(next)) {
     console.warn(
       "[dispositions] localStorage quota exceeded — serving dispositions from memory only for this tab",
     );
@@ -856,6 +896,7 @@ export async function backfillRecordings(records: DispositionRecord[]): Promise<
     filled++;
   }
 
-  if (filled) await refreshDispositions();
+  // Recordings can land on calls of any age, outside the recent window.
+  if (filled) await refreshDispositions({ full: true });
   return filled;
 }

@@ -1001,6 +1001,24 @@ cleared the SHARED session, so the tab just signed in on said "Your session has 
 next action. `confirmEvictionThenSignOut` (`auth.tsx`) now asks Supabase first
 (`auth.getUser()`): revoked → sign out; still valid → adopt the new nonce.
 
+**A slow database must never sign anyone out (2026-12-02).** Users reported logouts + lag.
+Cause: `refreshDispositions()` re-read the caller's WHOLE call history (`call_logs` page by page,
+~10 pages for an agent) 3+ times per call — 4,705 full reloads in 5 h on 2 Dec, each page ~400 ms
+under RLS (`pg_stat_statements`: 350,000 s of DB time since 3 Nov, the top query). PostgREST
+logged "Thread killed by timeout manager" every 5 min, Auth `/user` returned 504 "context deadline
+exceeded" at 11:55, 12:50 and 14:50 IST, and edge p95 hit 6 s. The auth code then turned slowness
+into logouts: every token refresh re-ran the profile lookup, and a timed-out lookup did
+`setUser(null)` → login page (re-logins clustered on exactly those spikes); `confirmEvictionThenSignOut`
+also signed out on ANY `getUser()` error. Fixed: `fetchAgentProfile` falls back to the last cached
+profile on failure, `resolveSession` clears the user only when the session itself is gone, eviction
+signs out only on 401/403 (`isSessionGone`); `refreshDispositions` is coalesced (one read shared by
+concurrent callers, `refresh-coalesce.ts`, tested in `scripts/refresh-coalesce.test.ts`) and, after
+one full read per tab, re-reads only the last 3 h (`mergeRecent`), full every 10 min or on
+`{ full: true }`. `refreshPayments` is coalesced too. **Still open:** every query on `call_logs` /
+`payments` costs ~300 ms because the policies call `auth_client_debtor_ids()` (all ~149k company
+debtors) — an RLS rewrite, not done. And pushes to `main` on 1 Dec (15:07–18:06 IST) and 2 Dec
+(14:37 IST) were inside calling hours; see the deploy rule under Telephony.
+
 ## Deactivating a user: erase the person, keep the work (user, 2026-11-21)
 
 Admin → Users → Delete never deletes (calls, payments, dispositions reference `agents(id)`); it
