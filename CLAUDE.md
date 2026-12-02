@@ -1362,6 +1362,11 @@ Server `incoming-calls.server.ts` (service role after `verifyCaller`; admin = co
 borrowers RLS shows them AS the caller, calls that rang an agent on their teams, and unknown
 numbers). Rules pure in `telephony/incoming-calls.ts` (tested in `scripts/incoming-calls.test.ts`).
 Managers get "Call back" (fires `requestRedial` → Manual Dial dock); admins have no dock.
+**A call back counts only if it got through (user, 2026-12-02).** An outbound call to the number
+counts as "called back" only when answered (`isOutboundAnswered`: `answered_at` or `completed`);
+an unanswered try is shown as "Tried N× — no answer" and the caller stays on the Missed calls card,
+Activity History and Incoming Calls with the Call back button (before, one unanswered try hid it).
+The admin Overview now shows the Missed calls card and Incoming Calls / Manager Scorecard tiles.
 **Answered = `answered_at` set OR status `completed`/`connected`** (`isInboundAnswered`) — SkyCRM
 does not always send an answer time. The three missed-call queries in `telephony-actions.server.ts`
 (Missed calls card, Activity History's missed rows, clearing) now add `MISSED_STATUS_FILTER`; before,

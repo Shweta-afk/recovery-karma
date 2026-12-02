@@ -27,7 +27,7 @@ type Pill = "all" | "answered" | "waiting" | "called_back";
 const PILLS: Array<{ key: Pill; label: string }> = [
   { key: "all", label: "All" },
   { key: "answered", label: "Answered" },
-  { key: "waiting", label: "Missed — not called back" },
+  { key: "waiting", label: "Missed — not reached yet" },
   { key: "called_back", label: "Missed — called back" },
 ];
 
@@ -261,7 +261,14 @@ export function IncomingCallsView({ canCall }: { canCall: boolean }) {
                       </span>
                     </>
                   ) : (
-                    <span className="font-medium text-red-600">Not yet</span>
+                    <>
+                      <span className="font-medium text-red-600">Not reached yet</span>
+                      {c.triesNoAnswer > 0 && c.lastTryAt && (
+                        <span className="block text-xs text-muted-foreground">
+                          Tried {c.triesNoAnswer}× — no answer (last {istDateTime(c.lastTryAt)})
+                        </span>
+                      )}
+                    </>
                   )}
                 </td>
                 {canCall && (
@@ -286,9 +293,10 @@ export function IncomingCallsView({ canCall }: { canCall: boolean }) {
         </table>
       </Card>
       <p className="text-xs text-muted-foreground">
-        "Called back" = anyone at your company called that number after the missed call (or cleared
-        it on the Missed calls card). A call counts as answered when the calling service reports it
-        picked up or completed.
+        "Called back" = someone at your company called that number after the missed call and the
+        borrower picked up (or it was cleared on the Missed calls card). A call back nobody answered
+        is shown as a try, and the caller stays on the "not called back" list. A call counts as
+        answered when the calling service reports it picked up or completed.
       </p>
     </div>
   );

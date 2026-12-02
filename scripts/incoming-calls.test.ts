@@ -6,6 +6,7 @@ import {
   incomingXlsxRows,
   inboundResult,
   isInboundAnswered,
+  isOutboundAnswered,
   summarise,
   type InboundLedgerRow,
 } from "../src/lib/telephony/incoming-calls";
@@ -85,5 +86,32 @@ describe("incoming calls", () => {
       new Map(),
     );
     expect(c.calledBackAt).toBe("2026-11-20T10:00:00Z");
+  });
+
+  test("an unanswered call back is a try, not a call back", () => {
+    expect(isOutboundAnswered({ status: "completed", answeredAt: null })).toBe(true);
+    expect(isOutboundAnswered({ status: "no_answer", answeredAt: null })).toBe(false);
+    const [c] = buildIncomingCalls(
+      [row({ startedAt: "2026-11-20T08:00:00Z" })],
+      [
+        { phone: "9146918685", startedAt: "2026-11-20T08:10:00Z", answered: false },
+        { phone: "9146918685", startedAt: "2026-11-20T09:00:00Z", answered: false },
+      ],
+      new Map(),
+    );
+    expect(c.calledBackAt).toBeNull();
+    expect(c.triesNoAnswer).toBe(2);
+    expect(c.lastTryAt).toBe("2026-11-20T09:00:00Z");
+    expect(summarise([c]).callersWaiting).toBe(1);
+    const [d] = buildIncomingCalls(
+      [row({ startedAt: "2026-11-20T08:00:00Z" })],
+      [
+        { phone: "9146918685", startedAt: "2026-11-20T08:10:00Z", answered: false },
+        { phone: "9146918685", startedAt: "2026-11-20T09:00:00Z", answered: true },
+      ],
+      new Map(),
+    );
+    expect(d.calledBackAt).toBe("2026-11-20T09:00:00Z");
+    expect(d.triesNoAnswer).toBe(0);
   });
 });

@@ -24,15 +24,18 @@ export interface MissedCaller {
 
 /**
  * Group unanswered inbound calls by caller (last 10 digits). A caller is dropped when an outbound
- * call to them started at or after their latest missed call — they've been called back. If they
- * called again after that call back, they're pending again.
+ * call to them that GOT THROUGH started at or after their latest missed call — they've been
+ * called back. A call back nobody picked up (`answered: false`) doesn't count (2026-12-02: the
+ * Call back button vanished after one unanswered try). If they called again after that call
+ * back, they're pending again.
  */
 export function groupMissedCalls(
   missed: MissedCallRow[],
-  outbound: Array<{ phone: string; startedAt: string }>,
+  outbound: Array<{ phone: string; startedAt: string; answered?: boolean }>,
 ): MissedCaller[] {
   const lastOut = new Map<string, number>();
   for (const o of outbound) {
+    if (o.answered === false) continue;
     const key = normalisePhone(o.phone);
     lastOut.set(key, Math.max(lastOut.get(key) ?? 0, Date.parse(o.startedAt)));
   }

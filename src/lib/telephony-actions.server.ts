@@ -27,7 +27,7 @@ import {
 } from "./telephony/call-control";
 import { shareError, type TrunkSettings } from "./telephony/channel-plan";
 import { groupMissedCalls } from "./telephony/missed-calls";
-import { MISSED_STATUS_FILTER } from "./telephony/incoming-calls";
+import { isOutboundAnswered, MISSED_STATUS_FILTER } from "./telephony/incoming-calls";
 import { parsePredictiveQueue } from "./telephony/predictive-rules";
 import { endWrapUp, MAX_WRAP_UP_MS, startWrapUp } from "./telephony/wrap-up";
 import { recordingMarker } from "./telephony/recording-marker";
@@ -1208,7 +1208,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
       callback_done_at: string | null;
       debtors: { name: string; loan_reference: string | null } | null;
     }>;
-    // Called back = any outbound call from the company to that number after the miss.
+    // Called back = an outbound call from the company to that number, after the miss, that got through.
     const phones = [
       ...new Set(
         missed.map((r) => normalisePhone(r.remote_phone ?? "")).filter((p) => p.length === 10),
@@ -1218,7 +1218,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
     for (let i = 0; i < phones.length; i += 100) {
       const { data: out } = await db()
         .from("telephony_calls")
-        .select("remote_phone, started_at")
+        .select("remote_phone, started_at, status, answered_at")
         .eq("client_id", caller.clientId)
         .eq("direction", "outbound")
         .gte("started_at", since)
@@ -1228,7 +1228,14 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
             .map((p) => `remote_phone.like.%${p}`)
             .join(","),
         );
-      for (const o of (out ?? []) as Array<{ remote_phone: string | null; started_at: string }>) {
+      for (const o of (out ?? []) as Array<{
+        remote_phone: string | null;
+        started_at: string;
+        status: string | null;
+        answered_at: string | null;
+      }>) {
+        // Only a call back that got through counts (an unanswered try leaves it pending).
+        if (!isOutboundAnswered({ status: o.status, answeredAt: o.answered_at })) continue;
         const k = normalisePhone(o.remote_phone ?? "");
         if ((lastOut.get(k) ?? "") < o.started_at) lastOut.set(k, o.started_at);
       }
@@ -1393,7 +1400,7 @@ export const listMissedCalls = createServerFn({ method: "POST" })
     ];
     if (!phones.length) return { ready: true, entries: [] };
 
-    const outbound: Array<{ phone: string; startedAt: string }> = [];
+    const outbound: Array<{ phone: string; startedAt: string; answered: boolean }> = [];
     for (let i = 0; i < phones.length; i += 100) {
       const ors = phones
         .slice(i, i + 100)
@@ -1401,14 +1408,23 @@ export const listMissedCalls = createServerFn({ method: "POST" })
         .join(",");
       const { data: out } = await db()
         .from("telephony_calls")
-        .select("remote_phone, started_at")
+        .select("remote_phone, started_at, status, answered_at")
         .eq("client_id", caller.clientId)
         .eq("direction", "outbound")
         .gte("started_at", since)
         .or(ors)
         .limit(1000);
-      for (const o of (out ?? []) as Array<{ remote_phone: string; started_at: string }>) {
-        outbound.push({ phone: o.remote_phone, startedAt: o.started_at });
+      for (const o of (out ?? []) as Array<{
+        remote_phone: string;
+        started_at: string;
+        status: string | null;
+        answered_at: string | null;
+      }>) {
+        outbound.push({
+          phone: o.remote_phone,
+          startedAt: o.started_at,
+          answered: isOutboundAnswered({ status: o.status, answeredAt: o.answered_at }),
+        });
       }
     }
     const groups = groupMissedCalls(

@@ -15,6 +15,21 @@ export function isInboundAnswered(r: {
   return r.answeredAt != null || r.status === "completed" || r.status === "connected";
 }
 
+/** Did an outgoing call get through? Same rule as talk time: an answer time, or `completed`. */
+export function isOutboundAnswered(r: {
+  status: string | null;
+  answeredAt: string | null;
+}): boolean {
+  return r.answeredAt != null || r.status === "completed";
+}
+
+/** An outgoing call to a borrower; `answered: false` = nobody picked up. */
+export interface OutboundTry {
+  phone: string;
+  startedAt: string;
+  answered?: boolean;
+}
+
 /** PostgREST filter for "not answered by status" — pair with `.is("answered_at", null)`. */
 export const MISSED_STATUS_FILTER = "status.is.null,status.not.in.(completed,connected)";
 
@@ -39,8 +54,12 @@ export interface IncomingCall extends Omit<InboundLedgerRow, "callbackDoneAt"> {
   result: InboundResult;
   /** Talk seconds, for answered calls only (on a missed call the ledger figure is ringing). */
   talkSeconds: number | null;
-  /** Missed calls: when someone at the company first called the number back (or cleared it). */
+  /** Missed calls: when someone at the company first REACHED the caller (a call back that got
+   *  through), or cleared it as handled. An unanswered try doesn't count (2026-12-02). */
   calledBackAt: string | null;
+  /** Missed calls not yet reached: call-back tries nobody picked up, and the latest one. */
+  triesNoAnswer: number;
+  lastTryAt: string | null;
   debtorName: string | null;
   loanReference: string | null;
 }
@@ -50,24 +69,44 @@ export function inboundResult(r: InboundLedgerRow): InboundResult {
   return r.endedAt ? "missed" : "ringing";
 }
 
-/** First outbound call to the same number at or after `at`, or null. */
+/** First outbound call to the same number at or after `at` that got through, or null. */
 export function firstCallbackAfter(
   phone: string,
   at: string,
-  outbound: Array<{ phone: string; startedAt: string }>,
+  outbound: OutboundTry[],
 ): string | null {
   const key = normalisePhone(phone);
   let best: string | null = null;
   for (const o of outbound) {
+    if (o.answered === false) continue;
     if (normalisePhone(o.phone) !== key || o.startedAt < at) continue;
     if (!best || o.startedAt < best) best = o.startedAt;
   }
   return best;
 }
 
+/** Unanswered call-back tries to the number at or after `at` (and before `until`, if given). */
+export function unansweredTries(
+  phone: string,
+  at: string,
+  outbound: OutboundTry[],
+  until?: string | null,
+): { count: number; last: string | null } {
+  const key = normalisePhone(phone);
+  let count = 0;
+  let last: string | null = null;
+  for (const o of outbound) {
+    if (o.answered !== false || normalisePhone(o.phone) !== key || o.startedAt < at) continue;
+    if (until && o.startedAt >= until) continue;
+    count++;
+    if (!last || o.startedAt > last) last = o.startedAt;
+  }
+  return { count, last };
+}
+
 export function buildIncomingCalls(
   rows: InboundLedgerRow[],
-  outbound: Array<{ phone: string; startedAt: string }>,
+  outbound: OutboundTry[],
   debtors: Map<string, { name: string; loanReference: string | null }>,
 ): IncomingCall[] {
   return rows
@@ -77,6 +116,10 @@ export function buildIncomingCalls(
         result === "missed"
           ? (firstCallbackAfter(r.phone, r.startedAt, outbound) ?? r.callbackDoneAt)
           : null;
+      const tries =
+        result === "missed" && !back
+          ? unansweredTries(r.phone, r.startedAt, outbound)
+          : { count: 0, last: null };
       const d = r.debtorId ? debtors.get(r.debtorId) : undefined;
       const { callbackDoneAt: _skip, ...rest } = r;
       return {
@@ -84,6 +127,8 @@ export function buildIncomingCalls(
         result,
         talkSeconds: result === "answered" ? (r.durationSeconds ?? null) : null,
         calledBackAt: back,
+        triesNoAnswer: tries.count,
+        lastTryAt: tries.last,
         debtorName: d?.name ?? null,
         loanReference: d?.loanReference ?? null,
       };
@@ -141,7 +186,8 @@ export const INCOMING_HEADERS = [
   "Result",
   "Taken by / rang",
   "Talk (sec)",
-  "Called back at (IST)",
+  "Reached on call back at (IST)",
+  "Call-back tries, no answer",
   "Minutes to call back",
 ];
 
@@ -177,6 +223,7 @@ export function incomingXlsxRows(calls: IncomingCall[]) {
     c.agentName,
     c.talkSeconds,
     c.calledBackAt ? istDateTime(c.calledBackAt) : null,
+    c.result === "missed" && !c.calledBackAt ? c.triesNoAnswer : null,
     c.calledBackAt
       ? Math.round((Date.parse(c.calledBackAt) - Date.parse(c.startedAt)) / 60_000)
       : null,

@@ -12,6 +12,8 @@ import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
 import { normalisePhone } from "./telephony/guard-rules";
 import {
   buildIncomingCalls,
+  isOutboundAnswered,
+  type OutboundTry,
   type IncomingCall,
   type InboundLedgerRow,
 } from "./telephony/incoming-calls";
@@ -108,14 +110,15 @@ export const listIncomingCalls = createServerFn({ method: "POST" })
       );
     }
 
-    // Outbound calls to those numbers after the earliest incoming one = who was called back.
+    // Outbound calls to those numbers after the earliest incoming one. Only one that got through
+    // counts as "called back"; unanswered ones are shown as tries.
     const phones = [
       ...new Set(
         ledger.map((r) => normalisePhone(r.remote_phone ?? "")).filter((p) => p.length === 10),
       ),
     ];
     const earliest = ledger.length ? ledger[ledger.length - 1].started_at : null;
-    const outbound: Array<{ phone: string; startedAt: string }> = [];
+    const outbound: OutboundTry[] = [];
     for (let i = 0; earliest && i < phones.length; i += 100) {
       const ors = phones
         .slice(i, i + 100)
@@ -123,15 +126,24 @@ export const listIncomingCalls = createServerFn({ method: "POST" })
         .join(",");
       const { data: out } = await db()
         .from("telephony_calls")
-        .select("remote_phone, started_at")
+        .select("remote_phone, started_at, status, answered_at")
         .eq("client_id", c.clientId)
         .eq("direction", "outbound")
         .gte("started_at", earliest)
         .or(ors)
         .order("started_at", { ascending: true })
         .limit(5000);
-      for (const o of (out ?? []) as Array<{ remote_phone: string; started_at: string }>)
-        outbound.push({ phone: o.remote_phone, startedAt: o.started_at });
+      for (const o of (out ?? []) as Array<{
+        remote_phone: string;
+        started_at: string;
+        status: string | null;
+        answered_at: string | null;
+      }>)
+        outbound.push({
+          phone: o.remote_phone,
+          startedAt: o.started_at,
+          answered: isOutboundAnswered({ status: o.status, answeredAt: o.answered_at }),
+        });
     }
 
     const input: InboundLedgerRow[] = ledger.map((r) => ({
