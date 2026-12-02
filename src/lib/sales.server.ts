@@ -755,27 +755,26 @@ export const createSalesUser = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    // Bootstrap: when nobody is in sales_users yet, allow setup with SALES_BOOTSTRAP_SECRET
-    // (same discipline as createSuperadmin). Once there is one, a superadmin must sign in to
-    // create another, like /sales/team already does.
+    // A signed-in superadmin may always add a salesperson (Sales → Sales Team), including the
+    // first. Without one, only the very first salesperson can be created, and only with
+    // SALES_BOOTSTRAP_SECRET (/sales-setup) — same discipline as createSuperadmin.
+    // (Until 2026-12-02 the first salesperson needed the key even from a superadmin, whose dialog
+    // has no key box, so Sales Team could never add anyone.)
     const admin = db();
-    const { count: existingCount, error: countErr } = await admin
-      .from("sales_users")
-      .select("id", { count: "exact", head: true });
-    if (countErr)
-      return { ok: false as const, error: `Could not verify setup state (${countErr.message})` };
-
-    let superadminId: string | null = null;
-    if ((existingCount ?? 0) > 0) {
-      const sa = data.accessToken ? await verifySuperadminCaller(data.accessToken) : null;
-      if (!sa) {
+    const sa = data.accessToken ? await verifySuperadminCaller(data.accessToken) : null;
+    let superadminId: string | null = sa?.superadminId ?? null;
+    if (!sa) {
+      const { count: existingCount, error: countErr } = await admin
+        .from("sales_users")
+        .select("id", { count: "exact", head: true });
+      if (countErr)
+        return { ok: false as const, error: `Could not verify setup state (${countErr.message})` };
+      if ((existingCount ?? 0) > 0) {
         return {
           ok: false as const,
           error: "A sales account already exists — sign in as a superadmin to create another.",
         };
       }
-      superadminId = sa.superadminId;
-    } else {
       const expected = process.env.SALES_BOOTSTRAP_SECRET?.trim();
       const given = data.bootstrapSecret?.trim() ?? "";
       const a = Buffer.from(given);
@@ -787,6 +786,7 @@ export const createSalesUser = createServerFn({ method: "POST" })
             "Creating the first salesperson needs the setup key from the server's SALES_BOOTSTRAP_SECRET.",
         };
       }
+      superadminId = null;
     }
     const email = data.email.trim().toLowerCase();
     if (!EMAIL_RE.test(email)) return { ok: false as const, error: "Enter a valid email address." };
