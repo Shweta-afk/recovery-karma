@@ -1380,6 +1380,23 @@ does not always send an answer time. The three missed-call queries in `telephony
 completed calls with no answer time showed as missed (4 rows on 20 Nov). Agents' answered inbound
 calls have never had a disposition form, so Activity History still shows only missed inbound rows.
 
+## Number Usage (Admin / Manager → Number Usage, 2026-12-02)
+
+`/admin/number-usage`, `/manager/number-usage` (`components/telephony/number-usage-view.tsx`): for
+one IST day, each manager's Manual Dial and Call Queue calls and share, each live portfolio's
+numbers vs the calls it is heading for (calls so far ÷ share of the shift gone by) with a verdict
+(Enough / Close to the limit / Needs more / No numbers), and each number's calls vs its daily cap
+with who used it. Server `number-usage.server.ts` (service role after `verifyCaller`, company
+scope; reads `telephony_calls` outbound rows with a `did_id`); rules pure in
+`telephony/number-usage.ts` (tested in `scripts/number-usage.test.ts`). A call's kind = the kind
+of NUMBER it went out on (current `manual` flag). Manager = the account's portfolio's team
+manager, else `portfolios.manager_id`; no account → the caller's first team's manager (a
+predictive row's caller comes from `request_extension`). A portfolio's "numbers' load" counts
+every portfolio sharing those numbers. **Managers see only their own row, "Rest of the company"
+and their own portfolios** (`scopeForManager`) — never another manager's name or figures.
+Numbers are not owned by managers (user asked, 2026-12-02: "how will managers know they get a
+proper share"); this page is the answer, not an allocation.
+
 ## Manager Scorecard (Admin → Manager Scorecard, 2026-12-02)
 
 `/admin/manager-scorecard`, admins only: one row per manager for a date range (default this
