@@ -1367,6 +1367,13 @@ counts as "called back" only when answered (`isOutboundAnswered`: `answered_at` 
 an unanswered try is shown as "Tried N× — no answer" and the caller stays on the Missed calls card,
 Activity History and Incoming Calls with the Call back button (before, one unanswered try hid it).
 The admin Overview now shows the Missed calls card and Incoming Calls / Manager Scorecard tiles.
+**Answered incoming calls are recorded by the browser phone (2026-12-02).** SkyCRM's inbound events
+stopped after 20 Nov (every inbound ledger row since is a browser-logged miss), so Incoming Calls
+showed no answered call. On Answer the phone calls `logAnsweredInbound` (ledger row `connected` +
+`answered_at`) and, when the call leaves the phone, `endAnsweredInbound` (`completed`, talk
+seconds). If the previous call's form is still open when the agent answers, the incoming call's
+screen opens as soon as that form is saved (before, it never opened and the call went without a
+disposition).
 **Answered = `answered_at` set OR status `completed`/`connected`** (`isInboundAnswered`) — SkyCRM
 does not always send an answer time. The three missed-call queries in `telephony-actions.server.ts`
 (Missed calls card, Activity History's missed rows, clearing) now add `MISSED_STATUS_FILTER`; before,

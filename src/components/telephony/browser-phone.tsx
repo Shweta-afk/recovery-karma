@@ -18,7 +18,13 @@ import { useAuth } from "@/lib/auth";
 import { getAccessToken } from "@/lib/access-token";
 import { useWebphone } from "@/lib/dialer/use-webphone";
 import type { WebphoneConfig } from "@/lib/telephony/webrtc/config";
-import { getMyWebphoneLogin, logMissedInbound } from "@/lib/telephony-actions.server";
+import {
+  endAnsweredInbound,
+  getMyWebphoneLogin,
+  logAnsweredInbound,
+  logMissedInbound,
+} from "@/lib/telephony-actions.server";
+import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import {
   PHONE_REREGISTER_EVENT,
@@ -419,29 +425,95 @@ function RegisteredPhone({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appRinging, legUp, call?.id]);
 
-  const answerIncoming = () => {
-    unlockAudio();
-    askNotificationPermission();
-    void wp.answer();
-    if (!call) return;
-    // Open the call screen for this borrower so the agent sees the account and saves a
-    // disposition when it ends — unless a call is already on screen (never overwrite one).
-    if (session.activeCall) return;
+  // The answered incoming call's ledger row (logAnsweredInbound), closed when the phone hangs up.
+  const answeredLedger = useRef<{ callId: string; rowId: string | null } | null>(null);
+  // An answered incoming call whose screen is waiting for the previous call's form to be saved.
+  const pendingScreen = useRef<{
+    callId: string;
+    answeredAt: string;
+    debtor: ReturnType<typeof inboundDebtor>;
+  } | null>(null);
+
+  const openInboundScreen = (debtor: ReturnType<typeof inboundDebtor>, answeredAt: string) => {
     const isAgent = me?.role === "agent";
     session.setActiveCall({
-      debtor: inboundDebtor(caller, call.remote),
-      dialStartedAt: new Date().toISOString(),
-      answeredAt: new Date().toISOString(),
+      debtor,
+      dialStartedAt: answeredAt,
+      answeredAt,
       phase: "connected",
       view: isAgent ? "panel" : "minimized",
       muted: false,
       held: false,
-      elapsed: 0,
+      elapsed: Math.max(0, Math.floor((Date.now() - Date.parse(answeredAt)) / 1000)),
     });
     if (isAgent && !window.location.pathname.startsWith("/dashboard/call-queue")) {
       void navigate({ to: "/dashboard/call-queue" });
     }
   };
+
+  const answerIncoming = () => {
+    unlockAudio();
+    askNotificationPermission();
+    void wp.answer();
+    if (!call) return;
+    const callId = call.id;
+    const remote = call.remote;
+    answeredLedger.current = { callId, rowId: null };
+    void (async () => {
+      try {
+        const r = await logAnsweredInbound({
+          data: { accessToken: await getAccessToken(), phone: remote },
+        });
+        if (answeredLedger.current?.callId === callId) answeredLedger.current.rowId = r.id;
+      } catch (err) {
+        console.warn("[browser-phone] answered call not recorded:", err);
+      }
+    })();
+    // Open the call screen for this borrower so the agent sees the account and saves a
+    // disposition when it ends. Never overwrite a call already on screen: if the previous call
+    // ended and its form is still open, this screen opens as soon as that form is saved
+    // (before 2026-12-02 it never opened, and the call went without a disposition).
+    const debtor = inboundDebtor(caller, remote);
+    const answeredAt = new Date().toISOString();
+    if (session.activeCall) {
+      if (session.activeCall.phase === "ended") {
+        pendingScreen.current = { callId, answeredAt, debtor };
+        toast.info(
+          "Incoming call answered — save the previous call's form and this call's screen opens.",
+        );
+      }
+      return;
+    }
+    openInboundScreen(debtor, answeredAt);
+  };
+
+  // Previous form saved while the incoming call is still on: open its screen now.
+  useEffect(() => {
+    const p = pendingScreen.current;
+    if (!p || session.activeCall) return;
+    pendingScreen.current = null;
+    if (call?.id === p.callId && call.state === "connected")
+      openInboundScreen(p.debtor, p.answeredAt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.activeCall, call?.id, call?.state]);
+
+  // The answered incoming call is over (gone from the phone): close its ledger row.
+  useEffect(() => {
+    const a = answeredLedger.current;
+    if (!a || call?.id === a.callId) return;
+    answeredLedger.current = null;
+    if (pendingScreen.current?.callId === a.callId) pendingScreen.current = null;
+    void (async () => {
+      // The row id may still be on its way back; give it a moment.
+      for (let i = 0; i < 10 && !a.rowId; i++) await new Promise((r) => setTimeout(r, 500));
+      if (!a.rowId) return;
+      try {
+        await endAnsweredInbound({ data: { accessToken: await getAccessToken(), id: a.rowId } });
+      } catch (err) {
+        console.warn("[browser-phone] answered call end not recorded:", err);
+      }
+    })();
+  }, [call?.id]);
   const live = call?.state === "connected";
   const elapsed =
     live && call?.connectedAt ? Math.max(0, Math.floor((now - call.connectedAt) / 1000)) : 0;

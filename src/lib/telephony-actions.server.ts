@@ -1151,6 +1151,74 @@ export const logMissedInbound = createServerFn({ method: "POST" })
     return { ok: !!row };
   });
 
+/**
+ * An incoming call this agent ANSWERED on the browser phone (2026-12-02). SkyCRM's inbound events
+ * don't reach us, and until now only misses were recorded (logMissedInbound), so Incoming Calls
+ * showed no answered call at all. The phone reports the answer here and the end through
+ * endAnsweredInbound, so the ledger row carries answered time and talk seconds.
+ */
+export const logAnsweredInbound = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, phone: z.string().min(3).max(30) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<{ id: string | null }> => {
+    const caller = await requireCaller(data.accessToken);
+    enforceRateLimit(`answered-inbound:${caller.authUserId}`, 30, 60_000);
+    const extension = await callerExtension(caller.agentId);
+    if (!caller.agentId || !extension) return { id: null };
+    const phone = normalisePhone(data.phone);
+    if (phone.length !== 10) return { id: null };
+    const debtor = await debtorByPhone(caller.clientId, phone).catch(() => null);
+    const row = await insertInboundLedger({
+      clientId: caller.clientId,
+      agentId: caller.agentId,
+      provider: getTelephonyProvider().name,
+      agentHandle: extension,
+      remotePhone: phone,
+      vendorCallId: `browser-${crypto.randomUUID()}`,
+      debtorId: debtor?.id ?? null,
+    });
+    if (!row) return { id: null };
+    const now = new Date().toISOString();
+    await db()
+      .from("telephony_calls")
+      .update({ status: "connected", answered_at: now })
+      .eq("id", row.id);
+    return { id: row.id };
+  });
+
+/** The answered incoming call above is over: close its ledger row with the talk time. */
+export const endAnsweredInbound = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireCaller(data.accessToken);
+    if (!caller.agentId) return { ok: false };
+    const { data: row } = await db()
+      .from("telephony_calls")
+      .select("id, answered_at, status")
+      .eq("id", data.id)
+      .eq("client_id", caller.clientId)
+      .eq("agent_id", caller.agentId)
+      .eq("direction", "inbound")
+      .maybeSingle();
+    if (!row || row.status !== "connected") return { ok: false };
+    const now = Date.now();
+    const talk = row.answered_at
+      ? Math.max(0, Math.round((now - Date.parse(row.answered_at)) / 1000))
+      : null;
+    await db()
+      .from("telephony_calls")
+      .update({
+        status: "completed",
+        ended_at: new Date(now).toISOString(),
+        ...(talk != null ? { duration_seconds: talk } : {}),
+      })
+      .eq("id", row.id);
+    return { ok: true };
+  });
+
 /** What the signed-in person may do with calling — the browser hides what the server refuses. */
 export const getMyCallingAccess = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
