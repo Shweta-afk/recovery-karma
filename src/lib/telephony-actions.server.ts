@@ -27,6 +27,7 @@ import {
 } from "./telephony/call-control";
 import { shareError, type TrunkSettings } from "./telephony/channel-plan";
 import { groupMissedCalls } from "./telephony/missed-calls";
+import { MISSED_STATUS_FILTER } from "./telephony/incoming-calls";
 import { parsePredictiveQueue } from "./telephony/predictive-rules";
 import { endWrapUp, MAX_WRAP_UP_MS, startWrapUp } from "./telephony/wrap-up";
 import { recordingMarker } from "./telephony/recording-marker";
@@ -501,9 +502,7 @@ export const saveCompanyTelephony = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireSuperadmin(data.accessToken);
     if (data.callWindowStart < "08:00" || data.callWindowEnd > "20:00") {
-      throw new Error(
-        "Calling hours must stay within 08:00–20:00 IST.",
-      );
+      throw new Error("Calling hours must stay within 08:00–20:00 IST.");
     }
     if (data.callWindowStart >= data.callWindowEnd) {
       throw new Error("The calling window must start before it ends.");
@@ -1196,6 +1195,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
       .eq("agent_id", target.id)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .not("ended_at", "is", null)
       .gte("started_at", since)
       .order("started_at", { ascending: false })
@@ -1369,6 +1369,7 @@ export const listMissedCalls = createServerFn({ method: "POST" })
       .eq("client_id", caller.clientId)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .not("ended_at", "is", null)
       .is("callback_done_at", null)
       .gte("started_at", since)
@@ -1485,6 +1486,7 @@ export const dismissMissedCall = createServerFn({ method: "POST" })
       .eq("client_id", caller.clientId)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .is("callback_done_at", null)
       .like("remote_phone", `%${last10}`);
     if (error) throw new Error(`Could not update (${error.message})`);

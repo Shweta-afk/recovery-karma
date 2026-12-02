@@ -1352,6 +1352,22 @@ Feedback File picker, Insights Loan ID lookup, Insights outcome filter, auditor 
 the manager Portfolio page dropdown and the schedule picker. Closed portfolios stay reachable
 where that's the point: Reopen, the Portfolio table's Closed pill, Archive.
 
+## Incoming Calls (Admin / Manager → Incoming Calls, 2026-12-02)
+
+`/admin/incoming-calls`, `/manager/incoming-calls` (`components/telephony/incoming-calls-view.tsx`):
+every inbound ledger row (`telephony_calls`, direction inbound) in a date range — answered or
+missed, who it rang/who took it, number dialled, and for a missed call when anyone at the company
+first called that number back (any later outbound ledger row to it, or `callback_done_at`).
+Server `incoming-calls.server.ts` (service role after `verifyCaller`; admin = company; manager =
+borrowers RLS shows them AS the caller, calls that rang an agent on their teams, and unknown
+numbers). Rules pure in `telephony/incoming-calls.ts` (tested in `scripts/incoming-calls.test.ts`).
+Managers get "Call back" (fires `requestRedial` → Manual Dial dock); admins have no dock.
+**Answered = `answered_at` set OR status `completed`/`connected`** (`isInboundAnswered`) — SkyCRM
+does not always send an answer time. The three missed-call queries in `telephony-actions.server.ts`
+(Missed calls card, Activity History's missed rows, clearing) now add `MISSED_STATUS_FILTER`; before,
+completed calls with no answer time showed as missed (4 rows on 20 Nov). Agents' answered inbound
+calls have never had a disposition form, so Activity History still shows only missed inbound rows.
+
 ## Manager Scorecard (Admin → Manager Scorecard, 2026-12-02)
 
 `/admin/manager-scorecard`, admins only: one row per manager for a date range (default this

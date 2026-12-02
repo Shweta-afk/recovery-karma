@@ -27,6 +27,7 @@ import { Route as AdminArchiveRouteImport } from './routes/admin.archive'
 import { Route as AdminBillingRouteImport } from './routes/admin.billing'
 import { Route as AdminContractsRouteImport } from './routes/admin.contracts'
 import { Route as AdminFeedbackFileRouteImport } from './routes/admin.feedback-file'
+import { Route as AdminIncomingCallsRouteImport } from './routes/admin.incoming-calls'
 import { Route as AdminInsightsRouteImport } from './routes/admin.insights'
 import { Route as AdminLiveCallsRouteImport } from './routes/admin.live-calls'
 import { Route as AdminManagerScorecardRouteImport } from './routes/admin.manager-scorecard'
@@ -56,6 +57,7 @@ import { Route as ManagerIndexRouteImport } from './routes/manager.index'
 import { Route as ManagerActivityRouteImport } from './routes/manager.activity'
 import { Route as ManagerAuditRouteImport } from './routes/manager.audit'
 import { Route as ManagerFeedbackFileRouteImport } from './routes/manager.feedback-file'
+import { Route as ManagerIncomingCallsRouteImport } from './routes/manager.incoming-calls'
 import { Route as ManagerLiveCallsRouteImport } from './routes/manager.live-calls'
 import { Route as ManagerMisRouteImport } from './routes/manager.mis'
 import { Route as ManagerPortfolioRouteImport } from './routes/manager.portfolio'
@@ -176,6 +178,11 @@ const AdminContractsRoute = AdminContractsRouteImport.update({
 const AdminFeedbackFileRoute = AdminFeedbackFileRouteImport.update({
   id: '/feedback-file',
   path: '/feedback-file',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminIncomingCallsRoute = AdminIncomingCallsRouteImport.update({
+  id: '/incoming-calls',
+  path: '/incoming-calls',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminInsightsRoute = AdminInsightsRouteImport.update({
@@ -321,6 +328,11 @@ const ManagerAuditRoute = ManagerAuditRouteImport.update({
 const ManagerFeedbackFileRoute = ManagerFeedbackFileRouteImport.update({
   id: '/feedback-file',
   path: '/feedback-file',
+  getParentRoute: () => ManagerRoute,
+} as any)
+const ManagerIncomingCallsRoute = ManagerIncomingCallsRouteImport.update({
+  id: '/incoming-calls',
+  path: '/incoming-calls',
   getParentRoute: () => ManagerRoute,
 } as any)
 const ManagerLiveCallsRoute = ManagerLiveCallsRouteImport.update({
@@ -499,6 +511,7 @@ export interface FileRoutesByFullPath {
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
   '/admin/feedback-file': typeof AdminFeedbackFileRoute
+  '/admin/incoming-calls': typeof AdminIncomingCallsRoute
   '/admin/insights': typeof AdminInsightsRoute
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/manager-scorecard': typeof AdminManagerScorecardRoute
@@ -525,6 +538,7 @@ export interface FileRoutesByFullPath {
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
+  '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
   '/manager/live-calls': typeof ManagerLiveCallsRoute
   '/manager/mis': typeof ManagerMisRoute
   '/manager/portfolio': typeof ManagerPortfolioRoute
@@ -573,6 +587,7 @@ export interface FileRoutesByTo {
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
   '/admin/feedback-file': typeof AdminFeedbackFileRoute
+  '/admin/incoming-calls': typeof AdminIncomingCallsRoute
   '/admin/insights': typeof AdminInsightsRoute
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/manager-scorecard': typeof AdminManagerScorecardRoute
@@ -599,6 +614,7 @@ export interface FileRoutesByTo {
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
+  '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
   '/manager/live-calls': typeof ManagerLiveCallsRoute
   '/manager/mis': typeof ManagerMisRoute
   '/manager/portfolio': typeof ManagerPortfolioRoute
@@ -654,6 +670,7 @@ export interface FileRoutesById {
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
   '/admin/feedback-file': typeof AdminFeedbackFileRoute
+  '/admin/incoming-calls': typeof AdminIncomingCallsRoute
   '/admin/insights': typeof AdminInsightsRoute
   '/admin/live-calls': typeof AdminLiveCallsRoute
   '/admin/manager-scorecard': typeof AdminManagerScorecardRoute
@@ -680,6 +697,7 @@ export interface FileRoutesById {
   '/manager/activity': typeof ManagerActivityRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
+  '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
   '/manager/live-calls': typeof ManagerLiveCallsRoute
   '/manager/mis': typeof ManagerMisRoute
   '/manager/portfolio': typeof ManagerPortfolioRoute
@@ -736,6 +754,7 @@ export interface FileRouteTypes {
     | '/admin/billing'
     | '/admin/contracts'
     | '/admin/feedback-file'
+    | '/admin/incoming-calls'
     | '/admin/insights'
     | '/admin/live-calls'
     | '/admin/manager-scorecard'
@@ -762,6 +781,7 @@ export interface FileRouteTypes {
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
+    | '/manager/incoming-calls'
     | '/manager/live-calls'
     | '/manager/mis'
     | '/manager/portfolio'
@@ -810,6 +830,7 @@ export interface FileRouteTypes {
     | '/admin/billing'
     | '/admin/contracts'
     | '/admin/feedback-file'
+    | '/admin/incoming-calls'
     | '/admin/insights'
     | '/admin/live-calls'
     | '/admin/manager-scorecard'
@@ -836,6 +857,7 @@ export interface FileRouteTypes {
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
+    | '/manager/incoming-calls'
     | '/manager/live-calls'
     | '/manager/mis'
     | '/manager/portfolio'
@@ -890,6 +912,7 @@ export interface FileRouteTypes {
     | '/admin/billing'
     | '/admin/contracts'
     | '/admin/feedback-file'
+    | '/admin/incoming-calls'
     | '/admin/insights'
     | '/admin/live-calls'
     | '/admin/manager-scorecard'
@@ -916,6 +939,7 @@ export interface FileRouteTypes {
     | '/manager/activity'
     | '/manager/audit'
     | '/manager/feedback-file'
+    | '/manager/incoming-calls'
     | '/manager/live-calls'
     | '/manager/mis'
     | '/manager/portfolio'
@@ -1097,6 +1121,13 @@ declare module '@tanstack/react-router' {
       path: '/feedback-file'
       fullPath: '/admin/feedback-file'
       preLoaderRoute: typeof AdminFeedbackFileRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/incoming-calls': {
+      id: '/admin/incoming-calls'
+      path: '/incoming-calls'
+      fullPath: '/admin/incoming-calls'
+      preLoaderRoute: typeof AdminIncomingCallsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/insights': {
@@ -1300,6 +1331,13 @@ declare module '@tanstack/react-router' {
       path: '/feedback-file'
       fullPath: '/manager/feedback-file'
       preLoaderRoute: typeof ManagerFeedbackFileRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/manager/incoming-calls': {
+      id: '/manager/incoming-calls'
+      path: '/incoming-calls'
+      fullPath: '/manager/incoming-calls'
+      preLoaderRoute: typeof ManagerIncomingCallsRouteImport
       parentRoute: typeof ManagerRoute
     }
     '/manager/live-calls': {
@@ -1527,6 +1565,7 @@ interface AdminRouteChildren {
   AdminBillingRoute: typeof AdminBillingRoute
   AdminContractsRoute: typeof AdminContractsRoute
   AdminFeedbackFileRoute: typeof AdminFeedbackFileRoute
+  AdminIncomingCallsRoute: typeof AdminIncomingCallsRoute
   AdminInsightsRoute: typeof AdminInsightsRoute
   AdminLiveCallsRoute: typeof AdminLiveCallsRoute
   AdminManagerScorecardRoute: typeof AdminManagerScorecardRoute
@@ -1545,6 +1584,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminBillingRoute: AdminBillingRoute,
   AdminContractsRoute: AdminContractsRoute,
   AdminFeedbackFileRoute: AdminFeedbackFileRoute,
+  AdminIncomingCallsRoute: AdminIncomingCallsRoute,
   AdminInsightsRoute: AdminInsightsRoute,
   AdminLiveCallsRoute: AdminLiveCallsRoute,
   AdminManagerScorecardRoute: AdminManagerScorecardRoute,
@@ -1611,6 +1651,7 @@ interface ManagerRouteChildren {
   ManagerActivityRoute: typeof ManagerActivityRoute
   ManagerAuditRoute: typeof ManagerAuditRoute
   ManagerFeedbackFileRoute: typeof ManagerFeedbackFileRoute
+  ManagerIncomingCallsRoute: typeof ManagerIncomingCallsRoute
   ManagerLiveCallsRoute: typeof ManagerLiveCallsRoute
   ManagerMisRoute: typeof ManagerMisRoute
   ManagerPortfolioRoute: typeof ManagerPortfolioRoute
@@ -1624,6 +1665,7 @@ const ManagerRouteChildren: ManagerRouteChildren = {
   ManagerActivityRoute: ManagerActivityRoute,
   ManagerAuditRoute: ManagerAuditRoute,
   ManagerFeedbackFileRoute: ManagerFeedbackFileRoute,
+  ManagerIncomingCallsRoute: ManagerIncomingCallsRoute,
   ManagerLiveCallsRoute: ManagerLiveCallsRoute,
   ManagerMisRoute: ManagerMisRoute,
   ManagerPortfolioRoute: ManagerPortfolioRoute,
