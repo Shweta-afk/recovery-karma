@@ -1,3 +1,4 @@
+import { MAX_TEAMS_PER_MANAGER } from "./team-limits";
 import { useEffect, useState } from "react";
 import { supabase, getMyAgentRow } from "./supabase";
 import { useStorageSync } from "./storage-sync";
@@ -122,11 +123,7 @@ export interface Team {
   createdAt: string;
 }
 
-/** A manager can own more than one team (e.g. split by portfolio/vertical) — capped so the
- * team switcher on Team Activity and the picker on Portfolio Upload stay usable. Enforced in
- * saveTeam() so the cap holds regardless of whether the team is created by the manager
- * themselves or by an admin via admin.teams.tsx. */
-export const MAX_TEAMS_PER_MANAGER = 4;
+export { MAX_TEAMS_PER_MANAGER };
 
 const TEAMS_KEY = "recoveryai_teams_cache";
 
@@ -183,31 +180,34 @@ export function useTeams(): Team[] {
   return teams;
 }
 
+/**
+ * Creates a team, or changes who is on an existing one. A team's name and manager are fixed once
+ * it exists, and it can't be deleted (user, 2026-12-03): the company contacts SamvadX, who changes
+ * it on Superadmin → company → Users → Teams. The database refuses it too (20261203_lock_teams.sql).
+ */
 export async function saveTeam(t: Team): Promise<void> {
-  const existingForManager = getTeams().filter(
-    (team) => team.managerId === t.managerId && team.id !== t.id,
-  );
-  if (existingForManager.length >= MAX_TEAMS_PER_MANAGER) {
-    throw new Error(
-      `${t.managerName || "This manager"} already manages the maximum of ${MAX_TEAMS_PER_MANAGER} teams`,
-    );
-  }
-
+  const exists = getTeams().some((team) => team.id === t.id);
   const { data: agentRows } = await supabase.from("agents").select("id, email");
   const emailToId = new Map((agentRows ?? []).map((a) => [a.email, a.id]));
-  const managerAgentId = emailToId.get(t.managerId);
-  if (!managerAgentId) throw new Error(`No agent account found for manager email ${t.managerId}`);
 
-  const me = await getMyAgentRow();
-
-  const { error: teamErr } = await supabase.from("teams").upsert({
-    id: t.id,
-    client_id: me?.client_id,
-    name: t.name,
-    manager_id: managerAgentId,
-    created_at: t.createdAt,
-  });
-  if (teamErr) throw teamErr;
+  if (!exists) {
+    if (getTeamsByManager(t.managerId).length >= MAX_TEAMS_PER_MANAGER) {
+      throw new Error(
+        `${t.managerName || "This manager"} already manages the maximum of ${MAX_TEAMS_PER_MANAGER} teams`,
+      );
+    }
+    const managerAgentId = emailToId.get(t.managerId);
+    if (!managerAgentId) throw new Error(`No agent account found for manager email ${t.managerId}`);
+    const me = await getMyAgentRow();
+    const { error: teamErr } = await supabase.from("teams").insert({
+      id: t.id,
+      client_id: me?.client_id,
+      name: t.name,
+      manager_id: managerAgentId,
+      created_at: t.createdAt,
+    });
+    if (teamErr) throw teamErr;
+  }
 
   const { error: clearErr } = await supabase.from("team_agents").delete().eq("team_id", t.id);
   if (clearErr) throw clearErr;
@@ -220,12 +220,6 @@ export async function saveTeam(t: Team): Promise<void> {
     if (membersErr) throw membersErr;
   }
 
-  await refreshTeams();
-}
-
-export async function deleteTeam(id: string): Promise<void> {
-  const { error } = await supabase.from("teams").delete().eq("id", id);
-  if (error) throw error;
   await refreshTeams();
 }
 

@@ -21,8 +21,10 @@ import {
   DEFAULT_TEMPLATE_BODY,
   DEFAULT_TEMPLATE_TITLE,
   fillTemplate,
+  letterheadLine,
   templateValueMap,
 } from "./contract-template";
+import type { InvoiceParty } from "./invoice-math";
 import { loadPriceList } from "./price-list.server";
 import {
   CONTRACTS_VISIBLE_TO_COMPANIES,
@@ -35,6 +37,12 @@ import {
   type ContractDocument,
 } from "./contracts";
 import { appError } from "./app-error";
+import {
+  ALLOCATION_TITLE,
+  allocationChanged,
+  allocationTemplate,
+  type Allocation,
+} from "./service-allocation";
 
 export const CONTRACTS_BUCKET = "contracts";
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -1321,6 +1329,140 @@ export const publishMasterAgreement = createServerFn({ method: "POST" })
       detail: { documentId: (row as { id: string }).id },
     });
     return { id: (row as { id: string }).id };
+  });
+
+// ── Calling Services Schedule: the numbers, lines and extensions a company was given ─────────
+
+async function loadAllocation(clientId: string): Promise<Allocation> {
+  const [dids, settings, people] = await Promise.all([
+    contractsDb()
+      .from("telephony_dids")
+      .select("number")
+      .eq("client_id", clientId)
+      .eq("status", "assigned"),
+    contractsDb()
+      .from("telephony_settings")
+      .select("channel_limit")
+      .eq("client_id", clientId)
+      .maybeSingle(),
+    contractsDb()
+      .from("agents")
+      .select("name, role, agent_extension")
+      .eq("client_id", clientId)
+      .not("agent_extension", "is", null),
+  ]);
+  const error = dids.error ?? settings.error ?? people.error;
+  if (error) throw appError("SX-4319", "Could not load the company's calling services.", error);
+  return {
+    numbers: (dids.data ?? []).map((d: { number: string }) => d.number),
+    lines: (settings.data as { channel_limit: number } | null)?.channel_limit ?? 0,
+    extensions: (
+      (people.data ?? []) as Array<{ name: string; role: string; agent_extension: string }>
+    )
+      .filter((p) => p.agent_extension.trim())
+      .map((p) => ({
+        extension: p.agent_extension.trim(),
+        name: p.name,
+        role: p.role.charAt(0).toUpperCase() + p.role.slice(1),
+      })),
+  };
+}
+
+const allocationText = async (clientId: string, a: Allocation) => {
+  const [values, profile] = await Promise.all([
+    templateValuesFor(clientId, todayIstKey()),
+    // On the same letterhead as invoices, when that is switched on (user, 2026-12-03).
+    contractsDb().from("billing_profile").select("*").eq("id", "main").maybeSingle(),
+  ]);
+  const text = fillTemplate(allocationTemplate(a), values).text;
+  const p = profile.data;
+  if (!p?.letterhead) return text;
+  const supplier: InvoiceParty = {
+    legalName: p.legal_name ?? "",
+    legalNameLocal: p.legal_name_local ?? null,
+    address: p.address ?? "",
+    registeredAddress: p.registered_address ?? null,
+    stateCode: p.state_code ?? null,
+    email: p.email ?? null,
+    website: p.website ?? null,
+    cin: p.cin ?? null,
+    gstin: p.gstin ?? null,
+    letterhead: true,
+  };
+  return `${text}\n\n${letterheadLine(supplier)}`;
+};
+
+/** What the company has now, how the schedule would read, and the latest one shared with them. */
+export const getServiceAllocation = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, clientId: idSchema }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    await requireSuperadmin(data.accessToken);
+    const [allocation, docRes, statuses, billing] = await Promise.all([
+      loadAllocation(data.clientId),
+      contractsDb()
+        .from("contract_documents")
+        .select("id, body, created_at")
+        .eq("client_id", data.clientId)
+        .eq("title", ALLOCATION_TITLE)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      loadStatuses(data.clientId),
+      db().from("client_billing").select("email").eq("client_id", data.clientId).maybeSingle(),
+    ]);
+    if (docRes.error) throw appError("SX-4320", "Could not load the schedule.", docRes.error);
+    const doc = docRes.data as { id: string; body: string; created_at: string } | null;
+    return {
+      numbers: allocation.numbers.length,
+      lines: allocation.lines,
+      extensions: allocation.extensions.length,
+      preview: await allocationText(data.clientId, allocation),
+      billingEmail: billing.data?.email ?? null,
+      latest: doc
+        ? {
+            id: doc.id,
+            createdAt: doc.created_at,
+            outOfDate: allocationChanged(doc.body, allocation),
+            status: statuses.find((s) => s.documentId === doc.id) ?? null,
+          }
+        : null,
+    };
+  });
+
+/** Freezes today's lists into a document the company's admin can read and sign. */
+export const createServiceAllocation = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, clientId: idSchema }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireSuperadmin(data.accessToken);
+    const allocation = await loadAllocation(data.clientId);
+    if (!allocation.numbers.length && !allocation.lines && !allocation.extensions.length) {
+      throw new Error("This company hasn't been given any numbers, lines or extensions yet");
+    }
+    const { data: row, error } = await contractsDb()
+      .from("contract_documents")
+      .insert({
+        client_id: data.clientId,
+        title: ALLOCATION_TITLE,
+        effective_date: todayIstKey(),
+        body: await allocationText(data.clientId, allocation),
+        created_by: caller.superadminId,
+      })
+      .select("id")
+      .single();
+    if (error || !row) throw appError("SX-4321", "Could not save the schedule.", error);
+    const documentId = (row as { id: string }).id;
+    await logSuperadminActivity({
+      superadminId: caller.superadminId,
+      action: "calling_schedule_shared",
+      clientId: data.clientId,
+      summary: `Shared a calling services schedule: ${allocation.numbers.length} numbers, ${allocation.lines} lines, ${allocation.extensions.length} extensions`,
+      detail: { documentId },
+    });
+    return { id: documentId };
   });
 
 // ── Send, view, sign a document ─────────────────────────────────────────────

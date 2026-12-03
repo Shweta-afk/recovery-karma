@@ -1380,6 +1380,26 @@ does not always send an answer time. The three missed-call queries in `telephony
 completed calls with no answer time showed as missed (4 rows on 20 Nov). Agents' answered inbound
 calls have never had a disposition form, so Activity History still shows only missed inbound rows.
 
+## Teams are fixed once created (user, 2026-12-03)
+
+A company can create teams and change who is on them; the name, manager and deletion go through
+SamvadX (superadmin → company → Users → Teams, `company-teams.server.ts`). Enforced by trigger
+`teams_fixed_once_created` (`migrations/20261203_lock_teams.sql`), which lets the service role through
+and allows an unchanged save. Agents staying editable was our default — the user was asked and didn't
+choose. Deactivating a manager still hands their teams over. Don't drop the trigger for a new screen:
+write through a server action.
+
+**`agents.contact_phone`** (`20261203_agents_contact_phone.sql`) = the person's own number, contact info
+only (user: "calling is not related to it"). Never use it for dialling, and never put it in
+`agent_phone`, which the dialler matches agents by. Required when inviting an agent.
+
+**Calling Services Schedule** (superadmin → company → Calling): the agreement listing a company's numbers,
+lines (`channel_limit`) and extensions. `service-allocation.ts` builds the text; it is saved as an ordinary
+company `contract_documents` row titled `ALLOCATION_TITLE`, so send / view / sign are the existing ones.
+It is frozen when shared; the card says when the lists have changed since. No prices in it.
+It prints on the invoice letterhead (user, 2026-12-03): an `@letterhead {json}` line in the body, which
+`ContractBody` draws with the invoices' own footer. Documents without that line keep the plain layout.
+
 ## Number Usage (Admin / Manager → Number Usage, 2026-12-02)
 
 `/admin/number-usage`, `/manager/number-usage` (`components/telephony/number-usage-view.tsx`): for

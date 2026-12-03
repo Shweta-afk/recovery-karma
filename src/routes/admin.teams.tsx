@@ -3,7 +3,6 @@ import { useState, useEffect } from "react";
 import {
   Users,
   Plus,
-  Trash2,
   Pencil,
   UserCheck,
   Crown,
@@ -31,7 +30,6 @@ import {
   useTeams,
   getTeams,
   saveTeam,
-  deleteTeam,
   otherTeamNames,
   getAgentById,
   useRoster,
@@ -50,7 +48,6 @@ function AdminTeamsPage() {
   const teams = useTeams();
   const [showCreate, setShowCreate] = useState(false);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const roster = useRoster();
   const agentCount = roster.filter((r) => r.role === "agent").length;
 
@@ -64,26 +61,15 @@ function AdminTeamsPage() {
     return () => window.removeEventListener("visible-portfolio-meta-updated", bump);
   }, []);
 
-  const handleDelete = async (id: string, name: string) => {
-    setDeletingId(id);
-    try {
-      await deleteTeam(id);
-      toast.success(`Team "${name}" removed`);
-    } catch (e) {
-      toast.error(errorText(e, "Failed to remove team"));
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between animate-in fade-in slide-in-from-top-4 duration-500">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Teams</h1>
           <p className="text-sm text-muted-foreground">
-            Create teams, assign a manager, and add agents. Managers distribute portfolio work
-            within their team.
+            Create teams, assign a manager, and add agents. Once a team is created its name and
+            manager are fixed — contact SamvadX to change or remove a team. You can still change its
+            agents.
           </p>
         </div>
         <Button className="gap-2 shrink-0" onClick={() => setShowCreate(true)}>
@@ -129,13 +115,7 @@ function AdminTeamsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {teams.map((team) => (
-            <TeamCard
-              key={team.id}
-              team={team}
-              onEdit={() => setEditingTeam(team)}
-              onDelete={handleDelete}
-              deleting={deletingId === team.id}
-            />
+            <TeamCard key={team.id} team={team} onEdit={() => setEditingTeam(team)} />
           ))}
         </div>
       )}
@@ -146,17 +126,7 @@ function AdminTeamsPage() {
   );
 }
 
-function TeamCard({
-  team,
-  onEdit,
-  onDelete,
-  deleting,
-}: {
-  team: Team;
-  onEdit: () => void;
-  onDelete: (id: string, name: string) => void;
-  deleting: boolean;
-}) {
+function TeamCard({ team, onEdit }: { team: Team; onEdit: () => void }) {
   const activePortfolios = getVisiblePortfolioMeta().filter((p) => p.teamId === team.id).length;
   const agentRefs = team.agentIds.map((id) => getAgentById(id)).filter(Boolean) as AgentRef[];
 
@@ -179,21 +149,11 @@ function TeamCard({
             <button
               type="button"
               onClick={onEdit}
+              title="Change agents"
+              aria-label={`Change agents in ${team.name}`}
               className="text-muted-foreground hover:text-foreground transition-colors"
             >
               <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(team.id, team.name)}
-              disabled={deleting}
-              className="text-muted-foreground hover:text-destructive transition-colors disabled:opacity-50"
-            >
-              {deleting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
             </button>
           </div>
         </div>
@@ -317,6 +277,10 @@ function CreateTeamDialog({ open, onClose }: { open: boolean; onClose: () => voi
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          <p className="rounded-md border border-amber-400/50 bg-amber-500/5 px-3 py-2 text-xs text-foreground">
+            Check the name and manager: once the team is created, only SamvadX can change them or
+            remove the team.
+          </p>
           {/* Team name */}
           <div className="space-y-1.5">
             <Label>
@@ -464,21 +428,13 @@ function CreateTeamDialog({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 // ─── Edit team dialog ──────────────────────────────────────────────────────
-// Add/remove agents (and reassign the manager) on an EXISTING team — previously the only
-// options were "Create New" or delete the whole team, so changing membership meant
-// recreating it from scratch and losing history.
+// Who is on an existing team. Its name and manager are fixed (see saveTeam in team-store.ts).
 
 function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const roster = useRoster();
-  const MANAGERS = roster.filter((r) => r.role === "manager");
   const AGENTS = roster.filter((r) => r.role === "agent");
 
-  const [name, setName] = useState(team.name);
-  const [selectedManager, setSelectedManager] = useState<AgentRef | null>(
-    roster.find((r) => r.id === team.managerId) ?? null,
-  );
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set(team.agentIds));
-  const [managerOpen, setManagerOpen] = useState(false);
   const [agentSearch, setAgentSearch] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -499,25 +455,10 @@ function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) 
   };
 
   const handleSave = async () => {
-    if (!name.trim()) {
-      toast.error("Enter a team name");
-      return;
-    }
-    if (!selectedManager) {
-      toast.error("Select a manager");
-      return;
-    }
     setSaving(true);
     try {
-      await saveTeam({
-        id: team.id,
-        name: name.trim(),
-        managerId: selectedManager.id,
-        managerName: selectedManager.name,
-        agentIds: Array.from(selectedAgentIds),
-        createdAt: team.createdAt,
-      });
-      toast.success(`"${name.trim()}" updated with ${selectedAgentIds.size} agents`);
+      await saveTeam({ ...team, agentIds: Array.from(selectedAgentIds) });
+      toast.success(`"${team.name}" updated with ${selectedAgentIds.size} agents`);
       onClose();
     } catch (e) {
       toast.error(errorText(e, "Failed to update team"));
@@ -530,57 +471,14 @@ function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit Team</DialogTitle>
+          <DialogTitle>Agents in {team.name}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label>
-              Team Name <span className="text-destructive">*</span>
-            </Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label>
-              Manager <span className="text-destructive">*</span>
-            </Label>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setManagerOpen((o) => !o)}
-                className="w-full flex items-center justify-between h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                {selectedManager ? (
-                  <span className="font-medium">{selectedManager.name}</span>
-                ) : (
-                  <span className="text-muted-foreground">Select manager…</span>
-                )}
-                <ChevronDown className="h-4 w-4 text-muted-foreground" />
-              </button>
-              {managerOpen && (
-                <div className="absolute top-full left-0 right-0 mt-1 z-50 rounded-md border border-border bg-card shadow-lg py-1">
-                  {MANAGERS.map((m) => (
-                    <button
-                      type="button"
-                      key={m.id}
-                      onClick={() => {
-                        setSelectedManager(m);
-                        setManagerOpen(false);
-                      }}
-                      className={cn(
-                        "w-full text-left px-3 py-2 text-sm flex items-center justify-between hover:bg-muted/50",
-                        selectedManager?.id === m.id && "bg-muted/30 font-medium",
-                      )}
-                    >
-                      <span>{m.name}</span>
-                      <span className="text-xs text-muted-foreground">{m.email}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Manager: <span className="font-medium text-foreground">{team.managerName || "—"}</span>.
+            The team's name and manager are fixed — contact SamvadX to change them.
+          </p>
 
           <div className="space-y-1.5">
             <Label>
@@ -657,11 +555,7 @@ function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) 
           <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button
-            onClick={handleSave}
-            disabled={!name || !selectedManager || saving}
-            className="gap-1.5"
-          >
+          <Button onClick={handleSave} disabled={saving} className="gap-1.5">
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Save Changes
           </Button>

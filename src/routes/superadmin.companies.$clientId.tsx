@@ -67,6 +67,8 @@ import { rangeInstants, rangeLabel } from "@/lib/superadmin-range";
 import { downloadXlsx, reportFilename } from "@/lib/xlsx-export";
 import { PLATFORM_SUBDOMAIN, addressFor } from "@/lib/company-address";
 import { CompanyTelephonyCard } from "@/components/telephony/company-telephony-card";
+import { CompanyTeamsCard } from "@/components/superadmin/company-teams-card";
+import { ServiceAllocationCard } from "@/components/superadmin/service-allocation-card";
 import { CompanyFeaturesCard } from "@/components/superadmin/company-features-card";
 
 type EditableRole = "agent" | "manager" | "admin" | "auditor";
@@ -578,7 +580,8 @@ function SuperadminCompanyDetailPage() {
         </TabsContent>
 
         {/* ── Users ────────────────────────────────────────────────────────── */}
-        <TabsContent value="users" className="pt-2">
+        <TabsContent value="users" className="space-y-6 pt-2">
+          <CompanyTeamsCard clientId={clientId} />
           <Card>
             <CardHeader className="border-b border-border pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -820,6 +823,7 @@ function SuperadminCompanyDetailPage() {
         {/* ── Calling ──────────────────────────────────────────────────────── */}
         <TabsContent value="calling" className="space-y-6 pt-2">
           <CompanyTelephonyCard clientId={clientId} />
+          <ServiceAllocationCard clientId={clientId} />
         </TabsContent>
 
         <TabsContent value="settings" className="space-y-6 pt-2">

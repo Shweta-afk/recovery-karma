@@ -51,6 +51,7 @@ import { cn } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { refreshRoster } from "@/lib/team-store";
 import type { Role } from "@/lib/auth";
+import { indianMobile } from "@/lib/indian-mobile";
 import { errorText } from "@/lib/app-error";
 import { getAccessToken } from "@/lib/access-token";
 import { deactivateUser, reactivateUser } from "@/lib/user-admin-actions.server";
@@ -70,6 +71,7 @@ interface AgentRow {
   email: string;
   role: Role;
   agent_phone: string | null; // Phone/extension registered with the telephony provider
+  contact_phone: string | null; // Contact information only, nothing to do with calling
   provider_agent_id: string | null; // Provider's internal agent ID
   // Short auto-generated identifier (AGT-0001, ...) — see migrations/20260820_agent_code.sql.
   // The preferred match key in Portfolio Upload's "Assign Agents" mapping CSV.
@@ -133,7 +135,7 @@ function AdminUsersPage() {
     const { data, error: err } = await supabase
       .from("agents")
       .select(
-        "id, auth_user_id, name, email, role, agent_phone, provider_agent_id, agent_code, is_active, created_at",
+        "id, auth_user_id, name, email, role, agent_phone, contact_phone, provider_agent_id, agent_code, is_active, created_at",
       )
       .order("created_at", { ascending: false });
 
@@ -226,7 +228,11 @@ function AdminUsersPage() {
       }
       setHandover(null);
       setAgents((prev) =>
-        prev.map((a) => (a.id === agent.id ? { ...a, is_active: false, agent_phone: null } : a)),
+        prev.map((a) =>
+          a.id === agent.id
+            ? { ...a, is_active: false, agent_phone: null, contact_phone: null }
+            : a,
+        ),
       );
       toast.success(`${agent.name} deactivated`, {
         description: [
@@ -469,6 +475,9 @@ function UserRow({
               )}
             </div>
             <div className="text-xs text-muted-foreground truncate">{agent.email}</div>
+            {agent.contact_phone && (
+              <div className="text-xs text-muted-foreground">{agent.contact_phone}</div>
+            )}
             {agent.agent_code && (
               <div className="text-[10px] font-mono text-muted-foreground/70 truncate">
                 {agent.agent_code}
@@ -602,6 +611,7 @@ function InviteDialog({
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [role, setRole] = useState<Role>("agent");
   const [managerId, setManagerId] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -614,6 +624,7 @@ function InviteDialog({
   const reset = () => {
     setName("");
     setEmail("");
+    setPhone("");
     setRole("agent");
     setManagerId("");
     setCreated(null);
@@ -622,6 +633,10 @@ function InviteDialog({
   const handleInvite = async () => {
     if (!name || !email) {
       toast.error("Fill all fields");
+      return;
+    }
+    if ((role === "agent" || phone.trim()) && !indianMobile(phone)) {
+      toast.error("Enter a valid 10-digit mobile number");
       return;
     }
     setSaving(true);
@@ -644,6 +659,7 @@ function InviteDialog({
         name,
         email,
         role,
+        phone: phone.trim() || undefined,
         managerId: role === "agent" && managerId ? managerId : undefined,
       },
     });
@@ -741,6 +757,24 @@ function InviteDialog({
                 />
               </div>
               <div className="space-y-1.5">
+                <Label className="text-xs" htmlFor="invite-phone">
+                  Phone Number{" "}
+                  {role === "agent" ? (
+                    <span className="text-destructive">*</span>
+                  ) : (
+                    <span className="text-muted-foreground">(optional)</span>
+                  )}
+                </Label>
+                <Input
+                  id="invite-phone"
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="98765 43210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">Role</Label>
                 <Select
                   value={role}
@@ -795,7 +829,7 @@ function InviteDialog({
               <Button
                 size="sm"
                 onClick={handleInvite}
-                disabled={saving || !name || !email}
+                disabled={saving || !name || !email || (role === "agent" && !phone.trim())}
                 className="gap-1.5"
               >
                 {saving ? (
@@ -827,9 +861,15 @@ function EditUserDialog({
   const [name, setName] = useState(agent.name);
   const [role, setRole] = useState<Role>(agent.role);
   const [agentPhone, setAgentPhone] = useState(agent.agent_phone ?? "");
+  const [contactPhone, setContactPhone] = useState(agent.contact_phone ?? "");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
+    const contact = contactPhone.trim() ? indianMobile(contactPhone) : null;
+    if (contactPhone.trim() && !contact) {
+      toast.error("Enter a valid 10-digit mobile number");
+      return;
+    }
     setSaving(true);
     const { error } = await supabase
       .from("agents")
@@ -837,6 +877,7 @@ function EditUserDialog({
         name,
         role,
         agent_phone: agentPhone.trim() || null,
+        contact_phone: contact,
       })
       .eq("id", agent.id);
 
@@ -875,6 +916,21 @@ function EditUserDialog({
           <div className="space-y-1.5">
             <Label className="text-xs">Email</Label>
             <Input value={agent.email} disabled className="opacity-60" />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs" htmlFor="edit-contact-phone">
+              Phone Number
+            </Label>
+            <Input
+              id="edit-contact-phone"
+              type="tel"
+              placeholder="98765 43210"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              For your records only — not used for calling.
+            </p>
           </div>
           {agent.agent_code && (
             <div className="space-y-1.5">

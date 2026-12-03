@@ -28,6 +28,7 @@ import {
 } from "@/components/contracts/contract-documents";
 import { ViewContractButton } from "@/components/contracts/contract-body";
 import { errorText } from "@/lib/app-error";
+import { isAllocation } from "@/lib/service-allocation";
 
 /** Tells the admin-wide banner (admin.tsx) to recount after an acceptance. */
 export const CONTRACTS_UPDATED_EVENT = "contracts-updated";
@@ -65,7 +66,14 @@ export function AdminAgreements({ focusDocId }: { focusDocId?: string }) {
         today,
       )
     : null;
-  const companyDoc = view ? currentDocument(view.companyDocuments, today) : null;
+  // The calling services schedule is signed on its own: it never replaces another document.
+  const companyDoc = view
+    ? currentDocument(
+        view.companyDocuments.filter((d) => !isAllocation(d)),
+        today,
+      )
+    : null;
+  const schedule = view ? currentDocument(view.companyDocuments.filter(isAllocation), today) : null;
   const statusFor = (docId: string | undefined) =>
     view?.statuses.find((s) => s.documentId === docId) ?? null;
 
@@ -98,6 +106,17 @@ export function AdminAgreements({ focusDocId }: { focusDocId?: string }) {
                 empty=""
                 doc={companyDoc}
                 status={statusFor(companyDoc.id)}
+                companyName={view.companyName}
+                onSigned={reload}
+              />
+            )}
+            {schedule && (
+              <SignableDocument
+                key={schedule.id}
+                heading="Your phone numbers, lines and extensions"
+                empty=""
+                doc={schedule}
+                status={statusFor(schedule.id)}
                 companyName={view.companyName}
                 onSigned={reload}
               />

@@ -12,6 +12,7 @@ import { currentDocument, fileSizeLabel, type ContractDocument } from "@/lib/con
 import { getContractDocumentBody, getContractFileUrl } from "@/lib/contracts.server";
 import { ContractViewerDialog, ViewContractButton } from "./contract-body";
 import { errorText } from "@/lib/app-error";
+import { isAllocation } from "@/lib/service-allocation";
 
 export async function openContractFile(documentId: string) {
   const accessToken = await getAccessToken();
@@ -98,7 +99,7 @@ export function ContractDocumentList({
   const today = todayIstKey();
   const groups = new Map<string, ContractDocument[]>();
   for (const d of documents) {
-    const k = d.clientId ?? "platform";
+    const k = `${d.clientId ?? "platform"}${isAllocation(d) ? "|schedule" : ""}`;
     groups.set(k, [...(groups.get(k) ?? []), d]);
   }
   const currentIds = new Set(
