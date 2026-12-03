@@ -181,16 +181,16 @@ export function useTeams(): Team[] {
 }
 
 /**
- * Creates a team, or changes who is on an existing one. A team's name and manager are fixed once
- * it exists, and it can't be deleted (user, 2026-12-03): the company contacts SamvadX, who changes
+ * Creates a team, or changes the name of an existing one and who is on it. A team's manager is fixed
+ * once it exists, and it can't be deleted (user, 2026-12-03): the company contacts SamvadX, who changes
  * it on Superadmin → company → Users → Teams. The database refuses it too (20261203_lock_teams.sql).
  */
 export async function saveTeam(t: Team): Promise<void> {
-  const exists = getTeams().some((team) => team.id === t.id);
+  const existing = getTeams().find((team) => team.id === t.id);
   const { data: agentRows } = await supabase.from("agents").select("id, email");
   const emailToId = new Map((agentRows ?? []).map((a) => [a.email, a.id]));
 
-  if (!exists) {
+  if (!existing) {
     if (getTeamsByManager(t.managerId).length >= MAX_TEAMS_PER_MANAGER) {
       throw new Error(
         `${t.managerName || "This manager"} already manages the maximum of ${MAX_TEAMS_PER_MANAGER} teams`,
@@ -207,6 +207,14 @@ export async function saveTeam(t: Team): Promise<void> {
       created_at: t.createdAt,
     });
     if (teamErr) throw teamErr;
+  } else if (t.name !== existing.name) {
+    const { data: renamed, error: renameErr } = await supabase
+      .from("teams")
+      .update({ name: t.name })
+      .eq("id", t.id)
+      .select("id");
+    if (renameErr) throw renameErr;
+    if (!renamed?.length) throw new Error("You can't rename this team");
   }
 
   const { error: clearErr } = await supabase.from("team_agents").delete().eq("team_id", t.id);

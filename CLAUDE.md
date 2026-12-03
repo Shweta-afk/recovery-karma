@@ -1382,7 +1382,7 @@ calls have never had a disposition form, so Activity History still shows only mi
 
 ## Teams are fixed once created (user, 2026-12-03)
 
-A company can create teams and change who is on them; the name, manager and deletion go through
+A company can create teams, rename them and change who is on them; the manager and deletion go through
 SamvadX (superadmin → company → Users → Teams, `company-teams.server.ts`). Enforced by trigger
 `teams_fixed_once_created` (`migrations/20261203_lock_teams.sql`), which lets the service role through
 and allows an unchanged save. Agents staying editable was our default — the user was asked and didn't

@@ -780,11 +780,9 @@ function ManageTeamDialog({
             <Label>
               Team Name <span className="text-destructive">*</span>
             </Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!!team} />
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
             <p className="text-xs text-muted-foreground">
-              {team
-                ? "The team's name and manager are fixed. Contact SamvadX to change or remove it."
-                : "Check the name: once the team is created, only SamvadX can change or remove it."}
+              Only SamvadX can change a team's manager or remove a team.
             </p>
           </div>
 

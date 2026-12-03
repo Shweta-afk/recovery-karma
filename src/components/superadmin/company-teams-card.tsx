@@ -1,4 +1,4 @@
-// Superadmin → company → Users: a company's teams. The company can't rename, re-assign or delete a
+// Superadmin → company → Users: a company's teams. The company can't re-assign or delete a
 // team once it exists; it asks SamvadX, who does it here (company-teams.server.ts).
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Trash2, UsersRound } from "lucide-react";
@@ -46,8 +46,8 @@ export function CompanyTeamsCard({ clientId }: { clientId: string }) {
           Teams
         </CardTitle>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          The company can create teams and change their agents. Only you can rename a team, change
-          its manager or delete it.
+          The company can create and rename teams and change their agents. Only you can change a
+          team's manager or delete it.
         </p>
       </CardHeader>
       <CardContent className="space-y-2 pt-4">

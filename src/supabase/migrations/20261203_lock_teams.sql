@@ -1,5 +1,5 @@
 -- Teams are fixed once created (user, 2026-12-03): a company can create teams and change who is on
--- them, but the name, the manager and deleting a team go through SamvadX.
+-- them, and rename them, but changing the manager or deleting a team goes through SamvadX.
 -- A trigger rather than dropping the update/delete policies: older migrations re-create those
 -- policies when replayed, and this gives the person a readable message.
 -- SECURITY INVOKER on purpose: current_user is then the caller's own role. Server actions (service
@@ -19,11 +19,10 @@ BEGIN
     RAISE EXCEPTION 'Teams are fixed once created. Contact SamvadX to remove one.'
       USING ERRCODE = '42501';
   END IF;
-  IF NEW.name IS DISTINCT FROM OLD.name
-     OR NEW.manager_id IS DISTINCT FROM OLD.manager_id
+  IF NEW.manager_id IS DISTINCT FROM OLD.manager_id
      OR NEW.client_id IS DISTINCT FROM OLD.client_id
      OR NEW.predictive_queue IS DISTINCT FROM OLD.predictive_queue THEN
-    RAISE EXCEPTION 'Teams are fixed once created. Contact SamvadX to change one.'
+    RAISE EXCEPTION 'A team''s manager is fixed once created. Contact SamvadX to change it.'
       USING ERRCODE = '42501';
   END IF;
   RETURN NEW;

@@ -67,9 +67,8 @@ function AdminTeamsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Teams</h1>
           <p className="text-sm text-muted-foreground">
-            Create teams, assign a manager, and add agents. Once a team is created its name and
-            manager are fixed — contact SamvadX to change or remove a team. You can still change its
-            agents.
+            Create teams, assign a manager, and add agents. You can rename a team and change its
+            agents any time. To change its manager or remove it, contact SamvadX.
           </p>
         </div>
         <Button className="gap-2 shrink-0" onClick={() => setShowCreate(true)}>
@@ -278,8 +277,8 @@ function CreateTeamDialog({ open, onClose }: { open: boolean; onClose: () => voi
 
         <div className="space-y-4 py-2">
           <p className="rounded-md border border-amber-400/50 bg-amber-500/5 px-3 py-2 text-xs text-foreground">
-            Check the name and manager: once the team is created, only SamvadX can change them or
-            remove the team.
+            Check the manager: once the team is created, only SamvadX can change it or remove the
+            team.
           </p>
           {/* Team name */}
           <div className="space-y-1.5">
@@ -428,12 +427,13 @@ function CreateTeamDialog({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 // ─── Edit team dialog ──────────────────────────────────────────────────────
-// Who is on an existing team. Its name and manager are fixed (see saveTeam in team-store.ts).
+// Name and agents of an existing team. Its manager is fixed (see saveTeam in team-store.ts).
 
 function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) {
   const roster = useRoster();
   const AGENTS = roster.filter((r) => r.role === "agent");
 
+  const [name, setName] = useState(team.name);
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(new Set(team.agentIds));
   const [agentSearch, setAgentSearch] = useState("");
   const [saving, setSaving] = useState(false);
@@ -455,10 +455,15 @@ function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) 
   };
 
   const handleSave = async () => {
+    const newName = name.trim();
+    if (!newName) {
+      toast.error("Enter a team name");
+      return;
+    }
     setSaving(true);
     try {
-      await saveTeam({ ...team, agentIds: Array.from(selectedAgentIds) });
-      toast.success(`"${team.name}" updated with ${selectedAgentIds.size} agents`);
+      await saveTeam({ ...team, name: newName, agentIds: Array.from(selectedAgentIds) });
+      toast.success(`"${newName}" updated with ${selectedAgentIds.size} agents`);
       onClose();
     } catch (e) {
       toast.error(errorText(e, "Failed to update team"));
@@ -471,13 +476,19 @@ function EditTeamDialog({ team, onClose }: { team: Team; onClose: () => void }) 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Agents in {team.name}</DialogTitle>
+          <DialogTitle>Edit {team.name}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label>
+              Team Name <span className="text-destructive">*</span>
+            </Label>
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
           <p className="text-xs text-muted-foreground">
             Manager: <span className="font-medium text-foreground">{team.managerName || "—"}</span>.
-            The team's name and manager are fixed — contact SamvadX to change them.
+            Contact SamvadX to change the manager.
           </p>
 
           <div className="space-y-1.5">

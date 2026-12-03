@@ -1,4 +1,4 @@
-// Superadmin → company → Users → Teams (2026-12-03). Companies can't rename, re-assign or delete a
+// Superadmin → company → Users → Teams (2026-12-03). Companies can't re-assign or delete a
 // team once it exists (trigger teams_fixed_once_created); they contact SamvadX, who does it here.
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
