@@ -400,6 +400,20 @@ describe("missed calls", () => {
       groupMissedCalls(again, [{ phone: "9800000001", startedAt: "2026-10-26T05:10:00Z" }]),
     ).toHaveLength(1);
   });
+
+  test("a call back nobody picked up keeps the caller on the list", () => {
+    const missed = [m("1", "9800000001", "2026-10-26T05:00:00Z")];
+    expect(
+      groupMissedCalls(missed, [
+        { phone: "9800000001", startedAt: "2026-10-26T05:10:00Z", answered: false },
+      ]),
+    ).toHaveLength(1);
+    expect(
+      groupMissedCalls(missed, [
+        { phone: "9800000001", startedAt: "2026-10-26T05:10:00Z", answered: true },
+      ]),
+    ).toEqual([]);
+  });
 });
 
 describe("DID Used in reports", () => {

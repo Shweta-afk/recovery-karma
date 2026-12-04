@@ -23,7 +23,9 @@ const fmtWhen = (iso: string) =>
     timeZone: "Asia/Kolkata",
   });
 
-export function MissedCallsCard() {
+/** `allCallsHref`: link to the Incoming Calls page; on the admin Overview borrower names are
+ *  plain text (admins have no /dashboard/debtors). */
+export function MissedCallsCard({ allCallsHref }: { allCallsHref?: string } = {}) {
   const [entries, setEntries] = useState<MissedCallEntry[]>([]);
   const [clearing, setClearing] = useState<string | null>(null);
 
@@ -71,14 +73,16 @@ export function MissedCallsCard() {
         </CardTitle>
         <p className="text-xs text-muted-foreground mt-0.5">
           Borrowers who called your company's number in the last 7 days and reached nobody. Each one
-          goes away once someone calls them back.
+          goes away once someone calls them back and they pick up.
         </p>
       </CardHeader>
       <CardContent className="pt-3 space-y-2">
         {entries.slice(0, 20).map((e) => (
           <div key={e.phone} className="flex flex-wrap items-center gap-3 text-sm">
             <div className="min-w-0 flex-1">
-              {e.debtor ? (
+              {e.debtor && allCallsHref ? (
+                <span className="font-medium">{e.debtor.name}</span>
+              ) : e.debtor ? (
                 <Link
                   to="/dashboard/debtors"
                   search={{ debtor: e.debtor.id }}
@@ -111,6 +115,14 @@ export function MissedCallsCard() {
         ))}
         {entries.length > 20 && (
           <p className="text-xs text-muted-foreground">+{entries.length - 20} more</p>
+        )}
+        {allCallsHref && (
+          <Link
+            to={allCallsHref}
+            className="inline-block text-xs font-medium text-primary hover:underline"
+          >
+            See every incoming call →
+          </Link>
         )}
       </CardContent>
     </Card>

@@ -17,7 +17,6 @@ import {
   Landmark,
   Users,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +31,12 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
+import { errorText } from "@/lib/app-error";
+import { getAccessToken } from "@/lib/access-token";
+import { decideSettlement } from "@/lib/case-actions.server";
+import { FollowUpButton } from "@/components/debtor-actions";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { EMPTY_RANGE, inDateRange, type DateRange } from "@/lib/date-filter";
 import { formatINR, bucketOf, type DPDBucket, BUCKET_META } from "@/lib/mock-debtors";
@@ -133,6 +137,43 @@ function isSameMonth(iso: string, ref: Date): boolean {
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
+
+function SettlementDecision({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false);
+  const decide = async (approve: boolean) => {
+    setBusy(true);
+    try {
+      await decideSettlement({ data: { accessToken: await getAccessToken(), id, approve } });
+      toast.success(approve ? "Settlement approved" : "Settlement rejected");
+    } catch (e) {
+      toast.error(errorText(e, "The decision was not saved"));
+    } finally {
+      setBusy(false);
+      refreshSettlements().catch(() => {});
+    }
+  };
+  return (
+    <div className="mt-1.5 flex gap-1">
+      <Button
+        size="sm"
+        className="h-6 px-2 text-xs"
+        disabled={busy}
+        onClick={() => void decide(true)}
+      >
+        Approve
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 px-2 text-xs"
+        disabled={busy}
+        onClick={() => void decide(false)}
+      >
+        Reject
+      </Button>
+    </div>
+  );
+}
 
 function PaymentsPage() {
   // Agents only ever see their own collections here; managers/admins see everything. Enforced
@@ -848,15 +889,10 @@ function PaymentsPage() {
                                     <p className="text-xs text-destructive">
                                       Payment failed — requires immediate follow-up.
                                     </p>
-                                    <Button
-                                      size="sm"
+                                    <FollowUpButton
+                                      d={{ id: p.debtorId, name: p.debtorName, phone: p.phone }}
                                       className="ml-auto h-7 px-2 text-xs gap-1"
-                                      onClick={() =>
-                                        toast.info("Follow-up task created for " + p.debtorName)
-                                      }
-                                    >
-                                      Create Follow-up
-                                    </Button>
+                                    />
                                   </div>
                                 )}
                                 {p.status === "pending" && (
@@ -922,7 +958,7 @@ function PaymentsPage() {
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold">Settlement Proposals</CardTitle>
                 <span className="text-xs text-muted-foreground">
-                  Manager approval required for waivers above 15%
+                  Every settlement needs a manager's approval
                 </span>
               </div>
             </CardHeader>
@@ -986,6 +1022,11 @@ function PaymentsPage() {
                                 {s.approvedByName}
                               </div>
                             )}
+                            {s.status === "pending_manager" &&
+                              (user?.role === "admin" ||
+                                (user?.role === "manager" && s.requestedById !== user.email)) && (
+                                <SettlementDecision id={s.id} />
+                              )}
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {s.requestedByName}

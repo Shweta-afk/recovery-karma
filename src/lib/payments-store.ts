@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { coalesced } from "./refresh-coalesce";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
@@ -57,6 +58,8 @@ export interface SettlementRecord {
   proposedAmount: number;
   waiverPct: number;
   status: SettlementStatus;
+  /** The proposer's email. */
+  requestedById?: string;
   requestedByName: string;
   approvedByName?: string;
   notes: string;
@@ -103,7 +106,15 @@ export function getPortfolioRecovered(portfolioId: string): {
 
 /** Pulls the `payments` table (joined against debtors/portfolios/agents for display fields)
  * and refreshes the local cache. Mirrors disposition-store.refreshDispositions(). */
-export async function refreshPayments(): Promise<void> {
+// Concurrent callers share one read (refresh-coalesce.ts): the call screen, Call Queue and a save
+// used to start three at once, each paying the payments RLS cost (~300 ms) again.
+const runPaymentsRefresh = coalesced(refreshPaymentsNow);
+
+export function refreshPayments(): Promise<void> {
+  return runPaymentsRefresh();
+}
+
+async function refreshPaymentsNow(): Promise<void> {
   // payments outgrows PostgREST's 1000-row cap, so it's paginated same as before. `debtors`
   // used to be a full-table read too (fetchDebtorsShared) purely to build a name/portfolio
   // lookup for whichever debtor each payment happens to reference — which meant downloading
@@ -279,6 +290,7 @@ export async function refreshSettlements(): Promise<void> {
       proposedAmount: proposed,
       waiverPct: original > 0 ? Math.round(((original - proposed) / original) * 100) : 0,
       status: r.status as SettlementStatus,
+      requestedById: r.requested_by ? agentById.get(r.requested_by)?.email : undefined,
       requestedByName: (r.requested_by ? agentById.get(r.requested_by)?.name : undefined) ?? "—",
       approvedByName: r.approved_by ? agentById.get(r.approved_by)?.name : undefined,
       notes: r.agent_notes ?? "",

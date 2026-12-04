@@ -27,6 +27,7 @@ import {
 } from "./telephony/call-control";
 import { shareError, type TrunkSettings } from "./telephony/channel-plan";
 import { groupMissedCalls } from "./telephony/missed-calls";
+import { isOutboundAnswered, MISSED_STATUS_FILTER } from "./telephony/incoming-calls";
 import { parsePredictiveQueue } from "./telephony/predictive-rules";
 import { endWrapUp, MAX_WRAP_UP_MS, startWrapUp } from "./telephony/wrap-up";
 import { recordingMarker } from "./telephony/recording-marker";
@@ -501,9 +502,7 @@ export const saveCompanyTelephony = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireSuperadmin(data.accessToken);
     if (data.callWindowStart < "08:00" || data.callWindowEnd > "20:00") {
-      throw new Error(
-        "Calling hours must stay within 08:00–20:00 IST.",
-      );
+      throw new Error("Calling hours must stay within 08:00–20:00 IST.");
     }
     if (data.callWindowStart >= data.callWindowEnd) {
       throw new Error("The calling window must start before it ends.");
@@ -1152,6 +1151,74 @@ export const logMissedInbound = createServerFn({ method: "POST" })
     return { ok: !!row };
   });
 
+/**
+ * An incoming call this agent ANSWERED on the browser phone (2026-12-02). SkyCRM's inbound events
+ * don't reach us, and until now only misses were recorded (logMissedInbound), so Incoming Calls
+ * showed no answered call at all. The phone reports the answer here and the end through
+ * endAnsweredInbound, so the ledger row carries answered time and talk seconds.
+ */
+export const logAnsweredInbound = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, phone: z.string().min(3).max(30) }).parse(d),
+  )
+  .handler(async ({ data }): Promise<{ id: string | null }> => {
+    const caller = await requireCaller(data.accessToken);
+    enforceRateLimit(`answered-inbound:${caller.authUserId}`, 30, 60_000);
+    const extension = await callerExtension(caller.agentId);
+    if (!caller.agentId || !extension) return { id: null };
+    const phone = normalisePhone(data.phone);
+    if (phone.length !== 10) return { id: null };
+    const debtor = await debtorByPhone(caller.clientId, phone).catch(() => null);
+    const row = await insertInboundLedger({
+      clientId: caller.clientId,
+      agentId: caller.agentId,
+      provider: getTelephonyProvider().name,
+      agentHandle: extension,
+      remotePhone: phone,
+      vendorCallId: `browser-${crypto.randomUUID()}`,
+      debtorId: debtor?.id ?? null,
+    });
+    if (!row) return { id: null };
+    const now = new Date().toISOString();
+    await db()
+      .from("telephony_calls")
+      .update({ status: "connected", answered_at: now })
+      .eq("id", row.id);
+    return { id: row.id };
+  });
+
+/** The answered incoming call above is over: close its ledger row with the talk time. */
+export const endAnsweredInbound = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, id: z.string().uuid() }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireCaller(data.accessToken);
+    if (!caller.agentId) return { ok: false };
+    const { data: row } = await db()
+      .from("telephony_calls")
+      .select("id, answered_at, status")
+      .eq("id", data.id)
+      .eq("client_id", caller.clientId)
+      .eq("agent_id", caller.agentId)
+      .eq("direction", "inbound")
+      .maybeSingle();
+    if (!row || row.status !== "connected") return { ok: false };
+    const now = Date.now();
+    const talk = row.answered_at
+      ? Math.max(0, Math.round((now - Date.parse(row.answered_at)) / 1000))
+      : null;
+    await db()
+      .from("telephony_calls")
+      .update({
+        status: "completed",
+        ended_at: new Date(now).toISOString(),
+        ...(talk != null ? { duration_seconds: talk } : {}),
+      })
+      .eq("id", row.id);
+    return { ok: true };
+  });
+
 /** What the signed-in person may do with calling — the browser hides what the server refuses. */
 export const getMyCallingAccess = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
@@ -1196,6 +1263,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
       .eq("agent_id", target.id)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .not("ended_at", "is", null)
       .gte("started_at", since)
       .order("started_at", { ascending: false })
@@ -1208,7 +1276,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
       callback_done_at: string | null;
       debtors: { name: string; loan_reference: string | null } | null;
     }>;
-    // Called back = any outbound call from the company to that number after the miss.
+    // Called back = an outbound call from the company to that number, after the miss, that got through.
     const phones = [
       ...new Set(
         missed.map((r) => normalisePhone(r.remote_phone ?? "")).filter((p) => p.length === 10),
@@ -1218,7 +1286,7 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
     for (let i = 0; i < phones.length; i += 100) {
       const { data: out } = await db()
         .from("telephony_calls")
-        .select("remote_phone, started_at")
+        .select("remote_phone, started_at, status, answered_at")
         .eq("client_id", caller.clientId)
         .eq("direction", "outbound")
         .gte("started_at", since)
@@ -1228,7 +1296,14 @@ export const listMissedInboundForAgent = createServerFn({ method: "POST" })
             .map((p) => `remote_phone.like.%${p}`)
             .join(","),
         );
-      for (const o of (out ?? []) as Array<{ remote_phone: string | null; started_at: string }>) {
+      for (const o of (out ?? []) as Array<{
+        remote_phone: string | null;
+        started_at: string;
+        status: string | null;
+        answered_at: string | null;
+      }>) {
+        // Only a call back that got through counts (an unanswered try leaves it pending).
+        if (!isOutboundAnswered({ status: o.status, answeredAt: o.answered_at })) continue;
         const k = normalisePhone(o.remote_phone ?? "");
         if ((lastOut.get(k) ?? "") < o.started_at) lastOut.set(k, o.started_at);
       }
@@ -1369,6 +1444,7 @@ export const listMissedCalls = createServerFn({ method: "POST" })
       .eq("client_id", caller.clientId)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .not("ended_at", "is", null)
       .is("callback_done_at", null)
       .gte("started_at", since)
@@ -1392,7 +1468,7 @@ export const listMissedCalls = createServerFn({ method: "POST" })
     ];
     if (!phones.length) return { ready: true, entries: [] };
 
-    const outbound: Array<{ phone: string; startedAt: string }> = [];
+    const outbound: Array<{ phone: string; startedAt: string; answered: boolean }> = [];
     for (let i = 0; i < phones.length; i += 100) {
       const ors = phones
         .slice(i, i + 100)
@@ -1400,14 +1476,23 @@ export const listMissedCalls = createServerFn({ method: "POST" })
         .join(",");
       const { data: out } = await db()
         .from("telephony_calls")
-        .select("remote_phone, started_at")
+        .select("remote_phone, started_at, status, answered_at")
         .eq("client_id", caller.clientId)
         .eq("direction", "outbound")
         .gte("started_at", since)
         .or(ors)
         .limit(1000);
-      for (const o of (out ?? []) as Array<{ remote_phone: string; started_at: string }>) {
-        outbound.push({ phone: o.remote_phone, startedAt: o.started_at });
+      for (const o of (out ?? []) as Array<{
+        remote_phone: string;
+        started_at: string;
+        status: string | null;
+        answered_at: string | null;
+      }>) {
+        outbound.push({
+          phone: o.remote_phone,
+          startedAt: o.started_at,
+          answered: isOutboundAnswered({ status: o.status, answeredAt: o.answered_at }),
+        });
       }
     }
     const groups = groupMissedCalls(
@@ -1485,6 +1570,7 @@ export const dismissMissedCall = createServerFn({ method: "POST" })
       .eq("client_id", caller.clientId)
       .eq("direction", "inbound")
       .is("answered_at", null)
+      .or(MISSED_STATUS_FILTER)
       .is("callback_done_at", null)
       .like("remote_phone", `%${last10}`);
     if (error) throw new Error(`Could not update (${error.message})`);
@@ -1530,7 +1616,7 @@ export const listCallTargets = createServerFn({ method: "POST" })
       );
   });
 
-/** Mute, hold, add a person (conference), swap, merge, transfer — on the caller's OWN live call.
+/** Hold, add a person (conference), swap, merge, transfer — on the caller's OWN live call.
  *  The extension and call direction come from the server (agents table + call ledger), never the
  *  browser; an added extension must be in the caller's company, and an added mobile number goes
  *  through the same do-not-call list and calling window as any dial. */
@@ -1540,8 +1626,6 @@ export const controlMyCall = createServerFn({ method: "POST" })
       .object({
         accessToken: tokenSchema,
         action: z.enum([
-          "mute",
-          "unmute",
           "hold",
           "resume",
           "add",

@@ -104,6 +104,14 @@ const PROFILE_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
  * an unrecoverable blank "Loading…" screen. */
 const AUTH_CALL_TIMEOUT_MS = 8000;
 
+/** Supabase's own word that this session no longer exists (revoked, signed out, banned) — as
+ * opposed to a timeout or server error, which says nothing about the session. */
+function isSessionGone(error: { status?: number; name?: string } | null | undefined): boolean {
+  if (!error) return false;
+  if (error.name === "AuthSessionMissingError") return true;
+  return error.status === 401 || error.status === 403;
+}
+
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([
     promise,
@@ -199,15 +207,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ): Promise<AuthUser | null> {
     // Check cache first (avoid redundant queries on auth state changes)
     const cacheKey = `agent-profile-${authUserId}`;
-    const cached = forceRefresh ? null : localStorage.getItem(cacheKey);
+    // The last profile this browser saw for this user, however old. Used only when the lookup
+    // below FAILS (timeout, 5xx): on 2 Dec 2026 the database was saturated and these lookups,
+    // re-run on every hourly token refresh, timed out — and a failed lookup signed the agent out
+    // mid-shift. A slow database must make the app slow, never sign anyone out.
+    let stale: AuthUser | null = null;
+    const cached = localStorage.getItem(cacheKey);
     if (cached) {
       try {
         const { profile, at } = JSON.parse(cached) as { profile: AuthUser; at: number };
+        if (profile && profile.id === authUserId) stale = profile;
         // Without this check the cache never expires, so an admin edit to the agent's row
         // (e.g. their phone number) would never reach a browser that had logged in once.
         // A profile cached before fixedBreak existed (undefined) is refetched, so the break
         // reaches this browser without waiting for the cache to expire.
         if (
+          !forceRefresh &&
           profile &&
           Date.now() - at < PROFILE_CACHE_TTL_MS &&
           (profile.role === "superadmin" || profile.shift !== undefined)
@@ -220,30 +235,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Cache corrupted, fall through to fetch
       }
     }
+    const keepLastProfile = (why: unknown): AuthUser => {
+      console.warn("[auth] profile lookup failed; keeping the last known profile:", why);
+      setFixedBreak(stale!.fixedBreak);
+      setWorkShift(stale!.shift);
+      return stale!;
+    };
 
     // Run both lookups in parallel rather than falling back sequentially — most logins are NOT
     // a superadmin, and sequencing "try agents, then try superadmins" would add a full round
     // trip's worth of latency to that common case. Wrapped in Promise.resolve(): the query
     // builder is thenable but not a real Promise, and withTimeout's generic needs one to infer
     // the result type.
-    const [{ data, error }, superadmin] = await Promise.all([
-      withTimeout(
-        Promise.resolve(
-          supabase
-            .from("agents")
-            // Embeds the agent's own client row via the client_id FK — one query gets both the
-            // profile and the company's verification status (20260909_company_verification_and_
-            // subdomain.sql), which the "pending" gate screen below needs on every login.
-            .select(
-              "name, email, role, agent_phone, agent_extension, session_nonce, clients(status, subdomain, fixed_break_start, fixed_break_end, shift_start, shift_end, blocked_at, blocked_reason, closed_at)",
-            )
-            .eq("auth_user_id", authUserId)
-            .maybeSingle(),
+    let lookups;
+    try {
+      lookups = await Promise.all([
+        withTimeout(
+          Promise.resolve(
+            supabase
+              .from("agents")
+              // Embeds the agent's own client row via the client_id FK — one query gets both the
+              // profile and the company's verification status (20260909_company_verification_and_
+              // subdomain.sql), which the "pending" gate screen below needs on every login.
+              .select(
+                "name, email, role, agent_phone, agent_extension, session_nonce, clients(status, subdomain, fixed_break_start, fixed_break_end, shift_start, shift_end, blocked_at, blocked_reason, closed_at)",
+              )
+              .eq("auth_user_id", authUserId)
+              .maybeSingle(),
+          ),
+          "agents lookup",
         ),
-        "agents lookup",
-      ),
-      fetchSuperadminProfile(authUserId),
-    ]);
+        fetchSuperadminProfile(authUserId),
+      ]);
+    } catch (err) {
+      if (stale) return keepLastProfile(err);
+      throw err;
+    }
+    const [{ data, error }, superadmin] = lookups;
 
     // Superadmin takes precedence when an account is BOTH a superadmin and a company-level
     // agent/manager/admin (e.g. a platform owner who also has a seat in one company) — they
@@ -254,7 +282,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return superadmin;
     }
 
-    if (error || !data) return null;
+    // A failed lookup is not "no profile": keep the last known one, or let the caller decide.
+    if (error) {
+      if (stale) return keepLastProfile(error);
+      throw error;
+    }
+    // No agents row: a superadmin/salesperson whose own lookup (a server action — fails while
+    // the server restarts on a deploy) just failed looks exactly like this.
+    if (!data) {
+      if (stale && (stale.role === "superadmin" || stale.role === "sales"))
+        return keepLastProfile("no agents row");
+      return null;
+    }
 
     sessionNonceRef.current = (data.session_nonce as string | null) ?? null;
 
@@ -350,14 +389,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Give a sign-in in another tab a moment to finish writing its session to shared storage.
     await new Promise((r) => setTimeout(r, 1000));
     if (newNonce === sessionNonceRef.current) return;
-    try {
-      const { data, error } = await supabase.auth.getUser();
-      if (!error && data.user) {
-        sessionNonceRef.current = newNonce;
-        return;
+    // Only Supabase saying the session is gone (401/403: "Session not found") signs out. A slow
+    // or failing check (504 "context deadline exceeded", network) is retried, then ignored: a
+    // revoked session still ends at its next token refresh, which Supabase reports as SIGNED_OUT.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 15_000 * attempt));
+      if (newNonce === sessionNonceRef.current) return;
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (!error && data.user) {
+          sessionNonceRef.current = newNonce;
+          return;
+        }
+        if (error && isSessionGone(error)) break;
+        console.warn("[auth] session check after a sign-in elsewhere was inconclusive:", error);
+      } catch (err) {
+        console.warn("[auth] session check after a sign-in elsewhere failed:", err);
       }
-    } catch (err) {
-      console.error("[auth] session check after a sign-in elsewhere failed:", err);
+      if (attempt === 2) return;
     }
     await forceSignOutLocally(
       "You were signed out because this account was signed in on another device.",
@@ -423,7 +472,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(profile);
       } catch (err) {
         console.error("[auth] failed to resolve session:", err);
-        if (!cancelled) setUser(null);
+        // Only a missing session signs anyone out. A lookup that failed while the session is
+        // still there (database slow, server restarting) keeps whoever is signed in — this ran on
+        // every hourly token refresh, and a timeout here sent agents to the login page mid-call.
+        if (!cancelled && !session) setUser(null);
       } finally {
         if (!cancelled) setLoading(false);
       }

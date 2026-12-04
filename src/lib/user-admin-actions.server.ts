@@ -17,6 +17,7 @@ import { loadTelephonySettings } from "./telephony/guard.server";
 import { deregisterQueue } from "./telephony/skycrm-provider";
 import { enforceRateLimit } from "./rate-limit.server";
 import type { Role } from "./auth";
+import { indianMobile } from "./indian-mobile";
 import { appError } from "./app-error";
 
 function generatePassword(): string {
@@ -32,6 +33,7 @@ export const inviteUser = createServerFn({ method: "POST" })
         email: emailSchema,
         role: grantableRoleSchema,
         managerId: idSchema.optional(),
+        phone: z.string().max(30).optional(),
       })
       .parse(d),
   )
@@ -52,6 +54,12 @@ export const inviteUser = createServerFn({ method: "POST" })
     }
 
     const admin = getSupabaseAdmin();
+
+    // Contact information only — never agent_phone, which the dialler matches agents by.
+    const phone = data.phone?.trim() ? indianMobile(data.phone) : null;
+    if (data.phone?.trim() && !phone) {
+      return { ok: false as const, error: "Enter a valid 10-digit mobile number." };
+    }
 
     // Seat limit check (20260909_company_seat_limits.sql) — superadmin-set, NULL means
     // unlimited. Only agent/manager invites are capped; admin invites are not.
@@ -117,6 +125,7 @@ export const inviteUser = createServerFn({ method: "POST" })
         name,
         email,
         role: data.role,
+        contact_phone: phone,
       })
       .select("id")
       .single();
@@ -433,6 +442,7 @@ export const deactivateUser = createServerFn({ method: "POST" })
         is_active: false,
         agent_extension: null,
         agent_phone: null,
+        contact_phone: null,
         session_nonce: randomBytes(16).toString("hex"),
       })
       .eq("id", target.id)

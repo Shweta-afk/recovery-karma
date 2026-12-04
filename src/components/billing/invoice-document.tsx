@@ -309,7 +309,7 @@ export function InvoiceDocument({
 
 /** The letterhead's footer: company name (English + local script), registered office, office,
  *  and website / email / CIN / GSTIN — all from the invoice's own supplier snapshot. */
-function LetterheadFooter({ s }: { s: InvoiceParty }) {
+export function LetterheadFooter({ s }: { s: InvoiceParty }) {
   const site = s.website?.replace(/^https?:\/\//, "");
   const oneLine = (a: string) => a.replace(/\s*\n\s*/g, " ").trim();
   // When the registered office IS the office (Axiotta's Ghatkopar address, user 2026-11-20),

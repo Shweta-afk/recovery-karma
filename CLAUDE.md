@@ -126,7 +126,7 @@ biggest one), `disposition-store.ts` (call_logs — also backs the Calls tab on 
 profiles, Call Audit, and the IVR tab on Messages), `payments-store.ts`
 (payments + settlement_requests), `messages-store.ts`, `team-store.ts` (agents/teams),
 `client-store.ts`, `escalation-store.ts`, `notification-store.ts`, `org-settings-store.ts`,
-`ptp-escalation-store.ts`, `reminder-store.ts`, `retention-store.ts`,
+`reminder-store.ts`, `retention-store.ts`,
 `mapping-template-store.ts` (CSV column-mapping templates).
 
 **Pure helper modules** in `src/lib/` that are NOT stores and hold no cache — import freely:
@@ -557,6 +557,26 @@ extension (hang-up is by extension + number and would cut the live conversation;
 Rules pure in `telephony/abandon-rules.ts` (tested in `scripts/abandon-dial.test.ts`).
 **Push to `main` outside calling hours (before 08:00 / after 20:00 IST) unless it is an urgent fix
 — a restart mid-shift drops dialer runs and holds calls.**
+
+**Mute = the browser phone's microphone (2026-12-04).** The call screen's Mute used to ask SkyCRM
+(`mute_calls`), turned red on its "success"/"queued", and the borrower still heard the agent. Every
+mute button now goes through `usePhoneMute` → `mutePhone` (`telephony/phone-status.ts`), which turns
+off the outgoing mic track and shows only what the phone reports. Don't use `mute_calls` again.
+Tested in `scripts/phone-mute.test.ts`. Hold (`hold_calls`) also turns the mic off. The call screen's
+Dialpad sends real DTMF through the same phone (`sendPhoneKey`); before 2026-12-04 it sent nothing.
+
+**No pretend successes (2026-12-04).** Buttons that only showed a message are gone (user: no SMS is
+linked to SamvadX; Send Pay Link stays removed) or made real: Share Details (text to copy/email),
+Settlement, Create Follow-up (a `callback` reminder whose message starts `FOLLOW_UP`), Escalate.
+`scripts/no-pretend-buttons.test.ts` guards this.
+- **Call outcomes**: `saveDispositionKeepingIt` keeps the form in localStorage (`outcome-outbox.ts`)
+  until the log, its reminder (`reminderFor`) and settlement proposal are all saved; retried every
+  minute and on the next sign-in (`UnsavedOutcomes`). All three reuse the call's own id, so retries
+  can't double. Managers' pages never showed reminder popups before this (only the team picker did).
+- **Settlements** (`case-actions.server.ts`): the button or a Settlement outcome with an amount
+  writes `settlement_requests` and tells the manager, who approves/rejects in Payments → Settlements.
+- **Hold** = microphone and speaker off in the browser phone (`holdPhone`); `hold_calls` is only
+  asked for the borrower's hold music.
 
 ### Listen / Whisper / Barge (`call_monitor_api`) — status 2026-11-17
 
@@ -1001,6 +1021,24 @@ cleared the SHARED session, so the tab just signed in on said "Your session has 
 next action. `confirmEvictionThenSignOut` (`auth.tsx`) now asks Supabase first
 (`auth.getUser()`): revoked → sign out; still valid → adopt the new nonce.
 
+**A slow database must never sign anyone out (2026-12-02).** Users reported logouts + lag.
+Cause: `refreshDispositions()` re-read the caller's WHOLE call history (`call_logs` page by page,
+~10 pages for an agent) 3+ times per call — 4,705 full reloads in 5 h on 2 Dec, each page ~400 ms
+under RLS (`pg_stat_statements`: 350,000 s of DB time since 3 Nov, the top query). PostgREST
+logged "Thread killed by timeout manager" every 5 min, Auth `/user` returned 504 "context deadline
+exceeded" at 11:55, 12:50 and 14:50 IST, and edge p95 hit 6 s. The auth code then turned slowness
+into logouts: every token refresh re-ran the profile lookup, and a timed-out lookup did
+`setUser(null)` → login page (re-logins clustered on exactly those spikes); `confirmEvictionThenSignOut`
+also signed out on ANY `getUser()` error. Fixed: `fetchAgentProfile` falls back to the last cached
+profile on failure, `resolveSession` clears the user only when the session itself is gone, eviction
+signs out only on 401/403 (`isSessionGone`); `refreshDispositions` is coalesced (one read shared by
+concurrent callers, `refresh-coalesce.ts`, tested in `scripts/refresh-coalesce.test.ts`) and, after
+one full read per tab, re-reads only the last 3 h (`mergeRecent`), full every 10 min or on
+`{ full: true }`. `refreshPayments` is coalesced too. **Still open:** every query on `call_logs` /
+`payments` costs ~300 ms because the policies call `auth_client_debtor_ids()` (all ~149k company
+debtors) — an RLS rewrite, not done. And pushes to `main` on 1 Dec (15:07–18:06 IST) and 2 Dec
+(14:37 IST) were inside calling hours; see the deploy rule under Telephony.
+
 ## Deactivating a user: erase the person, keep the work (user, 2026-11-21)
 
 Admin → Users → Delete never deletes (calls, payments, dispositions reference `agents(id)`); it
@@ -1135,14 +1173,13 @@ sticky until a later Paid / Partially Paid / Settlement. Any Partially Paid ends
 
 ## Escalations cover any dated commitment, not just PTPs
 
-`src/lib/ptp-escalation-store.ts` (name kept; so is the `ptp_escalations` table and its
-`ptp_date` column — read them as "commitment" and "due date"). Missed commitment → the agent's
-manager; still unresolved the next calendar day → every admin. Still client-side and
-opportunistic on dashboard load; there is no cron.
-
-`escalateMissedCasesToManager` / `escalateMissedCasesToAdmin` take `CaseFollowup[]` from
-`getCaseFollowups` / `getTeamCaseFollowups` (disposition-store), which covers PTPs **and**
-callbacks. "Open" means the latest disposition per debtor still is that commitment.
+Sent by the server every 10 minutes, 09:00–20:00 IST (`case-alerts.server.ts`, never from a dev
+server; rules in `case-recipients.ts`, tested in `scripts/case-alerts.test.ts`). Missed commitment →
+the account's manager (the admins if that manager has left); still open the next day → every admin.
+Until 2026-12-04 browsers did it and admins were never told: a manager can't read admins' `agents`
+rows. Never look people up by role from the browser. SQL `missed_commitments()` decides what is
+missed (last 7 days, live portfolios); it mirrors `effectiveDisposition` / `computeCaseFollowups` —
+change them together. `ptp_escalations`: read `ptp_date` as "due date".
 
 The dedupe key is `UNIQUE(debtor_id, ptp_date, level, case_type)`. **`case_type` is
 load-bearing** — without it a PTP and a callback due on the same date for the same debtor
@@ -1333,6 +1370,86 @@ empty = every live portfolio, one email per team. A chosen portfolio that later 
 Feedback File picker, Insights Loan ID lookup, Insights outcome filter, auditor call filter,
 the manager Portfolio page dropdown and the schedule picker. Closed portfolios stay reachable
 where that's the point: Reopen, the Portfolio table's Closed pill, Archive.
+
+## Incoming Calls (Admin / Manager → Incoming Calls, 2026-12-02)
+
+`/admin/incoming-calls`, `/manager/incoming-calls` (`components/telephony/incoming-calls-view.tsx`):
+every inbound ledger row (`telephony_calls`, direction inbound) in a date range — answered or
+missed, who it rang/who took it, number dialled, and for a missed call when anyone at the company
+first called that number back (any later outbound ledger row to it, or `callback_done_at`).
+Server `incoming-calls.server.ts` (service role after `verifyCaller`; admin = company; manager =
+borrowers RLS shows them AS the caller, calls that rang an agent on their teams, and unknown
+numbers). Rules pure in `telephony/incoming-calls.ts` (tested in `scripts/incoming-calls.test.ts`).
+Managers get "Call back" (fires `requestRedial` → Manual Dial dock); admins have no dock.
+**A call back counts only if it got through (user, 2026-12-02).** An outbound call to the number
+counts as "called back" only when answered (`isOutboundAnswered`: `answered_at` or `completed`);
+an unanswered try is shown as "Tried N× — no answer" and the caller stays on the Missed calls card,
+Activity History and Incoming Calls with the Call back button (before, one unanswered try hid it).
+The admin Overview now shows the Missed calls card and Incoming Calls / Manager Scorecard tiles.
+**Answered incoming calls are recorded by the browser phone (2026-12-02).** SkyCRM's inbound events
+stopped after 20 Nov (every inbound ledger row since is a browser-logged miss), so Incoming Calls
+showed no answered call. On Answer the phone calls `logAnsweredInbound` (ledger row `connected` +
+`answered_at`) and, when the call leaves the phone, `endAnsweredInbound` (`completed`, talk
+seconds). If the previous call's form is still open when the agent answers, the incoming call's
+screen opens as soon as that form is saved (before, it never opened and the call went without a
+disposition).
+**Answered = `answered_at` set OR status `completed`/`connected`** (`isInboundAnswered`) — SkyCRM
+does not always send an answer time. The three missed-call queries in `telephony-actions.server.ts`
+(Missed calls card, Activity History's missed rows, clearing) now add `MISSED_STATUS_FILTER`; before,
+completed calls with no answer time showed as missed (4 rows on 20 Nov). Agents' answered inbound
+calls have never had a disposition form, so Activity History still shows only missed inbound rows.
+
+## Teams are fixed once created (user, 2026-12-03)
+
+A company can create teams, rename them and change who is on them; the manager and deletion go through
+SamvadX (superadmin → company → Users → Teams, `company-teams.server.ts`). Enforced by trigger
+`teams_fixed_once_created` (`migrations/20261203_lock_teams.sql`), which lets the service role through
+and allows an unchanged save. Agents staying editable was our default — the user was asked and didn't
+choose. Deactivating a manager still hands their teams over. Don't drop the trigger for a new screen:
+write through a server action.
+
+**`agents.contact_phone`** (`20261203_agents_contact_phone.sql`) = the person's own number, contact info
+only (user: "calling is not related to it"). Never use it for dialling, and never put it in
+`agent_phone`, which the dialler matches agents by. Required when inviting an agent.
+
+**Calling Services Schedule** (superadmin → company → Calling): the agreement listing a company's numbers,
+lines (`channel_limit`) and extensions. `service-allocation.ts` builds the text; it is saved as an ordinary
+company `contract_documents` row titled `ALLOCATION_TITLE`, so send / view / sign are the existing ones.
+It is frozen when shared; the card says when the lists have changed since. No prices in it.
+It prints on the invoice letterhead (user, 2026-12-03): an `@letterhead {json}` line in the body, which
+`ContractBody` draws with the invoices' own footer. Documents without that line keep the plain layout.
+
+## Number Usage (Admin / Manager → Number Usage, 2026-12-02)
+
+`/admin/number-usage`, `/manager/number-usage` (`components/telephony/number-usage-view.tsx`): for
+one IST day, each manager's Manual Dial and Call Queue calls and share, each live portfolio's
+numbers vs the calls it is heading for (calls so far ÷ share of the shift gone by) with a verdict
+(Enough / Close to the limit / Needs more / No numbers), and each number's calls vs its daily cap
+with who used it. Server `number-usage.server.ts` (service role after `verifyCaller`, company
+scope; reads `telephony_calls` outbound rows with a `did_id`); rules pure in
+`telephony/number-usage.ts` (tested in `scripts/number-usage.test.ts`). A call's kind = the kind
+of NUMBER it went out on (current `manual` flag). Manager = the account's portfolio's team
+manager, else `portfolios.manager_id`; no account → the caller's first team's manager (a
+predictive row's caller comes from `request_extension`). A portfolio's "numbers' load" counts
+every portfolio sharing those numbers. **Managers see only their own row, "Rest of the company"
+and their own portfolios** (`scopeForManager`) — never another manager's name or figures.
+Numbers are not owned by managers (user asked, 2026-12-02: "how will managers know they get a
+proper share"); this page is the answer, not an allocation.
+
+## Manager Scorecard (Admin → Manager Scorecard, 2026-12-02)
+
+`/admin/manager-scorecard`, admins only: one row per manager for a date range (default this
+month), with arrows against the same number of days just before. Counts from SQL
+`manager_scorecard(client, from, to)` (`migrations/20261202_manager_scorecard.sql`, live,
+service_role only) via `manager-scorecard.server.ts`; rates, previous period and Excel in pure
+`manager-scorecard.ts` (tested in `scripts/manager-scorecard.test.ts`). A portfolio belongs to ONE
+manager: its team's manager, else `portfolios.manager_id`. Columns: coverage (live accounts
+called in the range), contact rate (calls on their accounts by anyone; contact rule = platform-usage's),
+collected (completed payments), PTPs kept (promises/Partially Paid balances due in the range up to
+yesterday, paid between promise and due date), missed → admin (`ptp_escalations` admin ÷ manager),
+team idle (`agent_day_stats`, finished days only), auditor reviews + how many the manager opened,
+Insights lookups/cost, own calls, retention requests waiting. Not measured: settlement response time,
+manager sign-in time. Shared agents count on every team they're on.
 
 ## Superadmin portal (platform owner) — rebuilt 2026-10-09
 

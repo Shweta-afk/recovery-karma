@@ -193,6 +193,14 @@
   .contract-paper {
     page: contract;
   }
+  /* Agreements on the invoice letterhead: the invoice's side margins, room for a page number. */
+  @page letterhead {
+    size: A4;
+    margin: 12mm 14mm 14mm;
+  }
+  .letterhead-paper {
+    page: letterhead;
+  }
   body.printing-invoice > *:not(.invoice-print-root) {
     display: none !important;
   }

@@ -125,18 +125,16 @@ import {
   getAgentsDispositions,
   getPtpFollowups,
   getTeamPtpFollowups,
-  getCaseFollowups,
   refreshDispositions,
   type DispositionRecord,
   type CallOutcome as StoredOutcome,
 } from "@/lib/disposition-store";
-import { saveReminder, type Reminder } from "@/lib/reminder-store";
-import { buildDispositionSms } from "@/lib/sms-templates";
-import { escalateMissedCasesToManager } from "@/lib/ptp-escalation-store";
+import { commitmentDateProblem } from "@/lib/commitment-date";
 
 import { useAuth } from "@/lib/auth";
 import { useCallSession } from "@/lib/call-session";
 import { toast } from "sonner";
+import { saveDispositionKeepingIt } from "@/lib/save-disposition";
 import { TELEPHONY_CALLER_IDS } from "@/lib/telephony/caller-ids";
 import { ListPager, serverPaged, useServerPage } from "@/components/list-pager";
 import {
@@ -649,8 +647,6 @@ export function CallQueueContent({
       dialStartedAt: new Date().toISOString(),
       phase: opts?.instant ? "connected" : "ringing",
       view: "panel",
-      muted: false,
-      held: false,
       elapsed: 0,
     });
     setDisposition({
@@ -817,19 +813,31 @@ export function CallQueueContent({
       toast.error("Enter the amount paid now");
       return;
     }
-    // A PTP, balance or callback date in the past (e.g. 11 Sep typed for 9 Nov) lands straight
-    // in "overdue" and escalates; refuse it here — the date picker blocks it too.
+    // A date in the past lands straight in "overdue" and escalates; one typed with a wrong year
+    // never comes due.
     {
-      const due =
+      const problem = commitmentDateProblem(
         disposition.outcome === "promised" || disposition.outcome === "partial_paid"
           ? disposition.ptpDate
           : disposition.outcome === "callback"
             ? disposition.callbackDate
-            : "";
-      if (due && due < todayIstKey()) {
-        toast.error("That date is in the past — pick today or a later date");
+            : disposition.outcome === "settlement"
+              ? disposition.settlementDate
+              : "",
+      );
+      if (problem) {
+        toast.error(problem);
         return;
       }
+    }
+    const settlementAmount =
+      disposition.outcome === "settlement"
+        ? parseFloat(disposition.settlementAmount.replace(/,/g, "")) || undefined
+        : undefined;
+    const owed = activeCall?.debtor.loanAmount ?? 0;
+    if (settlementAmount && owed > 0 && settlementAmount > owed) {
+      toast.error(`The settlement can't be more than the ${formatINR(owed)} owed`);
+      return;
     }
     if (disposition.escalate && activeCall) {
       setEscalationCall({ debtor: activeCall.debtor, notes: disposition.notes });
@@ -868,11 +876,13 @@ export function CallQueueContent({
         ptpDate: disposition.ptpDate || undefined,
         ptpTime: disposition.ptpTime || undefined,
         // Only meaningful on a callback; the escalation chain reads these to know when a
-        // promised call-back was due (see ptp-escalation-store.ts).
+        // promised call-back was due.
         callbackDate: disposition.callbackDate || undefined,
         callbackTime: disposition.callbackTime || undefined,
         paidAmount: disposition.paidAmount ? parseFloat(disposition.paidAmount) : undefined,
         paidRef: disposition.paidRef || undefined,
+        settlementAmount,
+        settlementDate: disposition.settlementDate || undefined,
         loanAmount: debtor.loanAmount,
         dpd: debtor.dpd,
         // Present only if the provider published a recording before the agent dispositioned.
@@ -889,44 +899,11 @@ export function CallQueueContent({
         providerCallId: activeCall?.providerCallId,
         time: now.toISOString(),
       };
-      saveDisposition(record).catch((e) =>
-        toast.error(errorText(e, "Failed to save call outcome")),
-      );
-
-      // 3 — PTP / callback: SMS the debtor and set an agent reminder for the scheduled date
-      // A partial payment with a balance date is a PTP for the balance.
-      const balanceDue = disposition.outcome === "partial_paid" && !!disposition.ptpDate;
-      if (disposition.outcome === "promised" || disposition.outcome === "callback" || balanceDue) {
-        const isPTP = disposition.outcome !== "callback";
-        const dueDate = isPTP ? disposition.ptpDate : disposition.callbackDate;
-        const dueTime = isPTP ? disposition.ptpTime : disposition.callbackTime;
-        const amt = disposition.ptpAmount ? formatINR(parseFloat(disposition.ptpAmount)) : "";
-        const sms = buildDispositionSms(disposition.outcome, debtor.name, disposition);
-        if (sms) toast.success(`SMS sent to ${debtor.name}`, { description: sms });
-
-        if (dueDate) {
-          const reminder: Reminder = {
-            id: crypto.randomUUID(),
-            // Follow-ups belong to whoever took the call.
-            agentId: actingAgentId,
-            debtorId: debtor.id,
-            debtorName: debtor.name,
-            phone: debtor.phone,
-            kind: isPTP ? "ptp" : "callback",
-            amount: disposition.ptpAmount ? parseFloat(disposition.ptpAmount) : undefined,
-            dueDate,
-            dueTime: dueTime || undefined,
-            message: isPTP
-              ? `PTP due — ${debtor.name} promised ${amt} for ${dueDate}${dueTime ? ` at ${dueTime}` : ""}`
-              : `Callback due — ${debtor.name} on ${dueDate}${dueTime ? ` at ${dueTime}` : ""}`,
-            createdAt: now.toISOString(),
-          };
-          saveReminder(reminder).catch((e) => toast.error(errorText(e, "Failed to save reminder")));
-          toast(`Reminder set for ${dueDate}`, { icon: "🔔" });
-        }
-      } else {
-        toast.success(`Call logged — ${disposition.outcome}`);
-      }
+      const savedAs =
+        OUTCOME_META[record.outcome as keyof typeof OUTCOME_META]?.label ?? record.outcome;
+      void saveDispositionKeepingIt(record, () => {
+        toast.success(`Call logged — ${savedAs}`);
+      });
 
       // Record outcome so queue row shows a confirmation badge
       const timeStr = `${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -948,22 +925,6 @@ export function CallQueueContent({
 
   // PTP / callback reminders are shown app-wide by <CallbackReminders> (dashboard.tsx), at the
   // reminder's time — not here on page load (2026-12-01).
-
-  // Missed-PTP escalation, step 1 of the chain (agent -> manager) — see
-  // ptp-escalation-store.ts. Runs opportunistically whenever this page loads or the agent logs
-  // another call (ptpFollowups recomputes on loggedOutcomes); ptp_escalations dedupes so this
-  // never re-notifies the same overdue PTP twice.
-  useEffect(() => {
-    // Self only: this WRITES escalations attributed to the agent. Left ungated, a manager
-    // merely opening this agent's queue in Agent Live View would raise escalations in that
-    // agent's name without anyone acting. Never true for the combined multi-agent view.
-    if (!isSelf || isCombined) return;
-    // Every dated commitment, not just PTPs — a callback the agent agreed to and never made
-    // escalates on the same chain. getCaseFollowups covers both; ptpFollowups above stays
-    // PTP-only because the PTP tracker UI it feeds is promise-specific.
-    escalateMissedCasesToManager(agentId, getCaseFollowups(agentId)).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentKey, ptpFollowups, isSelf]);
 
   // Every count on this page comes from the database's facet counts over the whole queue
   // (narrowed to the selected portfolio here), not from rows held in the browser.
@@ -2430,8 +2391,6 @@ export function CallQueueContent({
           }
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
-          onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
           }
@@ -2457,8 +2416,6 @@ export function CallQueueContent({
           }
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
-          onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
           }
@@ -2531,8 +2488,10 @@ export function CallQueueContent({
             toast(`Transfer is not available yet — ${lc.debtor} is still on your line`);
           }}
           onEndLeg={(lc) => {
-            dialer.endLeg(lc.id).catch((e) => toast.error(errorText(e, "Failed to end call")));
-            toast.success(`Ended call with ${lc.debtor}`);
+            dialer
+              .endLeg(lc.id)
+              .then(() => toast.success(`Ended call with ${lc.debtor}`))
+              .catch((e) => toast.error(errorText(e, "Failed to end call")));
           }}
         />
       )}

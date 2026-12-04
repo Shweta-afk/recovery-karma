@@ -10,6 +10,7 @@ import { SALES_LEAD_PATH, handleSalesLead } from "./lib/sales-lead-endpoint.serv
 import { startRecordingImports } from "./lib/telephony/recordings.server";
 import { startReportSchedules } from "./lib/report-schedule-runner.server";
 import { startAgentDayStats } from "./lib/agent-day-stats.server";
+import { startCaseAlerts } from "./lib/case-alerts.server";
 import { startCompanyErasure } from "./lib/company-erasure.server";
 import { RECORDING_LINK_PATH_PREFIX, handleRecordingLink } from "./lib/recording-share-link.server";
 
@@ -21,6 +22,9 @@ startReportSchedules();
 startAgentDayStats();
 // Closed companies are erased once their waiting period ends (company-erasure.server.ts).
 startCompanyErasure();
+
+// Missed promises and callbacks: the manager, then the admins, are told (case-alerts.server.ts).
+startCaseAlerts();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;

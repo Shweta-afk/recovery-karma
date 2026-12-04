@@ -38,6 +38,9 @@ import {
   UserPlus,
   TableProperties,
   MessageCircleQuestion,
+  Gauge,
+  PhoneIncoming,
+  Hash,
 } from "lucide-react";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import {
@@ -68,6 +71,8 @@ const managerItems = [
   { title: "Dashboard", url: "/manager", icon: BarChart3 },
   { title: "Call Queue", url: "/manager/queue", icon: PhoneCall },
   { title: "Live Calls", url: "/manager/live-calls", icon: RadioTower },
+  { title: "Incoming Calls", url: "/manager/incoming-calls", icon: PhoneIncoming },
+  { title: "Number Usage", url: "/manager/number-usage", icon: Hash },
   { title: "Call History", url: "/dashboard/history", icon: History },
   { title: "Team Activity", url: "/manager/activity", icon: Timer },
   { title: "Portfolio Overview", url: "/manager/portfolio", icon: FolderOpen },
@@ -89,9 +94,12 @@ const managerItems = [
 const adminItems = [
   { title: "Overview", url: "/admin", icon: LayoutDashboard },
   { title: "Live Calls", url: "/admin/live-calls", icon: RadioTower },
+  { title: "Incoming Calls", url: "/admin/incoming-calls", icon: PhoneIncoming },
+  { title: "Number Usage", url: "/admin/number-usage", icon: Hash },
   { title: "Users", url: "/admin/users", icon: UserCog },
   { title: "Teams", url: "/admin/teams", icon: Users },
   { title: "Reports", url: "/admin/reports", icon: BarChart3 },
+  { title: "Manager Scorecard", url: "/admin/manager-scorecard", icon: Gauge },
   { title: "Collection MIS", url: "/admin/mis", icon: TableProperties },
   { title: "Feedback File", url: "/admin/feedback-file", icon: FileSpreadsheet },
   { title: "Call Auditor", url: "/auditor", icon: Headphones },

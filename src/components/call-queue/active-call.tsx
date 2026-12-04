@@ -5,7 +5,6 @@ import { useLoanReferenceMatch } from "@/lib/loan-ref-lookup";
 import {
   Phone,
   PhoneCall,
-  MessageCircle,
   HandCoins,
   Maximize2,
   Minimize2,
@@ -42,13 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -100,6 +93,7 @@ import {
 import { exportCSV } from "@/lib/call-queue/mock-data";
 
 import { saveEscalation } from "@/lib/escalation-store";
+import { usePhoneHeld } from "@/lib/telephony/use-phone-mute";
 import { getPayments, refreshPayments } from "@/lib/payments-store";
 import {
   getDispositions,
@@ -108,7 +102,7 @@ import {
   type PtpFollowup,
 } from "@/lib/disposition-store";
 import { leftoverExtraKeys } from "@/lib/csv-fields";
-import { buildDispositionSms } from "@/lib/sms-templates";
+import { sendPhoneKey } from "@/lib/telephony/phone-status";
 
 import { toast } from "sonner";
 import { TraceSummary } from "@/components/profilex/trace-summary";
@@ -201,7 +195,9 @@ function AddPhoneRow({ onAdd }: { onAdd: (phone: string) => Promise<void> }) {
  * Flip this to true only once the provider exposes call control AND TelephonyProvider has the
  * methods to drive it; the buttons come back together.
  */
-// 2026-11-16: SkyCRM exposes call control (mute_calls, hold_calls, call_transfer, call_swaping,
+// 2026-12-04: Mute is the browser phone's own microphone (telephony/phone-status.ts), never a
+// request to the calling service.
+// 2026-11-16: SkyCRM exposes call control (hold_calls, call_transfer, call_swaping,
 // conf_hangup), so these are now real — see CallControls (call-controls.tsx) and
 // src/lib/telephony/call-control.ts. The agent-side "Whisper" placeholder is gone: whispering is
 // what a manager does to an agent's call, from Live Calls (call_monitor_api).
@@ -210,8 +206,6 @@ function ActiveCallContent({
   call,
   disposition,
   onDisposition,
-  onMute,
-  onHold,
   onEnd,
   onSubmit,
   onSwitchView,
@@ -222,7 +216,8 @@ function ActiveCallContent({
   onToggleRingingDetails,
   onMarkAnswered,
 }: CallControlProps) {
-  const { debtor, phase, muted, held, elapsed } = call;
+  const { debtor, phase, elapsed } = call;
+  const held = usePhoneHeld();
   // The call ended without ever being answered (no answer, busy, switched off, failed). The
   // disposition opens with the outcomes that fit that case first.
   const notConnected = phase === "ended" && !call.answeredAt;
@@ -330,11 +325,6 @@ function ActiveCallContent({
   const [infoTab, setInfoTab] = useState<
     "loan" | "personal" | "insights" | "payments" | "contacts"
   >("loan");
-  // Gates Save & Close behind a preview of the SMS that outcome will trigger (PTP/callback
-  // only — buildDispositionSms returns null for outcomes that don't send one), so the agent
-  // sees exactly what the debtor is about to receive before it actually goes out.
-  const [smsPreviewOpen, setSmsPreviewOpen] = useState(false);
-
   // Previous notes / prior contact history for the side scroll during a live call.
   //
   // Built from this debtor's REAL call logs. `debtor.contactHistory` — what this used to read —
@@ -803,13 +793,6 @@ function ActiveCallContent({
     </>
   );
 
-  // What Save & Close is about to trigger — null for outcomes that don't send an SMS at all.
-  const smsPreview = buildDispositionSms(disposition.outcome, debtor.name, disposition);
-  const handleSaveClose = () => {
-    if (smsPreview) setSmsPreviewOpen(true);
-    else onSubmit();
-  };
-
   return (
     <>
       <div className="flex flex-col h-full animate-in fade-in slide-in-from-bottom-4 duration-300">
@@ -920,7 +903,7 @@ function ActiveCallContent({
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {phase === "connected" && (
               <>
-                <CallControls muted={muted} held={held} onMute={onMute} onHold={onHold} />
+                <CallControls />
 
                 {/* Dialpad */}
                 <div className="relative">
@@ -950,8 +933,8 @@ function ActiveCallContent({
                             key={k}
                             type="button"
                             onClick={() => {
-                              setDialPadInput((d) => d + k);
-                              toast(`Sent: ${k}`, { duration: 700 });
+                              if (sendPhoneKey(k)) setDialPadInput((d) => d + k);
+                              else toast.error("Could not send that key on this call");
                             }}
                             className="h-8 rounded border border-border bg-muted/30 text-sm font-medium hover:bg-accent/60 transition-colors active:scale-95"
                           >
@@ -1052,34 +1035,6 @@ function ActiveCallContent({
                     </span>
                   </div>
                 </div>
-                {/* Quick actions */}
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => toast.success("Payment link sent")}
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Send Pay Link
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toast.success("Statement sent")}
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    Statement
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toast.success("Flagged")}
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-muted-foreground hover:border-orange-400/60 hover:text-orange-500 transition-colors"
-                  >
-                    <Flag className="h-3.5 w-3.5" />
-                    Flag
-                  </button>
-                </div>
-
                 {/* Live call note */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
@@ -1112,7 +1067,7 @@ function ActiveCallContent({
                     disabled={!disposition.outcome}
                     onClick={() => {
                       onEnd();
-                      handleSaveClose();
+                      onSubmit();
                     }}
                     title={disposition.outcome ? undefined : "Pick an outcome first"}
                   >
@@ -1257,7 +1212,7 @@ function ActiveCallContent({
                   </div>
                   <Button
                     className="w-full gap-1.5"
-                    onClick={handleSaveClose}
+                    onClick={() => onSubmit()}
                     disabled={!disposition.outcome}
                     title={disposition.outcome ? undefined : "Pick an outcome first"}
                   >
@@ -1772,42 +1727,6 @@ function ActiveCallContent({
           </div>
         </div>
       </div>
-
-      {/* SMS preview — shown before Save & Close for any outcome that triggers one (PTP /
-        callback today), so the agent sees exactly what the debtor is about to receive.
-        buildDispositionSms is the same function that generates the text actually sent on
-        confirm, so this can never drift from reality. */}
-      <Dialog open={smsPreviewOpen} onOpenChange={setSmsPreviewOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <MessageCircle className="h-4 w-4 text-primary" />
-              SMS to {debtor.name}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm text-foreground leading-relaxed">
-            {smsPreview}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Sent automatically once you confirm and save this disposition.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSmsPreviewOpen(false)}>
-              Back
-            </Button>
-            <Button
-              className="gap-1.5"
-              onClick={() => {
-                setSmsPreviewOpen(false);
-                onSubmit();
-              }}
-            >
-              <Send className="h-3.5 w-3.5" />
-              Confirm &amp; Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }
@@ -2183,6 +2102,7 @@ export function EscalationModal({
   const [priority, setPriority] = useState<"normal" | "urgent" | "critical">("normal");
   const [notes, setNotes] = useState(prefillNotes);
   const [submitted, setSubmitted] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const priorityCls = {
     normal: "border-border text-muted-foreground",
@@ -2195,34 +2115,20 @@ export function EscalationModal({
       toast.error("Select a reason");
       return;
     }
+    setSending(true);
     saveEscalation({
-      debtor: {
-        id: debtor.id,
-        name: debtor.name,
-        phone: debtor.phone,
-        altPhone: debtor.altPhone,
-        loanAmount: debtor.loanAmount,
-        dpd: debtor.dpd,
-        aiScore: debtor.aiScore,
-        scoreReason: debtor.scoreReason,
-        lastContacted: debtor.lastContacted,
-        portfolio: debtor.portfolio,
-        language: debtor.language,
-        queueStatus: debtor.queueStatus,
-        scheduledAt: debtor.scheduledAt,
-        ptpAmount: debtor.ptpAmount,
-      },
+      debtor: { id: debtor.id, name: debtor.name, phone: debtor.phone },
       reason,
       priority,
       notes,
-      agentId,
-      agentName,
-    }).catch((e) => toast.error(errorText(e, "Failed to send escalation")));
-    setSubmitted(true);
-    setTimeout(() => {
-      onClose();
-      toast.success(`Escalation sent to manager — ${reason}`);
-    }, 800);
+    })
+      .then(() => {
+        setSubmitted(true);
+        toast.success(`Escalation sent to manager — ${reason}`);
+        setTimeout(onClose, 800);
+      })
+      .catch((e) => toast.error(errorText(e, "Failed to send escalation")))
+      .finally(() => setSending(false));
   };
 
   return (
@@ -2359,7 +2265,7 @@ export function EscalationModal({
                     : "",
                 )}
                 onClick={handleSubmit}
-                disabled={!reason}
+                disabled={!reason || sending}
               >
                 <Send className="h-3.5 w-3.5" />
                 Send to Manager

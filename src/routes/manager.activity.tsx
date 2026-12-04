@@ -13,7 +13,6 @@ import {
   Loader2,
   X,
   Plus,
-  Trash2,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -61,7 +60,6 @@ import {
   useRoster,
   getTeams,
   saveTeam,
-  deleteTeam,
   otherTeamNames,
   MAX_TEAMS_PER_MANAGER,
   type Team,
@@ -71,10 +69,8 @@ import {
   getDispositions,
   refreshDispositions,
   calcStats,
-  getTeamCaseFollowups,
   type DispositionRecord,
 } from "@/lib/disposition-store";
-import { escalateMissedCasesToAdmin } from "@/lib/ptp-escalation-store";
 import {
   getAgentTimeStats,
   daysBetween,
@@ -168,7 +164,7 @@ function TeamActivityPage() {
   const { user } = useAuth();
   const managerId = user?.email ?? user?.id ?? "";
   const managerName = user?.name ?? "Manager";
-  const { teams, activeTeam, setActiveTeam, clearActiveTeam } = useActiveTeam(managerId);
+  const { teams, activeTeam, setActiveTeam } = useActiveTeam(managerId);
   const agents = useTeamAgents(activeTeam?.id);
   const [showManage, setShowManage] = useState(false);
   // Whether the open dialog is creating a new team or editing the active one — activeTeam is
@@ -192,17 +188,6 @@ function TeamActivityPage() {
   const [dateRange, setDateRange] = useState<DateRange>(EMPTY_RANGE);
   const [sortKey, setSortKey] = useState<SortKey>("calling");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
-
-  // Missed-commitment escalation, step 2 of the chain (manager -> admin) — PTPs AND
-  // callbacks. See
-  // ptp-escalation-store.ts. Only escalates a PTP that was already sent to this manager on a
-  // previous day and is still unresolved today; runs opportunistically whenever this page
-  // loads, same as the agent-side step 1 on Call Queue.
-  useEffect(() => {
-    const agentIds = agents.map((a) => a.id);
-    if (!agentIds.length) return;
-    escalateMissedCasesToAdmin(getTeamCaseFollowups(agentIds)).catch(() => {});
-  }, [agents, allDisps]);
 
   const ranged = isRangeActive(dateRange);
   // The period every figure on this page covers: today, or the picked range (an open end is
@@ -672,10 +657,6 @@ function TeamActivityPage() {
         managerId={managerId}
         managerName={managerName}
         onCreated={(teamId) => setActiveTeam(teamId)}
-        onDeleted={() => {
-          clearActiveTeam();
-          setShowManage(false);
-        }}
       />
     </div>
   );
@@ -696,7 +677,6 @@ function ManageTeamDialog({
   managerId,
   managerName,
   onCreated,
-  onDeleted,
 }: {
   open: boolean;
   onClose: () => void;
@@ -708,10 +688,6 @@ function ManageTeamDialog({
    * switch the manager's active team into it — creating a team you can't immediately see
    * would be a strange dead end. */
   onCreated: (teamId: string) => void;
-  /** Fired after the team is deleted — the page clears the active-team selection, which
-   * re-triggers ManagerLayout's picker gate (or the empty "Create Team" state if none are
-   * left). Only ever offered when editing an existing team, not while creating one. */
-  onDeleted: () => void;
 }) {
   const roster = useRoster();
   const AGENTS = roster.filter((r) => r.role === "agent");
@@ -726,7 +702,6 @@ function ManageTeamDialog({
   );
   const [agentSearch, setAgentSearch] = useState("");
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   // Reset to the current team's state each time the dialog opens, not just on mount.
   useEffect(() => {
@@ -780,27 +755,6 @@ function ManageTeamDialog({
     }
   };
 
-  const handleDelete = async () => {
-    if (!team) return;
-    if (
-      !confirm(
-        `Delete "${team.name}"? This can't be undone — its agents lose access to any portfolios assigned to this team.`,
-      )
-    ) {
-      return;
-    }
-    setDeleting(true);
-    try {
-      await deleteTeam(team.id);
-      toast.success(`Team "${team.name}" removed`);
-      onDeleted();
-    } catch (e) {
-      toast.error(errorText(e, "Failed to remove team"));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
@@ -814,6 +768,9 @@ function ManageTeamDialog({
               Team Name <span className="text-destructive">*</span>
             </Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              Only SamvadX can change a team's manager or remove a team.
+            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -885,31 +842,12 @@ function ManageTeamDialog({
           </div>
         </div>
 
-        <DialogFooter className="sm:justify-between">
-          {team && (
-            <Button
-              variant="ghost"
-              onClick={handleDelete}
-              disabled={saving || deleting}
-              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
-            >
-              {deleting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              Delete Team
-            </Button>
-          )}
+        <DialogFooter>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose} disabled={saving || deleting}>
+            <Button variant="outline" onClick={onClose} disabled={saving}>
               Cancel
             </Button>
-            <Button
-              onClick={handleSave}
-              disabled={!name.trim() || saving || deleting}
-              className="gap-1.5"
-            >
+            <Button onClick={handleSave} disabled={!name.trim() || saving} className="gap-1.5">
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </Button>

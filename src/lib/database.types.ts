@@ -88,6 +88,7 @@ export interface Database {
           is_active: boolean | null;
           created_at: string | null;
           agent_phone: string | null;
+          contact_phone: string | null;
           provider_agent_id: string | null;
           agent_code: string | null;
           session_nonce: string | null;
@@ -104,6 +105,7 @@ export interface Database {
           is_active?: boolean | null;
           created_at?: string | null;
           agent_phone?: string | null;
+          contact_phone?: string | null;
           provider_agent_id?: string | null;
           agent_code?: string | null;
           session_nonce?: string | null;
@@ -120,6 +122,7 @@ export interface Database {
           is_active?: boolean | null;
           created_at?: string | null;
           agent_phone?: string | null;
+          contact_phone?: string | null;
           provider_agent_id?: string | null;
           agent_code?: string | null;
           session_nonce?: string | null;

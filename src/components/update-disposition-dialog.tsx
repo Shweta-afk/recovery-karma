@@ -29,6 +29,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { saveDisposition, type DispositionRecord } from "@/lib/disposition-store";
 import { saveReminder } from "@/lib/reminder-store";
+import { commitmentDateProblem } from "@/lib/commitment-date";
 import { OUTCOME_META, OUTCOME_REASONS, type CallOutcome } from "@/lib/call-queue/types";
 import { formatINR, type Debtor } from "@/lib/mock-debtors";
 import { todayIstKey } from "@/lib/date-filter";
@@ -76,7 +77,8 @@ export function UpdateDispositionDialog({
     const amt = amount ? parseFloat(amount) : undefined;
     if (needsAmount && !(amt && amt > 0)) return toast.error("Enter the amount");
     if (needsDate && !date) return toast.error("Enter the date");
-    if (needsDate && date < today) return toast.error("The date can't be in the past");
+    const dateProblem = needsDate && commitmentDateProblem(date);
+    if (dateProblem) return toast.error(dateProblem);
 
     const auto =
       outcome === "promised"

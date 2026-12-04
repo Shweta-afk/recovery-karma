@@ -172,6 +172,7 @@ CREATE OR REPLACE FUNCTION public.erase_company_data(p_client uuid) RETURNS json
       name = 'Erased user',
       email = 'erased+' || id::text || '@erased.invalid',
       agent_phone = NULL,
+      contact_phone = NULL,
       agent_extension = NULL,
       auth_user_id = NULL,
       is_active = false

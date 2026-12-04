@@ -1,9 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Layers, Users, BarChart3, UserCog } from "lucide-react";
+import { Layers, Users, BarChart3, UserCog, PhoneIncoming, ClipboardList } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LiveCallsBoard } from "@/components/live-calls-board";
+import { MissedCallsCard } from "@/components/telephony/missed-calls-card";
 
 export const Route = createFileRoute("/admin/")({
   head: () => ({
@@ -48,6 +49,20 @@ const tiles = [
     action: "View reports",
     url: "/admin/reports",
   },
+  {
+    title: "Incoming Calls",
+    desc: "Every call borrowers made to your numbers — answered, missed, and who was called back.",
+    icon: PhoneIncoming,
+    action: "View incoming calls",
+    url: "/admin/incoming-calls",
+  },
+  {
+    title: "Manager Scorecard",
+    desc: "One row per manager: coverage, contact rate, PTPs kept, escalations and reviews.",
+    icon: ClipboardList,
+    action: "View scorecard",
+    url: "/admin/manager-scorecard",
+  },
 ] as const;
 
 function AdminPage() {
@@ -89,6 +104,8 @@ function AdminPage() {
         </div>
         <LiveCallsBoard />
       </div>
+
+      <MissedCallsCard allCallsHref="/admin/incoming-calls" />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {tiles.map((t) => (

@@ -31,7 +31,12 @@ export interface UseWebphone {
   answer: () => Promise<void>;
   hangup: () => Promise<void>;
   endByAgent: () => Promise<void>;
-  setMuted: (muted: boolean) => void;
+  /** False when there was no microphone to change. */
+  setMuted: (muted: boolean) => boolean;
+  /** Hold or resume on this computer. False when there was no call audio to change. */
+  setHeld: (held: boolean) => boolean;
+  /** Keypad key on the live call. False when it could not be sent. */
+  sendDtmf: (key: string) => boolean;
   /** Far-end audio arriving on the current call (see SipWebphone.audioStats). */
   audioStats: () => Promise<{ packets: number; bytes: number; energy: number | null } | null>;
 }
@@ -120,8 +125,12 @@ export function useWebphone(config: WebphoneConfig | null): UseWebphone {
   }, []);
 
   const setMuted = useCallback((muted: boolean) => {
-    phoneRef.current?.setMuted(muted);
+    return phoneRef.current?.setMuted(muted) ?? false;
   }, []);
+
+  const setHeld = useCallback((held: boolean) => phoneRef.current?.setHeld(held) ?? false, []);
+
+  const sendDtmf = useCallback((key: string) => phoneRef.current?.sendDtmf(key) ?? false, []);
 
   const audioStats = useCallback(async () => {
     try {
@@ -154,6 +163,8 @@ export function useWebphone(config: WebphoneConfig | null): UseWebphone {
     hangup,
     endByAgent,
     setMuted,
+    setHeld,
+    sendDtmf,
     audioStats,
   };
 }

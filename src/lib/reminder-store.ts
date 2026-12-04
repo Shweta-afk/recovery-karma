@@ -2,8 +2,12 @@
 // `reminders` table, joined against debtors at read time for display fields.
 
 import { supabase, getMyAgentRow } from "./supabase";
-import { isUuid } from "./disposition-store";
+import { isOpenPromise, isUuid, type DispositionRecord } from "./disposition-store";
 import { fetchDebtorsByIds } from "./debtors-fetch";
+import { formatINR } from "./mock-debtors";
+
+/** Starts the message of a follow-up someone set by hand; the rest is their note. */
+export const FOLLOW_UP = "Follow-up: ";
 
 export type ReminderKind = "ptp" | "callback";
 
@@ -76,6 +80,31 @@ export async function refreshReminders(): Promise<void> {
   window.dispatchEvent(new CustomEvent("reminders-updated"));
 }
 
+/** The reminder a call's outcome needs: a promise (or the balance of a part payment), or a callback.
+ *  It has the call's own id, so saving the same call again can't add a second one. */
+export function reminderFor(d: DispositionRecord): Reminder | null {
+  const ptp = isOpenPromise(d);
+  const dueDate = ptp ? d.ptpDate : d.outcome === "callback" ? d.callbackDate : undefined;
+  if (!dueDate) return null;
+  const dueTime = (ptp ? d.ptpTime : d.callbackTime) || undefined;
+  const at = dueTime ? ` at ${dueTime}` : "";
+  return {
+    id: d.id,
+    agentId: d.agentId,
+    debtorId: d.debtorId,
+    debtorName: d.debtorName,
+    phone: d.phone,
+    kind: ptp ? "ptp" : "callback",
+    amount: ptp ? d.ptpAmount : undefined,
+    dueDate,
+    dueTime,
+    message: ptp
+      ? `PTP due — ${d.debtorName} promised ${d.ptpAmount ? formatINR(d.ptpAmount) : ""} for ${dueDate}${at}`
+      : `Callback due — ${d.debtorName} on ${dueDate}${at}`,
+    createdAt: d.time,
+  };
+}
+
 export async function saveReminder(r: Reminder): Promise<void> {
   const { data: agentRows } = await supabase.from("agents").select("id, email");
   const idByEmail = new Map((agentRows ?? []).map((a) => [a.email, a.id]));
@@ -99,7 +128,8 @@ export async function saveReminder(r: Reminder): Promise<void> {
     due_time: r.dueTime ?? null,
     message: r.message,
   });
-  if (error) throw error;
+  // 23505: already saved by an earlier try.
+  if (error && error.code !== "23505") throw error;
   await refreshReminders();
 }
 

@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getAccessToken } from "@/lib/access-token";
-import { parseTemplateBlocks } from "@/lib/contract-template";
+import { parseTemplateBlocks, type TemplateBlock } from "@/lib/contract-template";
 import { getContractDocumentBody } from "@/lib/contracts.server";
-import { PrintButton } from "@/components/billing/invoice-document";
+import { LetterheadFooter, PrintButton } from "@/components/billing/invoice-document";
 import { errorText } from "@/lib/app-error";
 
 /** **bold** → <strong>; everything else is plain text (no HTML from the template is trusted). */
@@ -42,14 +42,20 @@ const WATERMARK =
 export function ContractBody({ text }: { text: string }) {
   const blocks = parseTemplateBlocks(text);
   const footer = blocks.find((b) => b.type === "footer");
+  const letterhead = blocks.find((b) => b.type === "letterhead");
+  const lh = letterhead?.type === "letterhead" ? letterhead.supplier : null;
+  const watermark = lh ? "/letterhead/samvadx-x.png" : "/logo.png";
+  // The letterhead's X stands upright, as on invoices.
+  const mark = lh ? `${WATERMARK} !rotate-0` : WATERMARK;
+  const content = blocks.map((b, i) => <Block key={i} b={b} />);
   return (
     <div
-      className="contract-paper relative isolate mx-auto w-full max-w-[794px] overflow-hidden bg-white px-[87px] pb-[87px] pt-[96px] text-justify text-[16px] leading-[1.34] text-black print:max-w-none print:p-0"
+      className={`${lh ? "letterhead-paper pb-12 pt-10" : "contract-paper pb-[87px] pt-[96px]"} relative isolate mx-auto w-full max-w-[794px] overflow-hidden bg-white px-[87px] text-justify text-[16px] leading-[1.34] text-black print:max-w-none print:p-0`}
       style={{ fontFamily: 'Calibri, Carlito, "Segoe UI", Arial, sans-serif' }}
     >
       {footer?.type === "footer" && (
         // Page margin boxes can't read the document, so the footer text goes in as a rule.
-        <style>{`@media print { @page contract { @bottom-center { content: ${JSON.stringify(
+        <style>{`@media print { @page ${lh ? "letterhead" : "contract"} { @bottom-center { content: ${JSON.stringify(
           `${footer.text} — Page `,
         )} counter(page); font: 10pt Calibri, Carlito, Arial, sans-serif; } } }`}</style>
       )}
@@ -59,104 +65,137 @@ export function ContractBody({ text }: { text: string }) {
         {Array.from({ length: 30 }, (_, n) => (
           <img
             key={n}
-            src="/logo.png"
+            src={watermark}
             alt=""
-            className={WATERMARK}
+            className={mark}
             style={{ top: 420 + n * A4_HEIGHT_PX }}
           />
         ))}
       </div>
       <img
         aria-hidden
-        src="/logo.png"
+        src={watermark}
         alt=""
-        className={`${WATERMARK} !fixed !top-1/2 hidden -translate-y-1/2 print:block`}
+        className={`${mark} !fixed !top-1/2 hidden -translate-y-1/2 print:block`}
       />
-      <img src="/logo.png" alt="SamvadX" className="mx-auto mb-6 h-12 w-auto" />
-      {blocks.map((b, i) => {
-        switch (b.type) {
-          case "h1":
-            return (
-              <h1 key={i} className="mb-4 text-center font-bold">
-                <Inline text={b.text} />
-              </h1>
-            );
-          case "center":
-            return (
-              <p key={i} className="mb-[11px] text-center">
-                <Inline text={b.text} />
-              </p>
-            );
-          case "h2":
-            return (
-              <h2 key={i} className="mb-2 mt-[19px] font-bold break-after-avoid">
-                <Inline text={b.text} />
-              </h2>
-            );
-          case "h3":
-            return (
-              <h3 key={i} className="mb-[7px] mt-[11px] font-bold break-after-avoid">
-                <Inline text={b.text} />
-              </h3>
-            );
-          case "p":
-            return (
-              <p key={i} className="mb-[7px]">
-                <Inline text={b.text} />
-              </p>
-            );
-          case "ul":
-            return (
-              <ul key={i} className="mb-[7px] space-y-[7px] pl-6">
-                {b.items.map((it, n) => (
-                  <li key={n} className="relative">
-                    <span className="absolute -left-4">•</span>
-                    <Inline text={it} />
-                  </li>
-                ))}
-              </ul>
-            );
-          case "ol":
-            return (
-              <ol key={i} className="my-[7px] list-[upper-alpha] pl-12 leading-[1.83]">
-                {b.items.map((it, n) => (
-                  <li key={n} className="pl-1">
-                    <Inline text={it} />
-                  </li>
-                ))}
-              </ol>
-            );
-          case "table":
-            return (
-              <table key={i} className="mb-3 w-full border-collapse text-left break-inside-avoid">
-                <tbody>
-                  {b.rows.map((r, n) => (
-                    <tr key={n}>
-                      {r.map((c, k) => (
-                        <td key={k} className="h-9 border border-black px-[7px] py-1 align-top">
-                          <Inline text={c} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            );
-          case "pagebreak":
-            return (
-              <div key={i} className="break-after-page">
-                <hr className="my-6 border-dashed border-neutral-300 print:hidden" />
-              </div>
-            );
-          default:
-            return null;
-        }
-      })}
-      {footer?.type === "footer" && (
+      {lh ? (
+        <>
+          <div className="absolute inset-x-0 top-0 h-2 bg-[#0B33D9]" />
+          <img
+            src="/letterhead/samvadx-logo-tagline.png"
+            alt="SamvadX — Innovation by AI, connectivity by design"
+            className="mb-4 ml-auto h-16 w-auto print:mt-4"
+          />
+          {/* In print the footer sits at the bottom of every page; the table's repeated foot
+              keeps that space free of text. */}
+          <table className="w-full border-collapse">
+            <tbody>
+              <tr>
+                <td>{content}</td>
+              </tr>
+            </tbody>
+            <tfoot className="hidden print:table-footer-group">
+              <tr>
+                <td className="h-[135px]" />
+              </tr>
+            </tfoot>
+          </table>
+          <div className="text-left print:fixed print:inset-x-0 print:bottom-0">
+            <LetterheadFooter s={lh} />
+          </div>
+        </>
+      ) : (
+        <>
+          <img src="/logo.png" alt="SamvadX" className="mx-auto mb-6 h-12 w-auto" />
+          {content}
+        </>
+      )}
+      {footer?.type === "footer" && !lh && (
         <p className="mt-10 text-center text-[13px] text-neutral-500 print:hidden">{footer.text}</p>
       )}
     </div>
   );
+}
+
+/** One paragraph, heading, list or table of the document. */
+function Block({ b }: { b: TemplateBlock }) {
+  switch (b.type) {
+    case "h1":
+      return (
+        <h1 className="mb-4 text-center font-bold">
+          <Inline text={b.text} />
+        </h1>
+      );
+    case "center":
+      return (
+        <p className="mb-[11px] text-center">
+          <Inline text={b.text} />
+        </p>
+      );
+    case "h2":
+      return (
+        <h2 className="mb-2 mt-[19px] font-bold break-after-avoid">
+          <Inline text={b.text} />
+        </h2>
+      );
+    case "h3":
+      return (
+        <h3 className="mb-[7px] mt-[11px] font-bold break-after-avoid">
+          <Inline text={b.text} />
+        </h3>
+      );
+    case "p":
+      return (
+        <p className="mb-[7px]">
+          <Inline text={b.text} />
+        </p>
+      );
+    case "ul":
+      return (
+        <ul className="mb-[7px] space-y-[7px] pl-6">
+          {b.items.map((it, n) => (
+            <li key={n} className="relative">
+              <span className="absolute -left-4">•</span>
+              <Inline text={it} />
+            </li>
+          ))}
+        </ul>
+      );
+    case "ol":
+      return (
+        <ol className="my-[7px] list-[upper-alpha] pl-12 leading-[1.83]">
+          {b.items.map((it, n) => (
+            <li key={n} className="pl-1">
+              <Inline text={it} />
+            </li>
+          ))}
+        </ol>
+      );
+    case "table":
+      return (
+        <table className="mb-3 w-full border-collapse text-left break-inside-avoid">
+          <tbody>
+            {b.rows.map((r, n) => (
+              <tr key={n}>
+                {r.map((c, k) => (
+                  <td key={k} className="h-9 border border-black px-[7px] py-1 align-top">
+                    <Inline text={c} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    case "pagebreak":
+      return (
+        <div className="break-after-page">
+          <hr className="my-6 border-dashed border-neutral-300 print:hidden" />
+        </div>
+      );
+    default:
+      return null;
+  }
 }
 
 /** "View / Print" for a generated document: loads its text, shows it, offers print/PDF. */

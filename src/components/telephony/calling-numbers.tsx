@@ -33,9 +33,9 @@ function errText(e: unknown, fallback: string) {
   return e instanceof Error ? e.message : fallback;
 }
 
-/** "079 6926 3701" for a 10-digit number. */
+/** "079 6926 3701" — numbers are stored as 10 digits without the leading 0. */
 export function formatNumber(n: string): string {
-  return n.length === 10 ? `${n.slice(0, 3)} ${n.slice(3, 7)} ${n.slice(7)}` : n;
+  return n.length === 10 ? `0${n.slice(0, 2)} ${n.slice(2, 6)} ${n.slice(6)}` : n;
 }
 
 function NumberMeta({ n }: { n: CallingNumber }) {

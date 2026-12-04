@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Mic, MicOff, PhoneOff, Maximize2 } from "lucide-react";
+import { usePhoneMute } from "@/lib/telephony/use-phone-mute";
 import { useCallSession } from "@/lib/call-session";
 import { useSingleCall } from "@/lib/dialer/use-single-call";
 import { cn } from "@/lib/utils";
@@ -58,9 +59,10 @@ export function GlobalCallBar() {
   });
   const barRef = useRef<HTMLDivElement>(null);
 
+  const { muted, toggle: toggleMute } = usePhoneMute();
   if (!activeCall || !showBar) return null;
 
-  const { debtor, phase, muted, elapsed } = activeCall;
+  const { debtor, phase, elapsed } = activeCall;
   const initials = debtor.name
     .split(" ")
     .map((n) => n[0])
@@ -117,20 +119,14 @@ export function GlobalCallBar() {
         {debtor.name} · {phase === "ringing" ? "Ringing…" : fmtElapsed(elapsed)}
       </span>
 
-      {/* Disabled, not removed — same reason as the call panel's controls: this never muted
-          anything. The agent is talking on their own handset and the app has no access to that
-          audio path, so the button only ever toggled a red icon. See PROVIDER_CALL_CONTROL in
-          active-call.tsx for the full note and the flag that re-enables both. */}
       {phase !== "ringing" && (
         <button
           type="button"
-          disabled
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
-          title="Mute is not available — this call runs on the agent's phone, which the app cannot control"
+          onClick={toggleMute}
+          title={muted ? "Unmute" : "Mute"}
           className={cn(
             "flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full transition-colors",
-            "cursor-not-allowed opacity-40",
             muted ? "bg-destructive text-destructive-foreground" : "bg-background/15",
           )}
         >

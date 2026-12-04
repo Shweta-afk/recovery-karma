@@ -11,21 +11,16 @@ const out = { agentExtension: "8601", direction: "outbound" as const };
 const inb = { agentExtension: "8601", direction: "inbound" as const };
 
 describe("call-control requests", () => {
-  test("mute and hold use the short direction and yes/no", () => {
-    expect(callControlRequest("mute", out)).toEqual({
-      path: "mute_calls",
-      body: { extension: "8601", direction: "out", state: "yes" },
-    });
-    expect(callControlRequest("unmute", inb).body).toEqual({
-      extension: "8601",
-      direction: "in",
-      state: "no",
-    });
+  test("hold uses the short direction and yes/no", () => {
     expect(callControlRequest("hold", out)).toEqual({
       path: "hold_calls",
       body: { extension: "8601", direction: "out", state: "yes" },
     });
-    expect(callControlRequest("resume", out).body.state).toBe("no");
+    expect(callControlRequest("resume", inb).body).toEqual({
+      extension: "8601",
+      direction: "in",
+      state: "no",
+    });
   });
 
   test("adding a colleague rings their extension; a mobile number goes in to_number", () => {

@@ -12,7 +12,13 @@
 //   (so two tables separated by a blank line stay two tables).
 // Table placeholders expand to "| … |" rows, so they render as tables.
 
-import { round2, sumLines, type InvoiceLine, type PriceList } from "./invoice-math";
+import {
+  round2,
+  sumLines,
+  type InvoiceLine,
+  type InvoiceParty,
+  type PriceList,
+} from "./invoice-math";
 
 export interface TemplateValues {
   companyName: string;
@@ -259,7 +265,12 @@ export type TemplateBlock =
   | { type: "table"; rows: string[][] }
   | { type: "pagebreak" }
   /** "@footer text" — printed at the foot of every page, followed by the page number. */
-  | { type: "footer"; text: string };
+  | { type: "footer"; text: string }
+  /** "@letterhead {json}" — printed on the company letterhead invoices use. The details are in the
+   *  text itself, so a document keeps the letterhead it was made with. */
+  | { type: "letterhead"; supplier: InvoiceParty };
+
+export const letterheadLine = (supplier: InvoiceParty) => `@letterhead ${JSON.stringify(supplier)}`;
 
 /** Splits filled text into blocks for display/print. */
 export function parseTemplateBlocks(text: string): TemplateBlock[] {
@@ -291,6 +302,13 @@ export function parseTemplateBlocks(text: string): TemplateBlock[] {
     if (line.startsWith("@footer ")) {
       flush();
       blocks.push({ type: "footer", text: line.slice(8).trim() });
+    } else if (line.startsWith("@letterhead ")) {
+      flush();
+      try {
+        blocks.push({ type: "letterhead", supplier: JSON.parse(line.slice(12)) as InvoiceParty });
+      } catch {
+        // Unreadable details: the document still shows, on the plain layout.
+      }
     } else if (line === "---page---") {
       flush();
       blocks.push({ type: "pagebreak" });

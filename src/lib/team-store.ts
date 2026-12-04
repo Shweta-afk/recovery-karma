@@ -1,6 +1,6 @@
+import { MAX_TEAMS_PER_MANAGER } from "./team-limits";
 import { useEffect, useState } from "react";
 import { supabase, getMyAgentRow } from "./supabase";
-import { teamDeleteBlocker } from "./team-delete";
 import { useStorageSync } from "./storage-sync";
 
 // Live roster of agents/managers — sourced from the Supabase `agents` table (RLS-scoped to
@@ -123,11 +123,7 @@ export interface Team {
   createdAt: string;
 }
 
-/** A manager can own more than one team (e.g. split by portfolio/vertical) — capped so the
- * team switcher on Team Activity and the picker on Portfolio Upload stay usable. Enforced in
- * saveTeam() so the cap holds regardless of whether the team is created by the manager
- * themselves or by an admin via admin.teams.tsx. */
-export const MAX_TEAMS_PER_MANAGER = 4;
+export { MAX_TEAMS_PER_MANAGER };
 
 const TEAMS_KEY = "recoveryai_teams_cache";
 
@@ -184,31 +180,42 @@ export function useTeams(): Team[] {
   return teams;
 }
 
+/**
+ * Creates a team, or changes the name of an existing one and who is on it. A team's manager is fixed
+ * once it exists, and it can't be deleted (user, 2026-12-03): the company contacts SamvadX, who changes
+ * it on Superadmin → company → Users → Teams. The database refuses it too (20261203_lock_teams.sql).
+ */
 export async function saveTeam(t: Team): Promise<void> {
-  const existingForManager = getTeams().filter(
-    (team) => team.managerId === t.managerId && team.id !== t.id,
-  );
-  if (existingForManager.length >= MAX_TEAMS_PER_MANAGER) {
-    throw new Error(
-      `${t.managerName || "This manager"} already manages the maximum of ${MAX_TEAMS_PER_MANAGER} teams`,
-    );
-  }
-
+  const existing = getTeams().find((team) => team.id === t.id);
   const { data: agentRows } = await supabase.from("agents").select("id, email");
   const emailToId = new Map((agentRows ?? []).map((a) => [a.email, a.id]));
-  const managerAgentId = emailToId.get(t.managerId);
-  if (!managerAgentId) throw new Error(`No agent account found for manager email ${t.managerId}`);
 
-  const me = await getMyAgentRow();
-
-  const { error: teamErr } = await supabase.from("teams").upsert({
-    id: t.id,
-    client_id: me?.client_id,
-    name: t.name,
-    manager_id: managerAgentId,
-    created_at: t.createdAt,
-  });
-  if (teamErr) throw teamErr;
+  if (!existing) {
+    if (getTeamsByManager(t.managerId).length >= MAX_TEAMS_PER_MANAGER) {
+      throw new Error(
+        `${t.managerName || "This manager"} already manages the maximum of ${MAX_TEAMS_PER_MANAGER} teams`,
+      );
+    }
+    const managerAgentId = emailToId.get(t.managerId);
+    if (!managerAgentId) throw new Error(`No agent account found for manager email ${t.managerId}`);
+    const me = await getMyAgentRow();
+    const { error: teamErr } = await supabase.from("teams").insert({
+      id: t.id,
+      client_id: me?.client_id,
+      name: t.name,
+      manager_id: managerAgentId,
+      created_at: t.createdAt,
+    });
+    if (teamErr) throw teamErr;
+  } else if (t.name !== existing.name) {
+    const { data: renamed, error: renameErr } = await supabase
+      .from("teams")
+      .update({ name: t.name })
+      .eq("id", t.id)
+      .select("id");
+    if (renameErr) throw renameErr;
+    if (!renamed?.length) throw new Error("You can't rename this team");
+  }
 
   const { error: clearErr } = await supabase.from("team_agents").delete().eq("team_id", t.id);
   if (clearErr) throw clearErr;
@@ -221,26 +228,6 @@ export async function saveTeam(t: Team): Promise<void> {
     if (membersErr) throw membersErr;
   }
 
-  await refreshTeams();
-}
-
-export async function deleteTeam(id: string): Promise<void> {
-  // Say why up front instead of surfacing the database's foreign-key error.
-  const { count } = await supabase
-    .from("portfolios")
-    .select("id", { count: "exact", head: true })
-    .eq("team_id", id);
-  const blocked = teamDeleteBlocker(count ?? 0);
-  if (blocked) throw new Error(blocked);
-  const { error } = await supabase.from("teams").delete().eq("id", id);
-  if (error) {
-    // A portfolio this user can't see still points at the team.
-    if ((error as { code?: string }).code === "23503")
-      throw new Error(
-        "This team still has portfolios. Move them to another team first, then delete the team.",
-      );
-    throw error;
-  }
   await refreshTeams();
 }
 
@@ -280,17 +267,6 @@ export function getTeamsByAgent(agentId: string): Team[] {
 export function getTeamByAgent(agentId: string, portfolioTeamId?: string | null): Team | undefined {
   const teams = getTeamsByAgent(agentId);
   return (portfolioTeamId && teams.find((t) => t.id === portfolioTeamId)) || teams[0];
-}
-
-/** Every admin's email in the caller's own company — RLS scopes the query to their client_id
- * same as everywhere else. Admins deliberately aren't in the roster (refreshRoster() only
- * pulls agent/manager, since My Team/Team Activity never need to list them as assignable), so
- * this is a separate one-off query rather than a filter over useRoster(). Used to fan out the
- * final step of the PTP miss-escalation chain (manager -> admin) — see ptp-escalation-store.ts. */
-export async function getAdminEmails(): Promise<string[]> {
-  const { data, error } = await supabase.from("agents").select("email").eq("role", "admin");
-  if (error || !data) return [];
-  return data.map((a) => a.email as string);
 }
 
 /** Agents on one specific team — the scoping every manager-facing page actually uses now that
