@@ -505,7 +505,6 @@ function ManagerQueuePage() {
       debtor,
       phase: "ringing",
       view: "panel",
-      muted: false,
       held: false,
       elapsed: 0,
     });
@@ -689,7 +688,6 @@ function ManagerQueuePage() {
           call={activeCall}
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
           onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
@@ -710,7 +708,6 @@ function ManagerQueuePage() {
           call={activeCall}
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
           onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))

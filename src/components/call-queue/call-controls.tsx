@@ -1,5 +1,5 @@
-// Mute, hold, add a person (conference) and transfer on the agent's live call, through SkyCRM's
-// call-control API (see src/lib/telephony/call-control.ts). Replaces the placeholder buttons that
+// Mute (the browser phone's microphone), and hold, add a person (conference) and transfer through
+// SkyCRM's call-control API (see src/lib/telephony/call-control.ts). Replaces the placeholder buttons that
 // only changed local state. Shown while the call is connected; unmounts when it ends, which also
 // resets the conference steps.
 import { useState } from "react";
@@ -22,11 +22,10 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/app-error";
 import { getAccessToken } from "@/lib/access-token";
+import { usePhoneMute } from "@/lib/telephony/use-phone-mute";
 import { controlMyCall, listCallTargets } from "@/lib/telephony-actions.server";
 
 type Action =
-  | "mute"
-  | "unmute"
   | "hold"
   | "resume"
   | "add"
@@ -48,17 +47,15 @@ type Stage =
   { kind: "idle" } | { kind: "adding"; label: string } | { kind: "conference"; label: string };
 
 export function CallControls({
-  muted,
   held,
-  onMute,
   onHold,
 }: {
-  muted: boolean;
   held: boolean;
-  /** Flip the call's muted / held flags after SkyCRM confirms. */
-  onMute: () => void;
+  /** Flip the call's held flag after SkyCRM confirms. */
   onHold: () => void;
 }) {
+  // Mute is the agent's own microphone, not a request to the calling service (phone-status.ts).
+  const { muted, toggle: toggleMute } = usePhoneMute();
   const [busy, setBusy] = useState<Action | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -114,13 +111,9 @@ export function CallControls({
         size="sm"
         variant={muted ? "default" : "outline"}
         className={cn("gap-1 h-8", muted && "bg-destructive text-destructive-foreground")}
-        disabled={anyBusy}
-        onClick={async () => {
-          if (await run(muted ? "unmute" : "mute")) onMute();
-        }}
+        onClick={toggleMute}
       >
-        {spin(muted ? "unmute" : "mute") ||
-          (muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />)}
+        {muted ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
         {muted ? "Unmute" : "Mute"}
       </Button>
       <Button

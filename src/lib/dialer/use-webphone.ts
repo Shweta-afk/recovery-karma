@@ -31,7 +31,8 @@ export interface UseWebphone {
   answer: () => Promise<void>;
   hangup: () => Promise<void>;
   endByAgent: () => Promise<void>;
-  setMuted: (muted: boolean) => void;
+  /** False when there was no microphone to change. */
+  setMuted: (muted: boolean) => boolean;
   /** Far-end audio arriving on the current call (see SipWebphone.audioStats). */
   audioStats: () => Promise<{ packets: number; bytes: number; energy: number | null } | null>;
 }
@@ -120,7 +121,7 @@ export function useWebphone(config: WebphoneConfig | null): UseWebphone {
   }, []);
 
   const setMuted = useCallback((muted: boolean) => {
-    phoneRef.current?.setMuted(muted);
+    return phoneRef.current?.setMuted(muted) ?? false;
   }, []);
 
   const audioStats = useCallback(async () => {

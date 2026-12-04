@@ -649,7 +649,6 @@ export function CallQueueContent({
       dialStartedAt: new Date().toISOString(),
       phase: opts?.instant ? "connected" : "ringing",
       view: "panel",
-      muted: false,
       held: false,
       elapsed: 0,
     });
@@ -2430,7 +2429,6 @@ export function CallQueueContent({
           }
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
           onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
@@ -2457,7 +2455,6 @@ export function CallQueueContent({
           }
           disposition={disposition}
           onDisposition={setDisposition}
-          onMute={() => setActiveCall((c) => (c ? { ...c, muted: !c.muted } : null))}
           onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))

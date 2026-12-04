@@ -29,6 +29,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   PHONE_REREGISTER_EVENT,
   setPhoneInCall,
+  setPhoneMuteControl,
+  setPhoneMuted,
   setPhoneState,
   setPhoneExtension,
 } from "@/lib/telephony/phone-status";
@@ -296,6 +298,17 @@ function RegisteredPhone({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wp.hangup]);
 
+  // The call screen's Mute and the floating bar's work this phone's microphone (phone-status.ts).
+  useEffect(() => {
+    setPhoneMuteControl(wp.setMuted);
+    return () => setPhoneMuteControl(null);
+  }, [wp.setMuted]);
+  const micMuted = !!call?.muted;
+  useEffect(() => {
+    setPhoneMuted(micMuted);
+    return () => setPhoneMuted(false);
+  }, [micMuted]);
+
   // And the other way: once a call this phone answered is over, tell the app.
   const wasConnected = useRef(false);
   useEffect(() => {
@@ -442,7 +455,6 @@ function RegisteredPhone({
       answeredAt,
       phase: "connected",
       view: isAgent ? "panel" : "minimized",
-      muted: false,
       held: false,
       elapsed: Math.max(0, Math.floor((Date.now() - Date.parse(answeredAt)) / 1000)),
     });

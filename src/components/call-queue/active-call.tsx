@@ -201,7 +201,9 @@ function AddPhoneRow({ onAdd }: { onAdd: (phone: string) => Promise<void> }) {
  * Flip this to true only once the provider exposes call control AND TelephonyProvider has the
  * methods to drive it; the buttons come back together.
  */
-// 2026-11-16: SkyCRM exposes call control (mute_calls, hold_calls, call_transfer, call_swaping,
+// 2026-12-04: Mute is the browser phone's own microphone (telephony/phone-status.ts), never a
+// request to the calling service.
+// 2026-11-16: SkyCRM exposes call control (hold_calls, call_transfer, call_swaping,
 // conf_hangup), so these are now real — see CallControls (call-controls.tsx) and
 // src/lib/telephony/call-control.ts. The agent-side "Whisper" placeholder is gone: whispering is
 // what a manager does to an agent's call, from Live Calls (call_monitor_api).
@@ -210,7 +212,6 @@ function ActiveCallContent({
   call,
   disposition,
   onDisposition,
-  onMute,
   onHold,
   onEnd,
   onSubmit,
@@ -222,7 +223,7 @@ function ActiveCallContent({
   onToggleRingingDetails,
   onMarkAnswered,
 }: CallControlProps) {
-  const { debtor, phase, muted, held, elapsed } = call;
+  const { debtor, phase, held, elapsed } = call;
   // The call ended without ever being answered (no answer, busy, switched off, failed). The
   // disposition opens with the outcomes that fit that case first.
   const notConnected = phase === "ended" && !call.answeredAt;
@@ -920,7 +921,7 @@ function ActiveCallContent({
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {phase === "connected" && (
               <>
-                <CallControls muted={muted} held={held} onMute={onMute} onHold={onHold} />
+                <CallControls held={held} onHold={onHold} />
 
                 {/* Dialpad */}
                 <div className="relative">

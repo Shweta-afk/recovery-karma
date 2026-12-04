@@ -111,7 +111,6 @@ export interface ActiveCall {
   /** While ringing: show the whole call screen (account details) instead of the slim bar. Off by
    *  default; the agent opens it with Expand (user, 2026-11-12). */
   expandRinging?: boolean;
-  muted: boolean;
   held: boolean;
   elapsed: number; // seconds
   /** Provider's id for this call leg, needed to correlate status and recordings. */
@@ -398,7 +397,6 @@ export interface CallControlProps {
   banner?: React.ReactNode;
   disposition: DispositionForm;
   onDisposition: (d: DispositionForm) => void;
-  onMute: () => void;
   onHold: () => void;
   onEnd: () => void;
   /** Saves the disposition. `override` fills fields in one click (the ringing row's "No answer

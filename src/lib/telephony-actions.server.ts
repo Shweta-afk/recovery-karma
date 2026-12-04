@@ -1616,7 +1616,7 @@ export const listCallTargets = createServerFn({ method: "POST" })
       );
   });
 
-/** Mute, hold, add a person (conference), swap, merge, transfer — on the caller's OWN live call.
+/** Hold, add a person (conference), swap, merge, transfer — on the caller's OWN live call.
  *  The extension and call direction come from the server (agents table + call ledger), never the
  *  browser; an added extension must be in the caller's company, and an added mobile number goes
  *  through the same do-not-call list and calling window as any dial. */
@@ -1626,8 +1626,6 @@ export const controlMyCall = createServerFn({ method: "POST" })
       .object({
         accessToken: tokenSchema,
         action: z.enum([
-          "mute",
-          "unmute",
           "hold",
           "resume",
           "add",

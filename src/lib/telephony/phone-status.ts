@@ -63,11 +63,45 @@ export function waitForPhone(ms: number): Promise<boolean> {
 let inCall = false;
 let idleSince = Date.now();
 export function setPhoneInCall(next: boolean): void {
-  if (inCall && !next) idleSince = Date.now();
+  if (next === inCall) return;
+  if (!next) idleSince = Date.now();
   inCall = next;
+  for (const l of listeners) l();
 }
 export function isPhoneInCall(): boolean {
   return inCall;
+}
+
+/** Muting happens on this computer's microphone, in the browser phone. Until 2026-12-04 the call
+ *  screen's Mute asked the calling service to mute, turned red on its "success", and the borrower
+ *  went on hearing the agent. Every mute button now goes through here and shows what the phone
+ *  reports, so "muted" always means the microphone is off. */
+let muted = false;
+let muteControl: ((muted: boolean) => boolean) | null = null;
+
+/** The browser phone registers how to mute itself (null when it goes away). */
+export function setPhoneMuteControl(fn: ((muted: boolean) => boolean) | null): void {
+  muteControl = fn;
+}
+/** The browser phone reports its real microphone state. */
+export function setPhoneMuted(next: boolean): void {
+  if (next === muted) return;
+  muted = next;
+  for (const l of listeners) l();
+}
+export function isPhoneMuted(): boolean {
+  return muted;
+}
+/** Mute or unmute the microphone. False: nothing was changed (no call on this browser's phone). */
+export function mutePhone(next: boolean): boolean {
+  return muteControl?.(next) ?? false;
+}
+/** Called whenever the phone's state, call or mute changes. Returns the unsubscribe. */
+export function subscribePhone(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /** Seconds the browser phone has been out of a call, or null when there is no ready phone on

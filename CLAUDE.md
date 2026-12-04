@@ -558,6 +558,12 @@ Rules pure in `telephony/abandon-rules.ts` (tested in `scripts/abandon-dial.test
 **Push to `main` outside calling hours (before 08:00 / after 20:00 IST) unless it is an urgent fix
 — a restart mid-shift drops dialer runs and holds calls.**
 
+**Mute = the browser phone's microphone (2026-12-04).** The call screen's Mute used to ask SkyCRM
+(`mute_calls`), turned red on its "success"/"queued", and the borrower still heard the agent. Every
+mute button now goes through `usePhoneMute` → `mutePhone` (`telephony/phone-status.ts`), which turns
+off the outgoing mic track and shows only what the phone reports. Don't use `mute_calls` again.
+Tested in `scripts/phone-mute.test.ts`. Hold still relies on SkyCRM's answer (`hold_calls`).
+
 ### Listen / Whisper / Barge (`call_monitor_api`) — status 2026-11-17
 
 Testers: no error, phone silent. Two changes: (1) the listener is now sent as `monitor_extention`

@@ -269,14 +269,16 @@ export class SipWebphone {
     if (this.session === s) this.teardownCall("ended");
   }
 
-  /** Mute/unmute the local mic by toggling the outbound audio track(s). */
-  setMuted(muted: boolean): void {
-    const pc = this.peerConnection();
-    if (!pc) return;
-    for (const sender of pc.getSenders()) {
-      if (sender.track && sender.track.kind === "audio") sender.track.enabled = !muted;
-    }
-    if (this.call) this.setCall({ ...this.call, muted });
+  /** Mute/unmute the local mic by toggling the outbound audio track(s). False when there is no
+   *  microphone track to change — the call is then NOT shown as muted. */
+  setMuted(muted: boolean): boolean {
+    const tracks = (this.peerConnection()?.getSenders() ?? [])
+      .map((s) => s.track)
+      .filter((t) => t?.kind === "audio");
+    if (!this.call || tracks.length === 0) return false;
+    for (const t of tracks) t!.enabled = !muted;
+    this.setCall({ ...this.call, muted });
+    return true;
   }
 
   /** DTMF keypad during a live call (IVR navigation, extension transfer). */

@@ -1,5 +1,5 @@
 // What the agent can do to the call they are on, through SkyCRM's call-control API (spec §15–20,
-// API_SKY.docx): mute, hold, add a third person (conference), transfer. Pure, so the requests can
+// API_SKY.docx): hold, add a third person (conference), transfer. Pure, so the requests can
 // be tested and shared by the server action; skycrm-provider.ts sends them.
 //
 // Conference = call_transfer to the third person (an extension or a mobile number), which rings
@@ -16,8 +16,6 @@
 export type CallDirection = "inbound" | "outbound";
 
 export type CallControlAction =
-  | "mute"
-  | "unmute"
   | "hold"
   | "resume"
   | "add" // ring a third person (conference or transfer starts here)
@@ -44,16 +42,6 @@ export function callControlRequest(
 ): CallControlRequest {
   const ext = ctx.agentExtension;
   switch (action) {
-    case "mute":
-    case "unmute":
-      return {
-        path: "mute_calls",
-        body: {
-          extension: ext,
-          direction: shortDirection(ctx.direction),
-          state: action === "mute" ? "yes" : "no",
-        },
-      };
     case "hold":
     case "resume":
       return {
