@@ -740,6 +740,15 @@ old charge never left a wallet (pre-wallet, or admin lookups not yet back-charge
 Kuber) are recorded `not_deducted` and lower what is still to bill by hand.
 **⚠️ NOT RUN — user, 2026-10-29: "dont refund anything".** The migration is live (empty table,
 new ledger scopes); no wallet, lookup or ledger row was changed. Don't run the script without asking.
+**A "found" with nothing in it is a not-found (2026-12-04).** Since 4 Nov ProfileX's Mobile → UAN
+answers `data.status "1"` with `uan: null` on ~half its lookups (1,782 in 45 days; Mobile → GST 4;
+no other service): shown "Found" with nothing to show and charged ₹5. `readProviderStatus` now
+maps a "1" whose `data` holds only envelope keys to "2" (UAN miss = ₹0). Tested in
+`scripts/profilex-billing.test.ts`. R & J Associates' 17 (₹85, 4 Nov–4 Dec, typed-in by their
+admin) were refunded to their company wallet on 2026-12-04 (user: "refund them if it is our
+issue"): `insights_charge_corrections` rows (source `typed`, old status/cost kept), lookups set to
+`2`/₹0, ledger `company_refund`. Other companies' ~1,230 empty UAN lookups (~₹6,000) were NOT
+refunded — ask before doing that. Unknown whether ProfileX bills us for these.
 **Charges report** (Reports → Insights → "Charges report", `components/profilex/charges-report.tsx`,
 server `insights-charges.server.ts`, pure `lib/profilex/charges-report.ts`): admins see every
 lookup their company paid for, managers only their own — found vs not found per service, each

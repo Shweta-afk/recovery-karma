@@ -91,8 +91,22 @@ describe("priceFor", () => {
 
 describe("readProviderStatus", () => {
   test("reads data.status, coercing to string", () => {
-    expect(readProviderStatus({ data: { status: 1 } })).toBe("1");
+    expect(readProviderStatus({ data: { status: 1, uan: "100762982346" } })).toBe("1");
     expect(readProviderStatus({ data: { status: "2" } })).toBe("2");
+  });
+
+  // Live Mobile → UAN reply, R & J Associates, 4 Dec 2026: "found" with no UAN. Was shown as
+  // Found with nothing in it and charged ₹5.
+  test('a "found" with nothing in it is a not-found', () => {
+    const empty = {
+      data: { uan: null, status: "1", message: "", statusCode: 200, transactionId: "t" },
+      status: "OK",
+      message: "Data Fetched Successfully",
+      success: true,
+    };
+    expect(readProviderStatus(empty)).toBe("2");
+    const full = { ...empty, data: { ...empty.data, uan: "100762982346" } };
+    expect(readProviderStatus(full)).toBe("1");
   });
 
   test("falls back to a top-level status", () => {
@@ -178,7 +192,7 @@ describe("readProviderStatus", () => {
     ).toBe("1");
     // A documented code always wins over the message.
     expect(readProviderStatus({ data: { status: 2 }, message: "Success" })).toBe("2");
-    expect(readProviderStatus({ data: { status: "1", x: null }, message: "Record found" })).toBe(
+    expect(readProviderStatus({ data: { status: "1", x: "v" }, message: "No record found" })).toBe(
       "1",
     );
   });
