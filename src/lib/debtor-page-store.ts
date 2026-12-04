@@ -33,6 +33,7 @@ import {
   type UploadedPortfolio,
 } from "./portfolio-store";
 import type { DPDBucket } from "./mock-debtors";
+import type { DispositionsUpdatedDetail } from "./disposition-store";
 import { queueStatusForOutcome, type CallOutcome, type QueueDebtor } from "./call-queue/types";
 import { errorText } from "./app-error";
 
@@ -47,6 +48,13 @@ const LIVE_EVENTS = [
   "dispositions-updated",
   INSIGHT_FLAGS_UPDATED,
 ];
+
+/** Every refresh of the call history fires dispositions-updated, including the ones that found
+ * nothing new. Reloading the lists for those was most of debtor_list's load (4 Dec 2026). */
+function affectsList(e: Event): boolean {
+  const detail = (e as CustomEvent<Partial<DispositionsUpdatedDetail> | null>).detail;
+  return detail?.listChanged !== false;
+}
 
 export type InsightFilterValue = "requested" | "traced" | "none";
 
@@ -492,7 +500,8 @@ export function useDebtorList(
       refreshDebtorFacets(query, dims).catch((e) => console.error("[debtor-list] facets", e));
     run();
     let t: ReturnType<typeof setTimeout> | undefined;
-    const onLive = () => {
+    const onLive = (e: Event) => {
+      if (!affectsList(e)) return;
       clearTimeout(t);
       t = setTimeout(run, 400);
     };
@@ -520,7 +529,8 @@ export function useDebtorList(
     };
     void run(getDebtorCount(query) === undefined);
     let t: ReturnType<typeof setTimeout> | undefined;
-    const onLive = () => {
+    const onLive = (e: Event) => {
+      if (!affectsList(e)) return;
       clearTimeout(t);
       t = setTimeout(() => void run(true), 400);
     };

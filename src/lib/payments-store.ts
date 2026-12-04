@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import { coalesced } from "./refresh-coalesce";
+import { coalesced, isFreshEnough } from "./refresh-coalesce";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
@@ -110,11 +110,16 @@ export function getPortfolioRecovered(portfolioId: string): {
 // used to start three at once, each paying the payments RLS cost (~300 ms) again.
 const runPaymentsRefresh = coalesced(refreshPaymentsNow);
 
-export function refreshPayments(): Promise<void> {
+let lastReadAt: number | null = null;
+
+/** `maxAgeMs`: skip the read if this tab did one more recently than that. */
+export function refreshPayments(opts: { maxAgeMs?: number } = {}): Promise<void> {
+  if (isFreshEnough(lastReadAt, opts.maxAgeMs, Date.now())) return Promise.resolve();
   return runPaymentsRefresh();
 }
 
 async function refreshPaymentsNow(): Promise<void> {
+  const startedAt = Date.now();
   // payments outgrows PostgREST's 1000-row cap, so it's paginated same as before. `debtors`
   // used to be a full-table read too (fetchDebtorsShared) purely to build a name/portfolio
   // lookup for whichever debtor each payment happens to reference — which meant downloading
@@ -223,6 +228,7 @@ async function refreshPaymentsNow(): Promise<void> {
       "[payments] localStorage quota exceeded — serving payments from memory only for this tab",
     );
   }
+  lastReadAt = startedAt;
   window.dispatchEvent(new CustomEvent("payments-updated"));
 }
 

@@ -1034,10 +1034,20 @@ profile on failure, `resolveSession` clears the user only when the session itsel
 signs out only on 401/403 (`isSessionGone`); `refreshDispositions` is coalesced (one read shared by
 concurrent callers, `refresh-coalesce.ts`, tested in `scripts/refresh-coalesce.test.ts`) and, after
 one full read per tab, re-reads only the last 3 h (`mergeRecent`), full every 10 min or on
-`{ full: true }`. `refreshPayments` is coalesced too. **Still open:** every query on `call_logs` /
-`payments` costs ~300 ms because the policies call `auth_client_debtor_ids()` (all ~149k company
-debtors) — an RLS rewrite, not done. And pushes to `main` on 1 Dec (15:07–18:06 IST) and 2 Dec
+`{ full: true }`. `refreshPayments` is coalesced too. And pushes to `main` on 1 Dec (15:07–18:06 IST) and 2 Dec
 (14:37 IST) were inside calling hours; see the deploy rule under Telephony.
+
+**Fewer, cheaper reads (2026-12-04).** Measured over 6.5 h: `debtor_list`, call_logs and payments
+reads were ~95% of listed database time, ~12 / 10 / 7 of them per saved call. Three causes, fixed:
+- `fetchAllRows` always asked for 4 pages; now one, and more only if it is full.
+- `dispositions-updated` carries `{ listChanged }`; `useDebtorList` ignores it when false (nothing a
+  debtor list shows changed — `noteListCalls`, refresh-coalesce.ts, tested). **After writing a call
+  log, call `refreshDispositions({ wrote: true })`** so the lists reload.
+- The call screen mounts up to 3× per call; it now reuses a read under a minute old (`maxAgeMs`).
+- `call_logs_select` / `payments_select` check the company by the row's AGENT, not by building the
+  whole company's borrower list (~60–90 ms → 2–16 ms):
+  `migrations/20261205_calls_payments_company_check_by_agent.sql`. **NOT LIVE as of 2026-12-04** —
+  apply outside calling hours, fingerprint before/after; rollback in `scripts/debug/`.
 
 ## Deactivating a user: erase the person, keep the work (user, 2026-11-21)
 
@@ -1877,13 +1887,8 @@ await saveDisposition({ ...data });
 
 ## Known cleanup opportunities (not yet done — flag if picking one up)
 
-- `src/lib/mock-debtors.ts` still carries a ~1,200-line `MOCK_DEBTORS` literal array that
-  nothing imports anymore (confirmed zero references outside the file) — dead weight. Its
-  _types and helpers_ from the same file (`Debtor`, `DPDBucket`, `bucketOf`, `BUCKET_META`,
-  `formatINR`) are very much alive and used everywhere — don't touch those, just the array.
-- `CallOutcome` + its label/color map is defined twice — `src/lib/disposition-store.ts` and
-  `src/lib/call-queue/types.ts` — identical unions, two sources of truth to keep in sync by
-  hand.
+- `src/lib/mock-debtors.ts` holds only types and helpers now (the mock array was deleted 2026-12-04).
+- `CallOutcome` lives in `call-queue/types.ts`; `disposition-store.ts` re-exports it.
 - **`bun run typecheck` is clean as of 2026-10-09** (0 errors) now that Supabase `Database`
   types are generated into `src/lib/database.types.ts` — it used to fail with ~313 `never`
   errors from the untyped client. Keep it at zero, and **regenerate the types after a migration**

@@ -96,6 +96,7 @@ import { exportCSV } from "@/lib/call-queue/mock-data";
 import { saveEscalation } from "@/lib/escalation-store";
 import { usePhoneHeld } from "@/lib/telephony/use-phone-mute";
 import { getPayments, refreshPayments } from "@/lib/payments-store";
+import { CALL_SCREEN_MAX_AGE_MS } from "@/lib/refresh-coalesce";
 import {
   getDispositions,
   isUuid,
@@ -233,8 +234,9 @@ function ActiveCallContent({
     const bump = () => setDispositionsTick((t) => t + 1);
     window.addEventListener("dispositions-updated", bump);
     window.addEventListener("payments-updated", bump);
-    refreshDispositions().catch(() => {});
-    refreshPayments().catch(() => {});
+    // This mounts again when the call connects and when it ends; one read serves all three.
+    refreshDispositions({ maxAgeMs: CALL_SCREEN_MAX_AGE_MS }).catch(() => {});
+    refreshPayments({ maxAgeMs: CALL_SCREEN_MAX_AGE_MS }).catch(() => {});
     return () => {
       window.removeEventListener("dispositions-updated", bump);
       window.removeEventListener("payments-updated", bump);

@@ -3,23 +3,22 @@ import { supabase } from "./supabase";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
-import { coalesced, mergeRecent, needsFullRefresh, RECENT_WINDOW_MS } from "./refresh-coalesce";
+import {
+  coalesced,
+  isFreshEnough,
+  mergeRecent,
+  needsFullRefresh,
+  noteListCalls,
+  RECENT_WINDOW_MS,
+} from "./refresh-coalesce";
+import { refreshPayments } from "./payments-store";
 // Type-only (erased) — the valid call_logs.outcome union, shared with fetch-debtors.
 import type { CallLogOutcome } from "./fetch-debtors";
-import type { DialMode } from "./call-queue/types";
+import type { CallOutcome, DialMode } from "./call-queue/types";
 import { addDoNotCall, reportDisposition, syncCallLogTalkTime } from "./telephony-actions.server";
 import { getAccessToken } from "./access-token";
 
-export type CallOutcome =
-  | "paid"
-  | "partial_paid"
-  | "promised"
-  | "refused"
-  | "no_answer"
-  | "callback"
-  | "voicemail"
-  | "dispute"
-  | "settlement";
+export type { CallOutcome };
 
 /** Manager-assigned call tone/QA tag — the actual point of Call Audit. Outcome says what
  * happened on the call; sentiment says how the debtor was treated and how it went. Manual only
@@ -136,13 +135,28 @@ export function getDispositions(): DispositionRecord[] {
 let lastFullAt: number | null = null;
 let lastFullUser: string | null = null;
 let fullRequested = false;
+let lastReadAt: number | null = null;
+// What the debtor lists last saw of each call, and whether this tab has just written one.
+let listCalls: Map<string, string> | null = null;
+let wroteCall = false;
+
+/** `dispositions-updated` detail: false = no call changed in a way the debtor lists show. */
+export interface DispositionsUpdatedDetail {
+  listChanged: boolean;
+}
 
 const runRefresh = coalesced(refreshDispositionsNow);
 
 /** Re-reads call_logs into the cache. Concurrent calls share one read; `full: true` for a change
- * to rows older than a few hours (they are otherwise picked up by the next 10-minute full read). */
-export function refreshDispositions(opts: { full?: boolean } = {}): Promise<void> {
+ * to rows older than a few hours (they are otherwise picked up by the next 10-minute full read).
+ * `wrote: true` after saving or changing a call: the debtor lists reload whatever the read finds.
+ * `maxAgeMs`: skip the read if this tab did one more recently than that. */
+export function refreshDispositions(
+  opts: { full?: boolean; wrote?: boolean; maxAgeMs?: number } = {},
+): Promise<void> {
   if (opts.full) fullRequested = true;
+  if (opts.wrote) wroteCall = true;
+  if (isFreshEnough(lastReadAt, opts.maxAgeMs, Date.now())) return Promise.resolve();
   return runRefresh();
 }
 
@@ -367,7 +381,12 @@ async function refreshDispositionsNow(): Promise<void> {
       "[dispositions] localStorage quota exceeded — serving dispositions from memory only for this tab",
     );
   }
-  window.dispatchEvent(new CustomEvent("dispositions-updated"));
+  lastReadAt = now;
+  const noted = noteListCalls(listCalls, disps, full);
+  listCalls = noted.known;
+  const detail: DispositionsUpdatedDetail = { listChanged: noted.changed || wroteCall };
+  wroteCall = false;
+  window.dispatchEvent(new CustomEvent("dispositions-updated", { detail }));
 }
 
 export async function saveDisposition(d: DispositionRecord): Promise<void> {
@@ -454,6 +473,8 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
       received_at: paymentReceivedAt(d.paidDate, d.time),
     });
     if (payErr) throw payErr;
+    // The call screen no longer re-reads payments every time it opens, so show this one now.
+    void refreshPayments().catch(() => {});
   }
 
   // Every call, with or without an id: without one the server finds the agent's latest call to
@@ -461,7 +482,7 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
   void mirrorToProvider(d);
   if (d.doNotCall) await markDoNotCall(d, isAdHoc);
   if (d.providerCallId) await copyTalkTime(d.providerCallId);
-  await refreshDispositions();
+  await refreshDispositions({ wrote: true });
 }
 
 /** Fill duration_seconds from the call ledger. The saved row must already exist. Never fails the
@@ -537,7 +558,7 @@ export async function saveCallLog(r: {
     raw_notes: r.notes ?? null,
   });
   if (error) throw error;
-  await refreshDispositions();
+  await refreshDispositions({ wrote: true });
 }
 
 export function getAgentDispositions(agentId: string): DispositionRecord[] {
