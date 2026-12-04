@@ -3,18 +3,29 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { SipWebphone } from "../src/lib/telephony/webrtc/sip-webphone";
 import {
+  holdPhone,
+  isPhoneHeld,
   isPhoneMuted,
   mutePhone,
-  setPhoneMuteControl,
+  setPhoneControls,
+  setPhoneHeld,
   setPhoneMuted,
   subscribePhone,
 } from "../src/lib/telephony/phone-status";
 
-function phoneOnCall(tracks: { kind: string; enabled: boolean }[]) {
+function phoneOnCall(
+  tracks: { kind: string; enabled: boolean }[],
+  speaker = {} as HTMLAudioElement,
+) {
   const phone = new SipWebphone(
     {} as ConstructorParameters<typeof SipWebphone>[0],
-    { onCall: (c) => setPhoneMuted(!!c?.muted) },
-    {} as HTMLAudioElement,
+    {
+      onCall: (c) => {
+        setPhoneMuted(!!c?.muted);
+        setPhoneHeld(!!c?.held);
+      },
+    },
+    speaker,
   );
   const inner = phone as unknown as { session: unknown; call: unknown };
   inner.session = {
@@ -23,13 +34,18 @@ function phoneOnCall(tracks: { kind: string; enabled: boolean }[]) {
     },
   };
   inner.call = { id: "1", state: "connected", muted: false };
-  setPhoneMuteControl((m) => phone.setMuted(m));
+  setPhoneControls({
+    setMuted: (m) => phone.setMuted(m),
+    setHeld: (h) => phone.setHeld(h),
+    sendDtmf: (k) => phone.sendDtmf(k),
+  });
   return phone;
 }
 
 afterEach(() => {
-  setPhoneMuteControl(null);
+  setPhoneControls(null);
   setPhoneMuted(false);
+  setPhoneHeld(false);
 });
 
 describe("mute", () => {
@@ -53,5 +69,28 @@ describe("mute", () => {
     phoneOnCall([]);
     expect(mutePhone(true)).toBe(false);
     expect(isPhoneMuted()).toBe(false);
+  });
+});
+
+describe("hold", () => {
+  test("silences both sides, and a call muted before the hold is still muted after it", () => {
+    const mic = { kind: "audio", enabled: true };
+    const speaker = { muted: false } as HTMLAudioElement;
+    phoneOnCall([mic], speaker);
+    expect(holdPhone(true)).toBe(true);
+    expect([mic.enabled, speaker.muted, isPhoneHeld()]).toEqual([false, true, true]);
+    mutePhone(true);
+    expect(holdPhone(false)).toBe(true);
+    expect([mic.enabled, speaker.muted, isPhoneHeld()]).toEqual([false, false, false]);
+    mutePhone(false);
+    expect(mic.enabled).toBe(true);
+  });
+
+  test("unmuting during a hold does not let the borrower hear the agent", () => {
+    const mic = { kind: "audio", enabled: true };
+    phoneOnCall([mic]);
+    holdPhone(true);
+    mutePhone(false);
+    expect(mic.enabled).toBe(false);
   });
 });

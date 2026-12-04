@@ -22,7 +22,8 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { errorText } from "@/lib/app-error";
 import { getAccessToken } from "@/lib/access-token";
-import { usePhoneMute } from "@/lib/telephony/use-phone-mute";
+import { holdPhone } from "@/lib/telephony/phone-status";
+import { usePhoneHeld, usePhoneMute } from "@/lib/telephony/use-phone-mute";
 import { controlMyCall, listCallTargets } from "@/lib/telephony-actions.server";
 
 type Action =
@@ -46,16 +47,14 @@ interface Target {
 type Stage =
   { kind: "idle" } | { kind: "adding"; label: string } | { kind: "conference"; label: string };
 
-export function CallControls({
-  held,
-  onHold,
-}: {
-  held: boolean;
-  /** Flip the call's held flag after SkyCRM confirms. */
-  onHold: () => void;
-}) {
+export function CallControls() {
   // Mute is the agent's own microphone, not a request to the calling service (phone-status.ts).
   const { muted, toggle: toggleMute } = usePhoneMute();
+  // Hold happens on this computer first (microphone and speaker off), so it works whatever the
+  // calling service answers. The service is asked too, so the borrower hears hold music.
+  const phoneHeld = usePhoneHeld();
+  const [serviceHeld, setServiceHeld] = useState(false);
+  const held = phoneHeld || serviceHeld;
   const [busy, setBusy] = useState<Action | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -65,6 +64,7 @@ export function CallControls({
   const run = async (
     action: Action,
     extra: { targetExtension?: string; targetNumber?: string } = {},
+    failed: string | null = "That didn't work on the call",
   ) => {
     setBusy(action);
     try {
@@ -72,7 +72,8 @@ export function CallControls({
         data: { accessToken: await getAccessToken(), action, ...extra },
       });
     } catch (e) {
-      toast.error(errorText(e, "That didn't work on the call"));
+      if (failed) toast.error(errorText(e, failed));
+      else console.warn(`[call-control] ${action}:`, e);
       return null;
     } finally {
       setBusy(null);
@@ -93,6 +94,9 @@ export function CallControls({
   const add = async (extra: { targetExtension?: string; targetNumber?: string }, label: string) => {
     const r = await run("add", extra);
     if (!r) return;
+    // The agent now talks to the added person.
+    holdPhone(false);
+    setServiceHeld(false);
     setPickerOpen(false);
     setNumber("");
     setStage({ kind: "adding", label: r.targetLabel || label });
@@ -100,6 +104,22 @@ export function CallControls({
       description:
         "The borrower waits while you speak to them. Then Merge, Swap, Cancel or Transfer.",
     });
+  };
+
+  const toggleHold = async () => {
+    if (!held) {
+      if (!holdPhone(true)) {
+        toast.error("Could not hold the call — there is no call on this phone");
+        return;
+      }
+      if (await run("hold", {}, null)) setServiceHeld(true);
+      else toast("On hold — the borrower hears silence, not music");
+      return;
+    }
+    holdPhone(false);
+    const resumed = await run("resume", {}, null);
+    if (resumed || !serviceHeld) setServiceHeld(false);
+    else toast.error("The borrower is still on hold music — press Resume again");
   };
 
   const spin = (a: Action) => busy === a && <Loader2 className="h-3.5 w-3.5 animate-spin" />;
@@ -121,9 +141,7 @@ export function CallControls({
         variant={held ? "default" : "outline"}
         className={cn("gap-1 h-8", held && "bg-amber-500/80 text-white")}
         disabled={anyBusy}
-        onClick={async () => {
-          if (await run(held ? "resume" : "hold")) onHold();
-        }}
+        onClick={() => void toggleHold()}
       >
         {spin(held ? "resume" : "hold") || <PauseCircle className="h-3.5 w-3.5" />}
         {held ? "Resume" : "Hold"}

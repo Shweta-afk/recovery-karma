@@ -7,7 +7,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { todayIstKey } from "@/lib/date-filter";
-import { getDueReminders, markReminderNotified, refreshReminders } from "@/lib/reminder-store";
+import {
+  FOLLOW_UP,
+  getDueReminders,
+  markReminderNotified,
+  refreshReminders,
+} from "@/lib/reminder-store";
 
 const CHECK_MS = 60_000;
 const REFRESH_EVERY = 5; // checks (≈ 5 minutes) between re-reading reminders from the database
@@ -38,14 +43,21 @@ export function CallbackReminders({ profileRoute }: { profileRoute?: "/dashboard
       for (const r of getDueReminders(me, todayIstKey(), istHHMM())) {
         if (shown.has(r.id)) continue;
         shown.add(r.id);
-        const title = r.kind === "callback" ? "Callback due now" : "Payment promise due";
+        // "Create Follow-up" saves a callback reminder whose message is the person's own note.
+        const note = r.message.startsWith(FOLLOW_UP) ? r.message.slice(FOLLOW_UP.length) : null;
+        const title =
+          note !== null
+            ? "Follow-up due now"
+            : r.kind === "callback"
+              ? "Callback due now"
+              : "Payment promise due";
         const when = r.dueTime ? ` at ${r.dueTime.slice(0, 5)}` : "";
         toast(title, {
           id: `reminder-${r.id}`,
           icon: "🔔",
           duration: Infinity,
           closeButton: true,
-          description: `${r.debtorName || "Borrower"}${r.phone ? ` · ${r.phone}` : ""} — due ${r.dueDate}${when}`,
+          description: `${r.debtorName || "Borrower"}${r.phone ? ` · ${r.phone}` : ""} — due ${r.dueDate}${when}${note ? `. ${note}` : ""}`,
           action:
             profileRoute && r.debtorId
               ? {

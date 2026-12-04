@@ -29,7 +29,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   PHONE_REREGISTER_EVENT,
   setPhoneInCall,
-  setPhoneMuteControl,
+  setPhoneControls,
+  setPhoneHeld,
   setPhoneMuted,
   setPhoneState,
   setPhoneExtension,
@@ -298,11 +299,16 @@ function RegisteredPhone({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wp.hangup]);
 
-  // The call screen's Mute and the floating bar's work this phone's microphone (phone-status.ts).
+  // The call screen's Mute and keypad, and the floating bar's Mute, work this phone (phone-status.ts).
   useEffect(() => {
-    setPhoneMuteControl(wp.setMuted);
-    return () => setPhoneMuteControl(null);
-  }, [wp.setMuted]);
+    setPhoneControls({ setMuted: wp.setMuted, setHeld: wp.setHeld, sendDtmf: wp.sendDtmf });
+    return () => setPhoneControls(null);
+  }, [wp.setMuted, wp.setHeld, wp.sendDtmf]);
+  const onHold = !!call?.held;
+  useEffect(() => {
+    setPhoneHeld(onHold);
+    return () => setPhoneHeld(false);
+  }, [onHold]);
   const micMuted = !!call?.muted;
   useEffect(() => {
     setPhoneMuted(micMuted);
@@ -455,7 +461,6 @@ function RegisteredPhone({
       answeredAt,
       phase: "connected",
       view: isAgent ? "panel" : "minimized",
-      held: false,
       elapsed: Math.max(0, Math.floor((Date.now() - Date.parse(answeredAt)) / 1000)),
     });
     if (isAgent && !window.location.pathname.startsWith("/dashboard/call-queue")) {

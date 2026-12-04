@@ -13,6 +13,7 @@ import {
   ListOrdered,
 } from "lucide-react";
 import { toast } from "sonner";
+import { saveDispositionKeepingIt } from "@/lib/save-disposition";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -70,13 +71,11 @@ import {
   type Escalation,
 } from "@/lib/escalation-store";
 import {
-  saveDisposition,
   refreshDispositions,
   type DispositionRecord,
   type CallOutcome as StoredOutcome,
 } from "@/lib/disposition-store";
-import { saveReminder, type Reminder } from "@/lib/reminder-store";
-import { buildDispositionSms } from "@/lib/sms-templates";
+import { commitmentDateProblem } from "@/lib/commitment-date";
 import {
   createAdHocDebtor,
   getPortfolios,
@@ -505,7 +504,6 @@ function ManagerQueuePage() {
       debtor,
       phase: "ringing",
       view: "panel",
-      held: false,
       elapsed: 0,
     });
     setDisposition(EMPTY_DISPOSITION);
@@ -547,19 +545,31 @@ function ManagerQueuePage() {
       toast.error("Enter the amount paid now");
       return;
     }
-    // A PTP, balance or callback date in the past (e.g. 11 Sep typed for 9 Nov) lands straight
-    // in "overdue" and escalates; refuse it here — the date picker blocks it too.
+    // A date in the past lands straight in "overdue" and escalates; one typed with a wrong year
+    // never comes due.
     {
-      const due =
+      const problem = commitmentDateProblem(
         disposition.outcome === "promised" || disposition.outcome === "partial_paid"
           ? disposition.ptpDate
           : disposition.outcome === "callback"
             ? disposition.callbackDate
-            : "";
-      if (due && due < todayIstKey()) {
-        toast.error("That date is in the past — pick today or a later date");
+            : disposition.outcome === "settlement"
+              ? disposition.settlementDate
+              : "",
+      );
+      if (problem) {
+        toast.error(problem);
         return;
       }
+    }
+    const settlementAmount =
+      disposition.outcome === "settlement"
+        ? parseFloat(disposition.settlementAmount.replace(/,/g, "")) || undefined
+        : undefined;
+    const owed = activeCall?.debtor.loanAmount ?? 0;
+    if (settlementAmount && owed > 0 && settlementAmount > owed) {
+      toast.error(`The settlement can't be more than the ${formatINR(owed)} owed`);
+      return;
     }
     if (activeCall) {
       const debtor = activeCall.debtor;
@@ -579,11 +589,13 @@ function ManagerQueuePage() {
         ptpDate: disposition.ptpDate || undefined,
         ptpTime: disposition.ptpTime || undefined,
         // Only meaningful on a callback; the escalation chain reads these to know when a
-        // promised call-back was due (see ptp-escalation-store.ts).
+        // promised call-back was due.
         callbackDate: disposition.callbackDate || undefined,
         callbackTime: disposition.callbackTime || undefined,
         paidAmount: disposition.paidAmount ? parseFloat(disposition.paidAmount) : undefined,
         paidRef: disposition.paidRef || undefined,
+        settlementAmount,
+        settlementDate: disposition.settlementDate || undefined,
         loanAmount: debtor.loanAmount,
         dpd: debtor.dpd,
         dialMode: activeCall.dialMode ?? "single",
@@ -592,49 +604,17 @@ function ManagerQueuePage() {
         providerCallId: activeCall.providerCallId,
         time: now.toISOString(),
       };
-      saveDisposition(record).catch((e) =>
-        toast.error(errorText(e, "Failed to save call outcome")),
-      );
-      if (activeEscalationId) {
-        resolveEscalation(activeEscalationId).catch((e) =>
-          toast.error(errorText(e, "Failed to resolve escalation")),
-        );
-      }
-
-      // PTP / callback: SMS the debtor and set a reminder, same as the agent-side Call Queue —
-      // the shared call modal now previews this SMS before Save & Close, so it has to actually
-      // happen here too or the preview would be a lie.
-      // A partial payment with a balance date is a PTP for the balance.
-      const balanceDue = disposition.outcome === "partial_paid" && !!disposition.ptpDate;
-      if (disposition.outcome === "promised" || disposition.outcome === "callback" || balanceDue) {
-        const isPTP = disposition.outcome !== "callback";
-        const dueDate = isPTP ? disposition.ptpDate : disposition.callbackDate;
-        const dueTime = isPTP ? disposition.ptpTime : disposition.callbackTime;
-        const amt = disposition.ptpAmount ? formatINR(parseFloat(disposition.ptpAmount)) : "";
-        const sms = buildDispositionSms(disposition.outcome, debtor.name, disposition);
-        if (sms) toast.success(`SMS sent to ${debtor.name}`, { description: sms });
-
-        if (dueDate) {
-          const reminder: Reminder = {
-            id: crypto.randomUUID(),
-            agentId: managerId,
-            debtorId: debtor.id,
-            debtorName: debtor.name,
-            phone: debtor.phone,
-            kind: isPTP ? "ptp" : "callback",
-            amount: disposition.ptpAmount ? parseFloat(disposition.ptpAmount) : undefined,
-            dueDate,
-            dueTime: dueTime || undefined,
-            message: isPTP
-              ? `PTP due — ${debtor.name} promised ${amt} for ${dueDate}${dueTime ? ` at ${dueTime}` : ""}`
-              : `Callback due — ${debtor.name} on ${dueDate}${dueTime ? ` at ${dueTime}` : ""}`,
-            createdAt: now.toISOString(),
-          };
-          saveReminder(reminder).catch((e) => toast.error(errorText(e, "Failed to save reminder")));
+      const escalationId = activeEscalationId;
+      const savedAs =
+        OUTCOME_META[record.outcome as keyof typeof OUTCOME_META]?.label ?? record.outcome;
+      void saveDispositionKeepingIt(record, () => {
+        toast.success(`Call logged — ${savedAs}`);
+        if (escalationId) {
+          resolveEscalation(escalationId).catch((e) =>
+            toast.error(errorText(e, "Failed to resolve escalation")),
+          );
         }
-      } else {
-        toast.success(`Call logged — ${disposition.outcome}`);
-      }
+      });
     }
     setActiveCall(null);
     setActiveEscalationId(null);
@@ -688,7 +668,6 @@ function ManagerQueuePage() {
           call={activeCall}
           disposition={disposition}
           onDisposition={setDisposition}
-          onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
           }
@@ -708,7 +687,6 @@ function ManagerQueuePage() {
           call={activeCall}
           disposition={disposition}
           onDisposition={setDisposition}
-          onHold={() => setActiveCall((c) => (c ? { ...c, held: !c.held } : null))}
           onMarkAnswered={() =>
             setActiveCall((c) => (c && c.phase === "ringing" ? { ...c, phase: "connected" } : c))
           }

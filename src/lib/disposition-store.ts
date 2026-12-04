@@ -54,6 +54,9 @@ export interface DispositionRecord {
    * counting callbacks. Requires migrations/20260827_case_escalations.sql. */
   callbackDate?: string;
   callbackTime?: string;
+  /** A settlement agreed on the call; saved as a proposal for the manager (save-disposition.ts). */
+  settlementAmount?: number;
+  settlementDate?: string;
   paidAmount?: number;
   paidRef?: string; // already folded into `notes` by the caller before saving — not read back
   loanAmount?: number;
@@ -425,7 +428,9 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
     console.warn("[dispositions] full insert refused, saving core fields only:", error.message);
     ({ error } = await supabase.from("call_logs").insert(core as never));
   }
-  if (error) throw error;
+  // 23505 = this call log is already there (a retried save): carry on with the rest of it. The
+  // payment below can't double either — payments_skip_duplicate_agent drops an identical one.
+  if (error && error.code !== "23505") throw error;
 
   // Financial audit trail — separate from the call log so payments reporting has its own
   // real table, matching the schema's original intent.
@@ -734,21 +739,6 @@ export function computeCaseFollowups(
   return rows.sort((a, b) => a.daysLeft - b.daysLeft);
 }
 
-/** One agent's open commitments — feeds step 1 of the escalation chain. */
-export function getCaseFollowups(agentId: string): CaseFollowup[] {
-  return computeCaseFollowups(getAgentDispositions(agentId), getDispositions());
-}
-
-/** Every commitment across a manager's team — feeds step 2. */
-export function getTeamCaseFollowups(agentIds: string[]): CaseFollowup[] {
-  const idSet = new Set(agentIds);
-  const all = getDispositions();
-  return computeCaseFollowups(
-    all.filter((d) => idSet.has(d.agentId)),
-    all,
-  );
-}
-
 /** Shared by getPtpFollowups (one agent) and getTeamPtpFollowups (a manager's whole team) —
  * the "still open" logic (only the latest disposition per debtor counts) doesn't change based
  * on whose calls are being looked at. */
@@ -795,7 +785,7 @@ export function getPtpFollowups(agentId: string): PtpFollowup[] {
 }
 
 /** Same as getPtpFollowups but across every agent on a manager's team — feeds the manager-side
- * half of the PTP miss-escalation chain (see ptp-escalation-store.ts), which needs to know
+ * half of the PTP miss-escalation chain, which needs to know
  * about overdue PTPs regardless of which of the manager's agents logged them. */
 export function getTeamPtpFollowups(agentIds: string[]): PtpFollowup[] {
   const idSet = new Set(agentIds);

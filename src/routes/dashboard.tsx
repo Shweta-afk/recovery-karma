@@ -7,6 +7,7 @@ import { CallSessionProvider } from "@/lib/call-session";
 import { GlobalCallBar } from "@/components/global-call-bar";
 import { ManualDialDock } from "@/components/manual-dial-dock";
 import { CallbackReminders } from "@/components/callback-reminders";
+import { UnsavedOutcomes } from "@/components/unsaved-outcomes";
 import { IncomingCallPopup } from "@/components/incoming-call-popup";
 import { BrowserPhone } from "@/components/telephony/browser-phone";
 
@@ -35,6 +36,7 @@ function DashboardLayout() {
       <ManualDialDock />
       <BrowserPhone />
       <CallbackReminders profileRoute="/dashboard/debtors" />
+      <UnsavedOutcomes />
     </CallSessionProvider>
   );
 }

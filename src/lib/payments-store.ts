@@ -58,6 +58,8 @@ export interface SettlementRecord {
   proposedAmount: number;
   waiverPct: number;
   status: SettlementStatus;
+  /** The proposer's email. */
+  requestedById?: string;
   requestedByName: string;
   approvedByName?: string;
   notes: string;
@@ -288,6 +290,7 @@ export async function refreshSettlements(): Promise<void> {
       proposedAmount: proposed,
       waiverPct: original > 0 ? Math.round(((original - proposed) / original) * 100) : 0,
       status: r.status as SettlementStatus,
+      requestedById: r.requested_by ? agentById.get(r.requested_by)?.email : undefined,
       requestedByName: (r.requested_by ? agentById.get(r.requested_by)?.name : undefined) ?? "—",
       approvedByName: r.approved_by ? agentById.get(r.approved_by)?.name : undefined,
       notes: r.agent_notes ?? "",

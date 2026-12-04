@@ -242,7 +242,6 @@ export function ManualDialDock() {
       // side, so the agent sees the borrower's loan details while it rings — the same screen a
       // Call Queue call gets.
       view: account && onAgentSide ? "panel" : "minimized",
-      held: false,
       elapsed: 0,
     });
     singleCall.dial(debtor, {

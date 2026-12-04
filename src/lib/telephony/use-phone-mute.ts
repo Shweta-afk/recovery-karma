@@ -1,7 +1,7 @@
 // The one mute every call screen uses: the browser phone's real microphone (phone-status.ts).
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { isPhoneMuted, mutePhone, subscribePhone } from "./phone-status";
+import { isPhoneHeld, isPhoneMuted, mutePhone, subscribePhone } from "./phone-status";
 
 export function usePhoneMute(): { muted: boolean; toggle: () => void } {
   const muted = useSyncExternalStore(subscribePhone, isPhoneMuted, () => false);
@@ -11,4 +11,9 @@ export function usePhoneMute(): { muted: boolean; toggle: () => void } {
     }
   };
   return { muted, toggle };
+}
+
+/** Whether the call is on hold on this computer. */
+export function usePhoneHeld(): boolean {
+  return useSyncExternalStore(subscribePhone, isPhoneHeld, () => false);
 }

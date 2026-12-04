@@ -2,7 +2,10 @@
 // their own "My Queue". Backed by Supabase's `escalations` table, joined against debtors/
 // portfolios/agents at read time for display fields (no denormalized snapshot to keep in sync).
 
-import { supabase, getMyAgentRow } from "./supabase";
+import { supabase } from "./supabase";
+import { getAccessToken } from "./access-token";
+import { escalateToManager } from "./case-actions.server";
+import { isUuid } from "./disposition-store";
 import type { QueueStatus } from "./call-queue/types";
 
 export type EscalationPriority = "normal" | "urgent" | "critical";
@@ -151,24 +154,22 @@ export async function refreshEscalations(): Promise<void> {
   window.dispatchEvent(new CustomEvent("escalations-updated"));
 }
 
+/** Tells the manager; a borrower with an account also goes in the manager's Escalations list. */
 export async function saveEscalation(
-  e: Omit<Escalation, "id" | "createdAt" | "resolved">,
+  e: Pick<Escalation, "reason" | "priority" | "notes"> & {
+    debtor: { id: string; name: string; phone: string };
+  },
 ): Promise<void> {
-  const { data: agentRows } = await supabase.from("agents").select("id, email");
-  const idByEmail = new Map((agentRows ?? []).map((a) => [a.email, a.id]));
-  const agentUuid = idByEmail.get(e.agentId);
-  if (!agentUuid) throw new Error(`No agent account found for ${e.agentId}`);
-
-  const me = await getMyAgentRow();
-  const { error } = await supabase.from("escalations").insert({
-    client_id: me?.client_id,
-    debtor_id: e.debtor.id,
-    reason: e.reason,
-    priority: e.priority,
-    notes: e.notes,
-    agent_id: agentUuid,
+  await escalateToManager({
+    data: {
+      accessToken: await getAccessToken(),
+      debtorId: isUuid(e.debtor.id) ? e.debtor.id : undefined,
+      contact: [e.debtor.name, e.debtor.phone].filter(Boolean).join(" · ").slice(0, 120),
+      reason: e.reason,
+      priority: e.priority,
+      notes: e.notes.slice(0, 2000),
+    },
   });
-  if (error) throw error;
   await refreshEscalations();
 }
 

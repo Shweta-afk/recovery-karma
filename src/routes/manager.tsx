@@ -1,4 +1,5 @@
 import { CallbackReminders } from "@/components/callback-reminders";
+import { UnsavedOutcomes } from "@/components/unsaved-outcomes";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
 import { CallSessionProvider } from "@/lib/call-session";
@@ -68,7 +69,6 @@ function ManagerLayout() {
         <ManualDialDock />
         <BrowserPhone />
         <CallbackReminders />
-        <CallbackReminders />
       </CallSessionProvider>
     );
   }
@@ -91,6 +91,8 @@ function ManagerLayout() {
       {/* Always-available manual dialer, bottom-left — see manual-dial-dock.tsx. */}
       <ManualDialDock />
       <BrowserPhone />
+      <CallbackReminders profileRoute="/dashboard/debtors" />
+      <UnsavedOutcomes />
     </CallSessionProvider>
   );
 }

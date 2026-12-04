@@ -126,7 +126,7 @@ biggest one), `disposition-store.ts` (call_logs — also backs the Calls tab on 
 profiles, Call Audit, and the IVR tab on Messages), `payments-store.ts`
 (payments + settlement_requests), `messages-store.ts`, `team-store.ts` (agents/teams),
 `client-store.ts`, `escalation-store.ts`, `notification-store.ts`, `org-settings-store.ts`,
-`ptp-escalation-store.ts`, `reminder-store.ts`, `retention-store.ts`,
+`reminder-store.ts`, `retention-store.ts`,
 `mapping-template-store.ts` (CSV column-mapping templates).
 
 **Pure helper modules** in `src/lib/` that are NOT stores and hold no cache — import freely:
@@ -562,7 +562,21 @@ Rules pure in `telephony/abandon-rules.ts` (tested in `scripts/abandon-dial.test
 (`mute_calls`), turned red on its "success"/"queued", and the borrower still heard the agent. Every
 mute button now goes through `usePhoneMute` → `mutePhone` (`telephony/phone-status.ts`), which turns
 off the outgoing mic track and shows only what the phone reports. Don't use `mute_calls` again.
-Tested in `scripts/phone-mute.test.ts`. Hold still relies on SkyCRM's answer (`hold_calls`).
+Tested in `scripts/phone-mute.test.ts`. Hold (`hold_calls`) also turns the mic off. The call screen's
+Dialpad sends real DTMF through the same phone (`sendPhoneKey`); before 2026-12-04 it sent nothing.
+
+**No pretend successes (2026-12-04).** Buttons that only showed a message are gone (user: no SMS is
+linked to SamvadX; Send Pay Link stays removed) or made real: Share Details (text to copy/email),
+Settlement, Create Follow-up (a `callback` reminder whose message starts `FOLLOW_UP`), Escalate.
+`scripts/no-pretend-buttons.test.ts` guards this.
+- **Call outcomes**: `saveDispositionKeepingIt` keeps the form in localStorage (`outcome-outbox.ts`)
+  until the log, its reminder (`reminderFor`) and settlement proposal are all saved; retried every
+  minute and on the next sign-in (`UnsavedOutcomes`). All three reuse the call's own id, so retries
+  can't double. Managers' pages never showed reminder popups before this (only the team picker did).
+- **Settlements** (`case-actions.server.ts`): the button or a Settlement outcome with an amount
+  writes `settlement_requests` and tells the manager, who approves/rejects in Payments → Settlements.
+- **Hold** = microphone and speaker off in the browser phone (`holdPhone`); `hold_calls` is only
+  asked for the borrower's hold music.
 
 ### Listen / Whisper / Barge (`call_monitor_api`) — status 2026-11-17
 
@@ -1159,14 +1173,13 @@ sticky until a later Paid / Partially Paid / Settlement. Any Partially Paid ends
 
 ## Escalations cover any dated commitment, not just PTPs
 
-`src/lib/ptp-escalation-store.ts` (name kept; so is the `ptp_escalations` table and its
-`ptp_date` column — read them as "commitment" and "due date"). Missed commitment → the agent's
-manager; still unresolved the next calendar day → every admin. Still client-side and
-opportunistic on dashboard load; there is no cron.
-
-`escalateMissedCasesToManager` / `escalateMissedCasesToAdmin` take `CaseFollowup[]` from
-`getCaseFollowups` / `getTeamCaseFollowups` (disposition-store), which covers PTPs **and**
-callbacks. "Open" means the latest disposition per debtor still is that commitment.
+Sent by the server every 10 minutes, 09:00–20:00 IST (`case-alerts.server.ts`, never from a dev
+server; rules in `case-recipients.ts`, tested in `scripts/case-alerts.test.ts`). Missed commitment →
+the account's manager (the admins if that manager has left); still open the next day → every admin.
+Until 2026-12-04 browsers did it and admins were never told: a manager can't read admins' `agents`
+rows. Never look people up by role from the browser. SQL `missed_commitments()` decides what is
+missed (last 7 days, live portfolios); it mirrors `effectiveDisposition` / `computeCaseFollowups` —
+change them together. `ptp_escalations`: read `ptp_date` as "due date".
 
 The dedupe key is `UNIQUE(debtor_id, ptp_date, level, case_type)`. **`case_type` is
 load-bearing** — without it a PTP and a callback due on the same date for the same debtor

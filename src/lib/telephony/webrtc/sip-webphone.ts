@@ -42,6 +42,8 @@ export interface WebphoneCall {
   remote: string;
   state: WebphoneCallState;
   muted: boolean;
+  /** On hold on this computer: the far end can't hear the agent, nor the agent them. */
+  held?: boolean;
   startedAt: number;
   connectedAt?: number;
 }
@@ -272,20 +274,34 @@ export class SipWebphone {
   /** Mute/unmute the local mic by toggling the outbound audio track(s). False when there is no
    *  microphone track to change — the call is then NOT shown as muted. */
   setMuted(muted: boolean): boolean {
+    return this.setAudio(muted, !!this.call?.held);
+  }
+
+  /** Hold: microphone off and the far end silent here, until resumed. Mute is kept apart, so
+   *  resuming a call that was muted before the hold leaves it muted. */
+  setHeld(held: boolean): boolean {
+    return this.setAudio(!!this.call?.muted, held);
+  }
+
+  private setAudio(muted: boolean, held: boolean): boolean {
     const tracks = (this.peerConnection()?.getSenders() ?? [])
       .map((s) => s.track)
       .filter((t) => t?.kind === "audio");
     if (!this.call || tracks.length === 0) return false;
-    for (const t of tracks) t!.enabled = !muted;
-    this.setCall({ ...this.call, muted });
+    for (const t of tracks) t!.enabled = !muted && !held;
+    this.remoteAudio.muted = held;
+    this.setCall({ ...this.call, muted, held });
     return true;
   }
 
   /** DTMF keypad during a live call (IVR navigation, extension transfer). */
-  sendDtmf(tones: string): void {
+  sendDtmf(tones: string): boolean {
     const pc = this.peerConnection();
-    const sender = pc?.getSenders().find((s) => s.track?.kind === "audio");
-    sender?.dtmf?.insertDTMF(tones);
+    const dtmf = pc?.getSenders().find((s) => s.track?.kind === "audio")?.dtmf;
+    if (!dtmf?.canInsertDTMF) return false;
+    // insertDTMF replaces whatever is still queued, so keep keys typed quickly.
+    dtmf.insertDTMF(dtmf.toneBuffer + tones);
+    return true;
   }
 
   async disconnect(): Promise<void> {
@@ -388,6 +404,7 @@ export class SipWebphone {
   private teardownCall(finalState: WebphoneCallState): void {
     if (this.call) this.setCall({ ...this.call, state: finalState });
     this.session = null;
+    if (this.remoteAudio) this.remoteAudio.muted = false;
     if (this.remoteAudio && "srcObject" in this.remoteAudio) this.remoteAudio.srcObject = null;
     // Let the UI observe the terminal state, then clear.
     this.setCall(null);

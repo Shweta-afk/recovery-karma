@@ -5,17 +5,7 @@
 // to real call_logs, a stale Principal Amount fallback in one but not the other. Merged
 // 2026-09-07 so there is exactly one implementation to keep in sync from here on.
 import { useState, useEffect, useMemo } from "react";
-import {
-  Phone,
-  HandCoins,
-  Banknote,
-  Clock,
-  CheckCheck,
-  Check,
-  Anchor,
-  Loader2,
-  Pencil,
-} from "lucide-react";
+import { Phone, Clock, CheckCheck, Check, Anchor, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,6 +30,7 @@ import { getDispositions, isPayment, isUuid, refreshDispositions } from "@/lib/d
 import { useFullExtra } from "@/lib/debtor-extra";
 import { requestRetention, getRetentionRequestsFor } from "@/lib/retention-store";
 import { errorText } from "@/lib/app-error";
+import { FollowUpButton, SettlementButton, ShareDetailsButton } from "@/components/debtor-actions";
 import { UpdateDispositionDialog } from "@/components/update-disposition-dialog";
 
 const CALL_OUTCOME_LABEL: Record<string, string> = {
@@ -750,24 +741,9 @@ export function DebtorProfile({
             Call Now
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 h-8 active:scale-95"
-          onClick={() => toast.success("Payment details sent via SMS")}
-        >
-          <Banknote className="h-3.5 w-3.5" />
-          Share Details
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1.5 h-8 active:scale-95"
-          onClick={() => toast.info("Settlement workflow initiated")}
-        >
-          <HandCoins className="h-3.5 w-3.5" />
-          Settlement
-        </Button>
+        <ShareDetailsButton d={d} loanId={displayId(d)} />
+        {canUpdateDisposition && <SettlementButton d={d} />}
+        <FollowUpButton d={d} />
         {portfolioId &&
           (d.retained ? (
             <Badge

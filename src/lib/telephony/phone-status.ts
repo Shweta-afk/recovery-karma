@@ -77,11 +77,16 @@ export function isPhoneInCall(): boolean {
  *  went on hearing the agent. Every mute button now goes through here and shows what the phone
  *  reports, so "muted" always means the microphone is off. */
 let muted = false;
-let muteControl: ((muted: boolean) => boolean) | null = null;
+export interface PhoneControls {
+  setMuted: (muted: boolean) => boolean;
+  setHeld: (held: boolean) => boolean;
+  sendDtmf: (key: string) => boolean;
+}
+let controls: PhoneControls | null = null;
 
-/** The browser phone registers how to mute itself (null when it goes away). */
-export function setPhoneMuteControl(fn: ((muted: boolean) => boolean) | null): void {
-  muteControl = fn;
+/** The browser phone registers how to work it (null when it goes away). */
+export function setPhoneControls(next: PhoneControls | null): void {
+  controls = next;
 }
 /** The browser phone reports its real microphone state. */
 export function setPhoneMuted(next: boolean): void {
@@ -94,7 +99,25 @@ export function isPhoneMuted(): boolean {
 }
 /** Mute or unmute the microphone. False: nothing was changed (no call on this browser's phone). */
 export function mutePhone(next: boolean): boolean {
-  return muteControl?.(next) ?? false;
+  return controls?.setMuted(next) ?? false;
+}
+/** Hold, as the browser phone reports it. */
+let held = false;
+export function setPhoneHeld(next: boolean): void {
+  if (next === held) return;
+  held = next;
+  for (const l of listeners) l();
+}
+export function isPhoneHeld(): boolean {
+  return held;
+}
+/** Hold or resume the call on this computer. False: there was no call to hold. */
+export function holdPhone(next: boolean): boolean {
+  return controls?.setHeld(next) ?? false;
+}
+/** Press a keypad key on the live call. False: it was not sent. */
+export function sendPhoneKey(key: string): boolean {
+  return controls?.sendDtmf(key) ?? false;
 }
 /** Called whenever the phone's state, call or mute changes. Returns the unsubscribe. */
 export function subscribePhone(listener: () => void): () => void {

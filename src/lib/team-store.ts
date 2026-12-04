@@ -269,17 +269,6 @@ export function getTeamByAgent(agentId: string, portfolioTeamId?: string | null)
   return (portfolioTeamId && teams.find((t) => t.id === portfolioTeamId)) || teams[0];
 }
 
-/** Every admin's email in the caller's own company — RLS scopes the query to their client_id
- * same as everywhere else. Admins deliberately aren't in the roster (refreshRoster() only
- * pulls agent/manager, since My Team/Team Activity never need to list them as assignable), so
- * this is a separate one-off query rather than a filter over useRoster(). Used to fan out the
- * final step of the PTP miss-escalation chain (manager -> admin) — see ptp-escalation-store.ts. */
-export async function getAdminEmails(): Promise<string[]> {
-  const { data, error } = await supabase.from("agents").select("email").eq("role", "admin");
-  if (error || !data) return [];
-  return data.map((a) => a.email as string);
-}
-
 /** Agents on one specific team — the scoping every manager-facing page actually uses now that
  * a manager works one team at a time (see active-team-store.ts). [] if teamId is undefined
  * (e.g. no active team chosen yet) or the team has no agents. */
