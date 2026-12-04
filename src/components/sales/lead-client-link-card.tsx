@@ -81,7 +81,11 @@ export function LeadClientLinkCard({
               {linked?.company_name ?? "Linked company"} →
             </Link>
             {canEdit && (
-              <button type="button" onClick={() => link(null)} className="text-muted-foreground hover:text-destructive">
+              <button
+                type="button"
+                onClick={() => link(null)}
+                className="text-muted-foreground hover:text-destructive"
+              >
                 Unlink
               </button>
             )}
@@ -89,7 +93,8 @@ export function LeadClientLinkCard({
         ) : !picking ? (
           <>
             <p className="text-muted-foreground">
-              Once they sign up, link this lead to their company to see usage and invoices on Clients.
+              Once they sign up, link this lead to their company to see usage and invoices on
+              Clients.
             </p>
             {canEdit && (
               <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
@@ -99,7 +104,12 @@ export function LeadClientLinkCard({
           </>
         ) : (
           <div className="space-y-2">
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search companies" className="h-8 text-xs" />
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search companies"
+              className="h-8 text-xs"
+            />
             <div className="max-h-56 space-y-1 overflow-y-auto">
               {companies.length === 0 ? (
                 <div className="text-muted-foreground">

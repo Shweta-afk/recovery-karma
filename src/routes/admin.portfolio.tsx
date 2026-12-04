@@ -111,7 +111,6 @@ function PortfolioAssignmentPage() {
       window.removeEventListener("dispositions-updated", bump);
       window.removeEventListener("payments-updated", bump);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useStorageSync(() => setTick((t) => t + 1));
 
@@ -123,7 +122,6 @@ function PortfolioAssignmentPage() {
       return;
     }
     void loadViewing(viewingId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewingId, portfolios]);
 
   const [assigning, setAssigning] = useState<string | null>(null);

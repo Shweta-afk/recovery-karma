@@ -83,7 +83,8 @@ function SalesDemosPage() {
       <header>
         <h1 className="text-xl font-semibold tracking-tight">Demos</h1>
         <p className="text-xs text-muted-foreground">
-          Book a demo from a lead's page. After it happens, mark it done there to send the feedback link.
+          Book a demo from a lead's page. After it happens, mark it done there to send the feedback
+          link.
         </p>
       </header>
 
@@ -95,7 +96,11 @@ function SalesDemosPage() {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Kpi label="Upcoming" value={groups.upcoming.length} />
-        <Kpi label="Waiting to be closed" value={groups.needsClosing.length} warn={groups.needsClosing.length > 0} />
+        <Kpi
+          label="Waiting to be closed"
+          value={groups.needsClosing.length}
+          warn={groups.needsClosing.length > 0}
+        />
         <Kpi label="Done" value={groups.done.length} />
         <Kpi label="Done with feedback" value={doneWithFeedback} />
       </div>
@@ -107,7 +112,9 @@ function SalesDemosPage() {
             type="button"
             onClick={() => setTab(t.key)}
             className={`rounded-md px-3 py-1 text-xs font-medium ${
-              tab === t.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              tab === t.key
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {t.label} <span className="opacity-60">{t.count}</span>
@@ -117,9 +124,7 @@ function SalesDemosPage() {
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">
-            {TABS.find((t) => t.key === tab)!.label}
-          </CardTitle>
+          <CardTitle className="text-sm">{TABS.find((t) => t.key === tab)!.label}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <table className="w-full text-xs">
@@ -154,7 +159,10 @@ function SalesDemosPage() {
                       <td className="whitespace-nowrap px-3 py-2">
                         {fmtDateTime(d.scheduled_at)}
                         {w === "today" && (
-                          <Badge variant="outline" className="ml-2 border-primary/40 text-[10px] text-primary">
+                          <Badge
+                            variant="outline"
+                            className="ml-2 border-primary/40 text-[10px] text-primary"
+                          >
                             Today
                           </Badge>
                         )}
@@ -168,7 +176,9 @@ function SalesDemosPage() {
                           {d.company_name}
                         </Link>
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground">{personName(people, d.presenter_id)}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {personName(people, d.presenter_id)}
+                      </td>
                       <td className="px-3 py-2">
                         <Badge
                           variant="outline"
@@ -203,7 +213,11 @@ function SalesDemosPage() {
                             Join <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
-                        <Link to="/sales/leads/$id" params={{ id: d.lead_id }} className="text-primary hover:underline">
+                        <Link
+                          to="/sales/leads/$id"
+                          params={{ id: d.lead_id }}
+                          className="text-primary hover:underline"
+                        >
                           Open
                         </Link>
                       </td>

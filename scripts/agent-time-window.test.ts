@@ -51,7 +51,13 @@ describe("time is measured 8 am – 8 pm IST", () => {
       "a@x.com",
       // 07:59 save: all before 8. 20:00 save: all of it before 8 pm. 08:05 save: 600 s of talk
       // started 07:54:40, so only 05:00 − 00:20 wrap = 280 s of talk is inside.
-      [call("07:59", 600), call("09:00", 300), call("20:00", 900), call("19:59", 100), call("08:05", 600)],
+      [
+        call("07:59", 600),
+        call("09:00", 300),
+        call("20:00", 900),
+        call("19:59", 100),
+        call("08:05", 600),
+      ],
       DAY,
       [iv("available", "08:00", "20:00")],
     );

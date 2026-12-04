@@ -87,10 +87,10 @@ export async function reconcileWithLedger(
     predictiveAgent
   ) {
     // Recorded from the dialled number while still in the queue; now an extension has it.
-    const { data: agent } = (await (getSupabaseAdmin() as any)
+    const { data: agent } = (await getSupabaseAdmin()
       .from("agents")
       .select("id, client_id")
-      .eq("agent_extension", status.agentHandle)
+      .eq("agent_extension", status.agentHandle ?? "")
       .maybeSingle()) as { data: { id: string; client_id: string } | null };
     if (agent?.client_id === ledger.client_id) {
       patch.agent_id = agent.id;
@@ -131,7 +131,7 @@ async function recordInbound(status: CallStatusEvent) {
   const did = status.didNumber ? await didByNumber(status.didNumber).catch(() => null) : null;
   const agent = status.agentHandle
     ? ((
-        await (getSupabaseAdmin() as any)
+        await getSupabaseAdmin()
           .from("agents")
           .select("id, client_id")
           .eq("agent_extension", status.agentHandle)

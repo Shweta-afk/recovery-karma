@@ -47,7 +47,8 @@ function SalesPipelinePage() {
   } | null>(null);
 
   const summary = useMemo(
-    () => pipelineSummary(list.leads.map((l) => ({ stage: l.stage, deal_monthly: l.deal_monthly }))),
+    () =>
+      pipelineSummary(list.leads.map((l) => ({ stage: l.stage, deal_monthly: l.deal_monthly }))),
     [list.leads],
   );
 
@@ -64,7 +65,9 @@ function SalesPipelinePage() {
   async function move(leadId: string, to: SalesStage, reason?: string) {
     try {
       const token = await getAccessToken();
-      await updateLead({ data: { accessToken: token, id: leadId, patch: { stage: to, lost_reason: reason ?? null } } });
+      await updateLead({
+        data: { accessToken: token, id: leadId, patch: { stage: to, lost_reason: reason ?? null } },
+      });
       toast.success("Moved");
       await list.reload();
     } catch (e) {
@@ -132,13 +135,18 @@ function SalesPipelinePage() {
             const meta = SALES_STAGES.find((s) => s.key === stage)!;
             const value = rows.reduce((t, r) => t + (Number(r.deal_monthly) || 0), 0);
             return (
-              <div key={stage} className="flex min-w-[280px] flex-1 flex-col rounded-xl border border-border bg-card">
+              <div
+                key={stage}
+                className="flex min-w-[280px] flex-1 flex-col rounded-xl border border-border bg-card"
+              >
                 <div className="flex items-center justify-between border-b border-border px-3 py-2">
                   <div>
                     <div className="text-sm font-semibold">{meta.label}</div>
                     <div className="text-[11px] text-muted-foreground">{meta.hint}</div>
                   </div>
-                  <Badge variant="outline" className="text-[11px]">{rows.length}</Badge>
+                  <Badge variant="outline" className="text-[11px]">
+                    {rows.length}
+                  </Badge>
                 </div>
                 <div className="px-3 py-1 text-[11px] text-muted-foreground">
                   {fmtMoney(value)} / month
@@ -242,7 +250,9 @@ function SalesPipelinePage() {
                 </label>
                 {moving.to === "lost" && (
                   <label className="block text-sm">
-                    <span className="mb-1 block text-xs text-muted-foreground">Why was it lost?</span>
+                    <span className="mb-1 block text-xs text-muted-foreground">
+                      Why was it lost?
+                    </span>
                     <textarea
                       value={moving.reason}
                       onChange={(e) => setMoving({ ...moving, reason: e.target.value })}

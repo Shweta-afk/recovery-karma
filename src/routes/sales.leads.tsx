@@ -1,15 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatch, useSearch } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import {
-  AlertTriangle,
-  FileDown,
-  FileUp,
-  Loader2,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
+import { AlertTriangle, FileDown, FileUp, Loader2, Plus, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -82,7 +74,8 @@ function SalesLeadsPage() {
         if (l.owner_id !== null) return false;
       } else if (owner !== "all" && l.owner_id !== owner) return false;
       if (needle) {
-        const hay = `${l.company_name} ${l.contact_name ?? ""} ${l.phone ?? ""} ${l.email ?? ""} ${l.city ?? ""}`.toLowerCase();
+        const hay =
+          `${l.company_name} ${l.contact_name ?? ""} ${l.phone ?? ""} ${l.email ?? ""} ${l.city ?? ""}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
@@ -136,7 +129,12 @@ function SalesLeadsPage() {
           <Button size="sm" variant="outline" className="gap-1.5" onClick={exportExcel}>
             <FileDown className="h-3.5 w-3.5" /> Excel
           </Button>
-          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setImportOpen(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => setImportOpen(true)}
+          >
             <FileUp className="h-3.5 w-3.5" /> Import
           </Button>
           <Button size="sm" className="gap-1.5" onClick={() => setNewOpen(true)}>
@@ -161,26 +159,43 @@ function SalesLeadsPage() {
             className="h-8 w-64 pl-7 text-xs"
           />
           {q && (
-            <button className="absolute right-2 top-2 text-muted-foreground" onClick={() => setQ("")}>
+            <button
+              className="absolute right-2 top-2 text-muted-foreground"
+              onClick={() => setQ("")}
+            >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
-        <TinySelect value={stage} onChange={setStage} options={[
-          ["open", "Open"],
-          ["all", "All stages"],
-          ...SALES_STAGES.map((s) => [s.key, s.label] as [string, string]),
-        ]} />
-        <TinySelect value={source} onChange={setSource} options={[
-          ["all", "Any source"],
-          ...SALES_SOURCES.map((s) => [s.key, s.label] as [string, string]),
-        ]} />
-        <TinySelect value={owner} onChange={setOwner} options={[
-          ["all", "Any owner"],
-          ...(list.me?.kind === "sales" ? [["mine", "Mine"] as [string, string]] : []),
-          ["unassigned", "Unassigned"],
-          ...list.people.filter((p) => p.is_active).map((p) => [p.id, p.name] as [string, string]),
-        ]} />
+        <TinySelect
+          value={stage}
+          onChange={setStage}
+          options={[
+            ["open", "Open"],
+            ["all", "All stages"],
+            ...SALES_STAGES.map((s) => [s.key, s.label] as [string, string]),
+          ]}
+        />
+        <TinySelect
+          value={source}
+          onChange={setSource}
+          options={[
+            ["all", "Any source"],
+            ...SALES_SOURCES.map((s) => [s.key, s.label] as [string, string]),
+          ]}
+        />
+        <TinySelect
+          value={owner}
+          onChange={setOwner}
+          options={[
+            ["all", "Any owner"],
+            ...(list.me?.kind === "sales" ? [["mine", "Mine"] as [string, string]] : []),
+            ["unassigned", "Unassigned"],
+            ...list.people
+              .filter((p) => p.is_active)
+              .map((p) => [p.id, p.name] as [string, string]),
+          ]}
+        />
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -216,16 +231,26 @@ function SalesLeadsPage() {
                 return (
                   <tr key={l.id} className="hover:bg-accent/30">
                     <td className="px-3 py-2">
-                      <Link to="/sales/leads/$id" params={{ id: l.id }} className="font-medium text-foreground hover:underline">
+                      <Link
+                        to="/sales/leads/$id"
+                        params={{ id: l.id }}
+                        className="font-medium text-foreground hover:underline"
+                      >
                         {l.company_name}
                       </Link>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{l.contact_name ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">{l.phone ?? "—"}</td>
-                    <td className="px-3 py-2">
-                      <Badge variant="outline" className="text-[11px]">{stageLabel(l.stage)}</Badge>
+                    <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                      {l.phone ?? "—"}
                     </td>
-                    <td className="px-3 py-2 text-muted-foreground">{personName(list.people, l.owner_id)}</td>
+                    <td className="px-3 py-2">
+                      <Badge variant="outline" className="text-[11px]">
+                        {stageLabel(l.stage)}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {personName(list.people, l.owner_id)}
+                    </td>
                     <td className="px-3 py-2 text-muted-foreground">{sourceLabel(l.source)}</td>
                     <td className="px-3 py-2">
                       {l.next_follow_up ? (
@@ -244,7 +269,9 @@ function SalesLeadsPage() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(l.deal_monthly)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {fmtMoney(l.deal_monthly)}
+                    </td>
                   </tr>
                 );
               })
@@ -350,14 +377,33 @@ function NewLeadDialog({
           <DialogTitle>New lead</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-2 text-sm">
-          <Field label="Company *" value={form.company_name} onChange={(v) => setForm({ ...form, company_name: v })} />
-          <Field label="Contact" value={form.contact_name} onChange={(v) => setForm({ ...form, contact_name: v })} />
-          <Field label="Phone" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
-          <Field label="Email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+          <Field
+            label="Company *"
+            value={form.company_name}
+            onChange={(v) => setForm({ ...form, company_name: v })}
+          />
+          <Field
+            label="Contact"
+            value={form.contact_name}
+            onChange={(v) => setForm({ ...form, contact_name: v })}
+          />
+          <Field
+            label="Phone"
+            value={form.phone}
+            onChange={(v) => setForm({ ...form, phone: v })}
+          />
+          <Field
+            label="Email"
+            value={form.email}
+            onChange={(v) => setForm({ ...form, email: v })}
+          />
           <Field label="City" value={form.city} onChange={(v) => setForm({ ...form, city: v })} />
           <label className="block">
             <span className="mb-1 block text-xs text-muted-foreground">Team size</span>
-            <Select value={form.agents_band} onValueChange={(v) => setForm({ ...form, agents_band: v })}>
+            <Select
+              value={form.agents_band}
+              onValueChange={(v) => setForm({ ...form, agents_band: v })}
+            >
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder="—" />
               </SelectTrigger>
@@ -370,7 +416,11 @@ function NewLeadDialog({
               </SelectContent>
             </Select>
           </label>
-          <Field label="Deal value / month (₹)" value={form.deal_monthly} onChange={(v) => setForm({ ...form, deal_monthly: v.replace(/[^0-9]/g, "") })} />
+          <Field
+            label="Deal value / month (₹)"
+            value={form.deal_monthly}
+            onChange={(v) => setForm({ ...form, deal_monthly: v.replace(/[^0-9]/g, "") })}
+          />
           <label className="col-span-2 block">
             <span className="mb-1 block text-xs text-muted-foreground">Notes</span>
             <textarea
@@ -426,7 +476,10 @@ function ImportDialog({
   const [source, setSource] = useState("import");
   const [unassigned, setUnassigned] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ created: number; skipped: { row: number; reason: string }[] } | null>(null);
+  const [result, setResult] = useState<{
+    created: number;
+    skipped: { row: number; reason: string }[];
+  } | null>(null);
 
   async function read(file: File) {
     setFileName(file.name);
@@ -457,7 +510,12 @@ function ImportDialog({
           const row: Record<string, string> = {};
           ws.getRow(i).eachCell((c, j) => {
             const h = headers[j - 1] ?? `col${j}`;
-            row[h] = c.value == null ? "" : typeof c.value === "object" && "text" in c.value ? String((c.value as { text: string }).text) : String(c.value);
+            row[h] =
+              c.value == null
+                ? ""
+                : typeof c.value === "object" && "text" in c.value
+                  ? String((c.value as { text: string }).text)
+                  : String(c.value);
           });
           if (Object.values(row).some((v) => v)) body.push(row);
         }
@@ -475,7 +533,15 @@ function ImportDialog({
     setBusy(true);
     try {
       const token = await getAccessToken();
-      const r = await importLeads({ data: { accessToken: token, rows, source: source as "import" | "website" | "manual" | "signup" | "referral" | "event" | "other", unassigned } });
+      const r = await importLeads({
+        data: {
+          accessToken: token,
+          rows,
+          source: source as
+            "import" | "website" | "manual" | "signup" | "referral" | "event" | "other",
+          unassigned,
+        },
+      });
       setResult(r);
       await onDone();
       toast.success(`Added ${r.created} lead${r.created === 1 ? "" : "s"}`);
@@ -501,7 +567,9 @@ function ImportDialog({
         </DialogHeader>
         <div className="space-y-3 text-sm">
           <p className="text-xs text-muted-foreground">
-            CSV or Excel (.xlsx). Headers we understand: Timestamp / Date, Name, Agency / Company, Phone / Mobile, Email, Agents, City. Other columns are kept as notes. Phones already in the list are skipped.
+            CSV or Excel (.xlsx). Headers we understand: Timestamp / Date, Name, Agency / Company,
+            Phone / Mobile, Email, Agents, City. Other columns are kept as notes. Phones already in
+            the list are skipped.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -515,7 +583,10 @@ function ImportDialog({
               Pick file
             </Button>
             {fileName && (
-              <span className="text-xs text-muted-foreground">{fileName}{rows ? ` — ${rows.length} rows` : ""}</span>
+              <span className="text-xs text-muted-foreground">
+                {fileName}
+                {rows ? ` — ${rows.length} rows` : ""}
+              </span>
             )}
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -566,11 +637,11 @@ function ImportDialog({
             Close
           </Button>
           <Button onClick={doImport} disabled={!rows || busy}>
-            {busy && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Import {rows?.length ?? 0} rows
+            {busy && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Import{" "}
+            {rows?.length ?? 0} rows
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
-

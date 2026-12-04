@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { buildSalesReport, istDay, type ReportInput, type ReportLead } from "../src/lib/sales/sales-report";
+import {
+  buildSalesReport,
+  istDay,
+  type ReportInput,
+  type ReportLead,
+} from "../src/lib/sales/sales-report";
 import { furthestAfter, reached } from "../src/lib/sales/sales-rules";
 
 const lead = (p: Partial<ReportLead> & { id: string }): ReportLead => ({
@@ -56,9 +61,29 @@ describe("summary", () => {
     const r = buildSalesReport(
       base({
         leads: [
-          lead({ id: "a", stage: "won", furthest_stage: "won", deal_monthly: 50000, created_at: "2026-11-01T06:00:00Z", stage_changed_at: "2026-11-11T06:00:00Z" }),
-          lead({ id: "b", stage: "lost", furthest_stage: "demo_done", lost_reason: "Price", stage_changed_at: "2026-11-12T06:00:00Z" }),
-          lead({ id: "c", stage: "won", furthest_stage: "won", deal_monthly: 1, stage_changed_at: "2026-10-12T06:00:00Z", created_at: "2026-10-01T06:00:00Z" }),
+          lead({
+            id: "a",
+            stage: "won",
+            furthest_stage: "won",
+            deal_monthly: 50000,
+            created_at: "2026-11-01T06:00:00Z",
+            stage_changed_at: "2026-11-11T06:00:00Z",
+          }),
+          lead({
+            id: "b",
+            stage: "lost",
+            furthest_stage: "demo_done",
+            lost_reason: "Price",
+            stage_changed_at: "2026-11-12T06:00:00Z",
+          }),
+          lead({
+            id: "c",
+            stage: "won",
+            furthest_stage: "won",
+            deal_monthly: 1,
+            stage_changed_at: "2026-10-12T06:00:00Z",
+            created_at: "2026-10-01T06:00:00Z",
+          }),
           lead({ id: "d", stage: "proposal", furthest_stage: "proposal", deal_monthly: 20000 }),
         ],
       }),
@@ -116,7 +141,14 @@ describe("by salesperson", () => {
     const r = buildSalesReport(
       base({
         leads: [
-          lead({ id: "a", owner_id: "asha", stage: "won", furthest_stage: "won", deal_monthly: 30000, stage_changed_at: "2026-11-20T06:00:00Z" }),
+          lead({
+            id: "a",
+            owner_id: "asha",
+            stage: "won",
+            furthest_stage: "won",
+            deal_monthly: 30000,
+            stage_changed_at: "2026-11-20T06:00:00Z",
+          }),
           lead({ id: "b", owner_id: "asha", stage: "proposal", deal_monthly: 10000 }),
           lead({ id: "c", owner_id: "ravi" }),
         ],
@@ -127,10 +159,36 @@ describe("by salesperson", () => {
           { kind: "call", actor_sales_id: "ravi", occurred_at: "2026-11-06T06:00:00Z" },
           { kind: "note", actor_sales_id: null, occurred_at: "2026-11-06T06:00:00Z" },
         ],
-        demos: [{ id: "d1", lead_id: "a", presenter_id: "asha", status: "done", done_at: "2026-11-15T06:00:00Z" }],
+        demos: [
+          {
+            id: "d1",
+            lead_id: "a",
+            presenter_id: "asha",
+            status: "done",
+            done_at: "2026-11-15T06:00:00Z",
+          },
+        ],
         feedback: [
-          { demo_id: "d1", submitted_at: "2026-11-16T06:00:00Z", overall_rating: 4, clarity_rating: 5, buy_likelihood: 8, features_of_interest: ["Call Queue"], concerns: null, next_step: "proposal" },
-          { demo_id: "d1", submitted_at: "2026-11-16T07:00:00Z", overall_rating: 2, clarity_rating: null, buy_likelihood: null, features_of_interest: ["Call Queue", "Insights (skip tracing)"], concerns: "Price", next_step: "not_now" },
+          {
+            demo_id: "d1",
+            submitted_at: "2026-11-16T06:00:00Z",
+            overall_rating: 4,
+            clarity_rating: 5,
+            buy_likelihood: 8,
+            features_of_interest: ["Call Queue"],
+            concerns: null,
+            next_step: "proposal",
+          },
+          {
+            demo_id: "d1",
+            submitted_at: "2026-11-16T07:00:00Z",
+            overall_rating: 2,
+            clarity_rating: null,
+            buy_likelihood: null,
+            features_of_interest: ["Call Queue", "Insights (skip tracing)"],
+            concerns: "Price",
+            next_step: "not_now",
+          },
         ],
         tasks: [
           { assigned_to: "asha", due_date: "2026-11-20", done_at: null },
@@ -158,7 +216,9 @@ describe("by salesperson", () => {
     expect(r.demoFeedback.avgOverall).toBe(3);
     expect(r.demoFeedback.avgClarity).toBe(5);
     expect(r.demoFeedback.features[0]).toEqual({ name: "Call Queue", count: 2 });
-    expect(r.demoFeedback.concerns).toEqual([{ company: "a", concern: "Price", day: "2026-11-16" }]);
+    expect(r.demoFeedback.concerns).toEqual([
+      { company: "a", concern: "Price", day: "2026-11-16" },
+    ]);
   });
 });
 
@@ -183,7 +243,15 @@ describe("monthly", () => {
   test("12 months ending in the period's month", () => {
     const r = buildSalesReport(
       base({
-        leads: [lead({ id: "a", stage: "won", furthest_stage: "won", deal_monthly: 5, stage_changed_at: "2026-11-02T06:00:00Z" })],
+        leads: [
+          lead({
+            id: "a",
+            stage: "won",
+            furthest_stage: "won",
+            deal_monthly: 5,
+            stage_changed_at: "2026-11-02T06:00:00Z",
+          }),
+        ],
       }),
     );
     expect(r.monthly.length).toBe(12);

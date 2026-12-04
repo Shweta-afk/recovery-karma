@@ -24,7 +24,12 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const PAGE = 1000;
 
 /** Reads every row a query matches, a page at a time (PostgREST caps each read). */
-async function all<T>(build: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+async function all<T>(
+  build: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await build(from, from + PAGE - 1);
@@ -43,7 +48,9 @@ async function inChunks<T>(ids: string[], read: (part: string[]) => Promise<T[]>
 }
 
 export const getSalesReport = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema, from: day, to: day }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, from: day, to: day }).parse(d),
+  )
   .handler(async ({ data }) => {
     const caller = await verifySalesCaller(data.accessToken);
     if (!caller) throw new Error("Not allowed — sign in with a sales account.");
@@ -56,15 +63,17 @@ export const getSalesReport = createServerFn({ method: "POST" })
 
     const me = caller.rule.kind === "sales" ? caller.salesUserId! : null;
 
-    const peopleAll = (await all<ReportPerson>((a, b) =>
+    const peopleAll = await all<ReportPerson>((a, b) =>
       db().from("sales_users").select("id, name, is_active").order("name").range(a, b),
-    ));
+    );
     const people = me ? peopleAll.filter((p) => p.id === me) : peopleAll;
 
     const leads = await all<ReportLead>((a, b) => {
       let q = db()
         .from("sales_leads")
-        .select("id, company_name, owner_id, source, stage, furthest_stage, created_at, stage_changed_at, deal_monthly, lost_reason")
+        .select(
+          "id, company_name, owner_id, source, stage, furthest_stage, created_at, stage_changed_at, deal_monthly, lost_reason",
+        )
         .order("created_at")
         .range(a, b);
       if (me) q = q.eq("owner_id", me);
@@ -76,12 +85,20 @@ export const getSalesReport = createServerFn({ method: "POST" })
     // Demos: on the caller's leads, plus (for a salesperson) any they presented elsewhere.
     let demos = await inChunks(leadIds, (part) =>
       all<ReportDemo>((a, b) =>
-        db().from("sales_demos").select("id, lead_id, presenter_id, status, done_at").in("lead_id", part).range(a, b),
+        db()
+          .from("sales_demos")
+          .select("id, lead_id, presenter_id, status, done_at")
+          .in("lead_id", part)
+          .range(a, b),
       ),
     );
     if (me) {
       const presented = await all<ReportDemo>((a, b) =>
-        db().from("sales_demos").select("id, lead_id, presenter_id, status, done_at").eq("presenter_id", me).range(a, b),
+        db()
+          .from("sales_demos")
+          .select("id, lead_id, presenter_id, status, done_at")
+          .eq("presenter_id", me)
+          .range(a, b),
       );
       const seen = new Set(demos.map((d) => d.id));
       demos = [...demos, ...presented.filter((d) => !seen.has(d.id))];
@@ -93,7 +110,9 @@ export const getSalesReport = createServerFn({ method: "POST" })
         all<ReportFeedback>((a, b) =>
           db()
             .from("sales_demo_feedback")
-            .select("demo_id, submitted_at, overall_rating, clarity_rating, buy_likelihood, features_of_interest, concerns, next_step")
+            .select(
+              "demo_id, submitted_at, overall_rating, clarity_rating, buy_likelihood, features_of_interest, concerns, next_step",
+            )
             .in("demo_id", part)
             .not("submitted_at", "is", null)
             .range(a, b),
@@ -117,7 +136,11 @@ export const getSalesReport = createServerFn({ method: "POST" })
     });
 
     const tasks = await all<ReportTask>((a, b) => {
-      let q = db().from("sales_tasks").select("assigned_to, due_date, done_at").is("done_at", null).range(a, b);
+      let q = db()
+        .from("sales_tasks")
+        .select("assigned_to, due_date, done_at")
+        .is("done_at", null)
+        .range(a, b);
       if (me) q = q.eq("assigned_to", me);
       return q;
     });

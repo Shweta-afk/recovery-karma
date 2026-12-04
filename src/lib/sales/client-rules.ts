@@ -88,8 +88,10 @@ export function invoiceRequestProblem(r: {
   periodMonth: string | null;
   note: string | null;
 }): string | null {
-  if (!(REQUEST_KINDS as readonly string[]).includes(r.kind)) return "Pick what the invoice is for.";
-  if (r.amount != null && (!Number.isFinite(r.amount) || r.amount < 0)) return "Enter a valid amount.";
+  if (!(REQUEST_KINDS as readonly string[]).includes(r.kind))
+    return "Pick what the invoice is for.";
+  if (r.amount != null && (!Number.isFinite(r.amount) || r.amount < 0))
+    return "Enter a valid amount.";
   if (r.kind === "monthly" && !(r.periodMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.periodMonth))) {
     return "Pick the month the invoice is for.";
   }

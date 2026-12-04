@@ -3,7 +3,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getAccessToken } from "@/lib/access-token";
-import { listLeads, type SalesLeadRow, type SalesPerson, type SalesTaskRow } from "@/lib/sales.server";
+import {
+  listLeads,
+  type SalesLeadRow,
+  type SalesPerson,
+  type SalesTaskRow,
+} from "@/lib/sales.server";
 
 export interface SalesListState {
   leads: SalesLeadRow[];
@@ -38,7 +43,11 @@ export function useSalesList(): SalesListState {
         error: null,
       });
     } catch (e) {
-      setState((s) => ({ ...s, loading: false, error: e instanceof Error ? e.message : String(e) }));
+      setState((s) => ({
+        ...s,
+        loading: false,
+        error: e instanceof Error ? e.message : String(e),
+      }));
     }
   }, []);
 

@@ -30,7 +30,9 @@ function SalesUpdatesPage() {
   const [kind, setKind] = useState<AudienceKind>("clients");
   const [clients, setClients] = useState<SalesClientRow[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [stages, setStages] = useState<Set<SalesStage>>(new Set(["contacted", "demo_done", "proposal"]));
+  const [stages, setStages] = useState<Set<SalesStage>>(
+    new Set(["contacted", "demo_done", "proposal"]),
+  );
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("Hello {{name}},\n\n\n\nRegards,\nSamvadX team");
   const [preview, setPreview] = useState<{
@@ -128,15 +130,19 @@ function SalesUpdatesPage() {
     }
   }
 
-  const sampleRecipient = preview?.sample[0] ?? { email: "", name: "Priya", company: "Sunrise Recoveries" };
+  const sampleRecipient = preview?.sample[0] ?? {
+    email: "",
+    name: "Priya",
+    company: "Sunrise Recoveries",
+  };
 
   return (
     <div className="space-y-4 p-4 md:p-6">
       <header>
         <h1 className="text-xl font-semibold tracking-tight">Updates</h1>
         <p className="text-xs text-muted-foreground">
-          Email a product update or announcement to clients' admins or to leads. Everyone gets their own copy with an
-          unsubscribe link; people who unsubscribed are skipped automatically.
+          Email a product update or announcement to clients' admins or to leads. Everyone gets their
+          own copy with an unsubscribe link; people who unsubscribed are skipped automatically.
         </p>
       </header>
 
@@ -165,7 +171,8 @@ function SalesUpdatesPage() {
             {kind === "clients" ? (
               <div className="space-y-1">
                 <p className="text-muted-foreground">
-                  Leave all unticked to send to every client{clients.length ? ` (${clients.length})` : ""}.
+                  Leave all unticked to send to every client
+                  {clients.length ? ` (${clients.length})` : ""}.
                 </p>
                 <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-border p-2">
                   {clients.length === 0 ? (
@@ -216,7 +223,9 @@ function SalesUpdatesPage() {
               <div className="rounded-md border border-border bg-muted/20 p-2">
                 <div className="font-medium">{preview.count} people</div>
                 {preview.skippedUnsubscribed > 0 && (
-                  <div className="text-muted-foreground">{preview.skippedUnsubscribed} skipped (unsubscribed)</div>
+                  <div className="text-muted-foreground">
+                    {preview.skippedUnsubscribed} skipped (unsubscribed)
+                  </div>
                 )}
                 <ul className="mt-1 space-y-0.5 text-muted-foreground">
                   {preview.sample.map((r) => (
@@ -226,7 +235,9 @@ function SalesUpdatesPage() {
                       {r.email}
                     </li>
                   ))}
-                  {preview.count > preview.sample.length && <li>… and {preview.count - preview.sample.length} more</li>}
+                  {preview.count > preview.sample.length && (
+                    <li>… and {preview.count - preview.sample.length} more</li>
+                  )}
                 </ul>
               </div>
             )}
@@ -240,7 +251,12 @@ function SalesUpdatesPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-xs">
-            <Input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject" className="h-8 text-xs" />
+            <Input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Subject"
+              className="h-8 text-xs"
+            />
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -248,17 +264,32 @@ function SalesUpdatesPage() {
               className="w-full rounded-md border border-input bg-background px-2 py-1 font-mono text-xs"
             />
             <p className="text-muted-foreground">
-              Use <code>{"{{name}}"}</code> and <code>{"{{company}}"}</code> to personalise. An unsubscribe line is added at
-              the bottom of every email.
+              Use <code>{"{{name}}"}</code> and <code>{"{{company}}"}</code> to personalise. An
+              unsubscribe line is added at the bottom of every email.
             </p>
             <div className="rounded-md border border-border bg-muted/20 p-2">
-              <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Preview</div>
-              <div className="font-medium">{personalise(subject || "(subject)", sampleRecipient)}</div>
-              <pre className="mt-1 whitespace-pre-wrap font-sans text-foreground/90">{personalise(body, sampleRecipient)}</pre>
+              <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                Preview
+              </div>
+              <div className="font-medium">
+                {personalise(subject || "(subject)", sampleRecipient)}
+              </div>
+              <pre className="mt-1 whitespace-pre-wrap font-sans text-foreground/90">
+                {personalise(body, sampleRecipient)}
+              </pre>
             </div>
             <div className="flex justify-end">
-              <Button size="sm" className="gap-1.5" onClick={send} disabled={sending || !preview || preview.count === 0}>
-                {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              <Button
+                size="sm"
+                className="gap-1.5"
+                onClick={send}
+                disabled={sending || !preview || preview.count === 0}
+              >
+                {sending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
                 Send{preview ? ` to ${preview.count}` : ""}
               </Button>
             </div>
@@ -293,7 +324,9 @@ function SalesUpdatesPage() {
               ) : (
                 campaigns.map((c) => (
                   <tr key={c.id}>
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{fmtDateTime(c.created_at)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {fmtDateTime(c.created_at)}
+                    </td>
                     <td className="px-3 py-2 font-medium">{c.subject}</td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {c.audience.kind === "clients"
@@ -318,7 +351,11 @@ function SalesUpdatesPage() {
                               : ""
                         }
                       >
-                        {c.status === "sending" ? "Sending…" : c.status === "sent" ? "Sent" : "Failed"}
+                        {c.status === "sending"
+                          ? "Sending…"
+                          : c.status === "sent"
+                            ? "Sent"
+                            : "Failed"}
                       </Badge>
                     </td>
                   </tr>

@@ -27,7 +27,11 @@ const pctText = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100
 const num = (v: number | null, digits = 1) => (v == null ? "—" : v.toFixed(digits));
 const stepLabel = (k: string) => NEXT_STEPS.find((n) => n.key === k)?.label ?? k;
 const monthLabel = (m: string) =>
-  new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-IN", {
+    month: "short",
+    year: "2-digit",
+    timeZone: "UTC",
+  });
 
 function SalesReportsPage() {
   const [range, setRange] = useSuperadminRange();
@@ -73,7 +77,10 @@ function SalesReportsPage() {
           ["Won — value per month (₹)", r.summary.wonValue],
           ["Open leads now", r.summary.openLeads],
           ["Open pipeline — value per month (₹)", r.summary.openValue],
-          ["Average days from lead to won", r.summary.avgDaysToWin == null ? "" : Math.round(r.summary.avgDaysToWin)],
+          [
+            "Average days from lead to won",
+            r.summary.avgDaysToWin == null ? "" : Math.round(r.summary.avgDaysToWin),
+          ],
         ],
       },
       {
@@ -84,7 +91,13 @@ function SalesReportsPage() {
       {
         name: "By source",
         headers: ["Source", "New leads", "Reached a demo", "Won", "Conversion"],
-        rows: r.bySource.map((s) => [s.label, s.created, s.reachedDemo, s.won, pctText(s.conversion)]),
+        rows: r.bySource.map((s) => [
+          s.label,
+          s.created,
+          s.reachedDemo,
+          s.won,
+          pctText(s.conversion),
+        ]),
       },
       {
         name: "By salesperson",
@@ -139,7 +152,9 @@ function SalesReportsPage() {
           ["Average clarity (of 5)", num(r.demoFeedback.avgClarity)],
           ["Average likely to buy (of 10)", num(r.demoFeedback.avgBuy)],
           ...r.demoFeedback.features.map((f) => [`Liked: ${f.name}`, f.count] as [string, number]),
-          ...r.demoFeedback.nextSteps.map((s) => [`Wants: ${stepLabel(s.step)}`, s.count] as [string, number]),
+          ...r.demoFeedback.nextSteps.map(
+            (s) => [`Wants: ${stepLabel(s.step)}`, s.count] as [string, number],
+          ),
         ],
       },
       {
@@ -190,12 +205,24 @@ function SalesReportsPage() {
             <Kpi label="Demos held" value={String(report.summary.demosHeld)} />
             <Kpi label="Won" value={String(report.summary.won)} />
             <Kpi label="Lost" value={String(report.summary.lost)} />
-            <Kpi label="Win rate" value={pctText(report.summary.winRate)} hint="won ÷ (won + lost) in the period" />
+            <Kpi
+              label="Win rate"
+              value={pctText(report.summary.winRate)}
+              hint="won ÷ (won + lost) in the period"
+            />
             <Kpi label="Won / month" value={fmtMoney(report.summary.wonValue)} />
-            <Kpi label="Open pipeline / month" value={fmtMoney(report.summary.openValue)} hint={`${report.summary.openLeads} open leads, today`} />
+            <Kpi
+              label="Open pipeline / month"
+              value={fmtMoney(report.summary.openValue)}
+              hint={`${report.summary.openLeads} open leads, today`}
+            />
             <Kpi
               label="Days to win"
-              value={report.summary.avgDaysToWin == null ? "—" : String(Math.round(report.summary.avgDaysToWin))}
+              value={
+                report.summary.avgDaysToWin == null
+                  ? "—"
+                  : String(Math.round(report.summary.avgDaysToWin))
+              }
               hint="average, lead created → won"
             />
           </div>
@@ -205,8 +232,8 @@ function SalesReportsPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm">How far new leads got</CardTitle>
                 <p className="text-[11px] text-muted-foreground">
-                  Leads created in the period, by the furthest stage each reached (a lead lost after its demo still counts as
-                  reaching the demo).
+                  Leads created in the period, by the furthest stage each reached (a lead lost after
+                  its demo still counts as reaching the demo).
                 </p>
               </CardHeader>
               <CardContent className="space-y-1.5 text-xs">
@@ -214,7 +241,10 @@ function SalesReportsPage() {
                   <div key={f.stage} className="flex items-center gap-2">
                     <div className="w-28 shrink-0 text-muted-foreground">{f.label}</div>
                     <div className="h-5 flex-1 overflow-hidden rounded bg-muted">
-                      <div className="h-full rounded bg-primary/70" style={{ width: `${Math.round((f.share ?? 0) * 100)}%` }} />
+                      <div
+                        className="h-full rounded bg-primary/70"
+                        style={{ width: `${Math.round((f.share ?? 0) * 100)}%` }}
+                      />
                     </div>
                     <div className="w-16 shrink-0 text-right tabular-nums">
                       {f.count} <span className="text-muted-foreground">{pctText(f.share)}</span>
@@ -231,7 +261,13 @@ function SalesReportsPage() {
               <CardContent className="p-0">
                 <Table
                   headers={["Source", "New", "Reached demo", "Won", "Conversion"]}
-                  rows={report.bySource.map((s) => [s.label, s.created, s.reachedDemo, s.won, pctText(s.conversion)])}
+                  rows={report.bySource.map((s) => [
+                    s.label,
+                    s.created,
+                    s.reachedDemo,
+                    s.won,
+                    pctText(s.conversion),
+                  ])}
                   empty="No new leads in this period."
                 />
               </CardContent>
@@ -240,10 +276,12 @@ function SalesReportsPage() {
 
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm">{report.scope === "mine" ? "My numbers" : "By salesperson"}</CardTitle>
+              <CardTitle className="text-sm">
+                {report.scope === "mine" ? "My numbers" : "By salesperson"}
+              </CardTitle>
               <p className="text-[11px] text-muted-foreground">
-                Calls, emails, meetings and notes are what each person logged on lead timelines in the period. Open leads and
-                overdue tasks are as of today.
+                Calls, emails, meetings and notes are what each person logged on lead timelines in
+                the period. Open leads and overdue tasks are as of today.
               </p>
             </CardHeader>
             <CardContent className="overflow-x-auto p-0">
@@ -286,7 +324,13 @@ function SalesReportsPage() {
                   p.lost,
                   pctText(p.winRate),
                   fmtMoney(p.wonValue),
-                  p.overdueTasks > 0 ? <span key="o" className="text-destructive">{p.overdueTasks}</span> : 0,
+                  p.overdueTasks > 0 ? (
+                    <span key="o" className="text-destructive">
+                      {p.overdueTasks}
+                    </span>
+                  ) : (
+                    0
+                  ),
                   p.avgDemoRating == null ? "—" : `${p.avgDemoRating.toFixed(1)}/5`,
                 ])}
                 empty="No salespeople yet."
@@ -329,7 +373,10 @@ function SalesReportsPage() {
                       <div>
                         <div className="mb-1 font-medium">What mattered most</div>
                         {report.demoFeedback.features.map((f) => (
-                          <div key={f.name} className="flex justify-between border-b border-border py-0.5">
+                          <div
+                            key={f.name}
+                            className="flex justify-between border-b border-border py-0.5"
+                          >
                             <span>{f.name}</span>
                             <span className="tabular-nums">{f.count}</span>
                           </div>
@@ -338,7 +385,10 @@ function SalesReportsPage() {
                       <div>
                         <div className="mb-1 font-medium">What they want next</div>
                         {report.demoFeedback.nextSteps.map((s) => (
-                          <div key={s.step} className="flex justify-between border-b border-border py-0.5">
+                          <div
+                            key={s.step}
+                            className="flex justify-between border-b border-border py-0.5"
+                          >
                             <span>{stepLabel(s.step)}</span>
                             <span className="tabular-nums">{s.count}</span>
                           </div>
@@ -350,7 +400,10 @@ function SalesReportsPage() {
                         <div className="mb-1 font-medium">Concerns</div>
                         <ul className="max-h-48 space-y-1 overflow-y-auto">
                           {report.demoFeedback.concerns.map((c, i) => (
-                            <li key={i} className="rounded border border-border bg-muted/20 px-2 py-1">
+                            <li
+                              key={i}
+                              className="rounded border border-border bg-muted/20 px-2 py-1"
+                            >
                               <span className="text-muted-foreground">
                                 {c.day} · {c.company}:
                               </span>{" "}
@@ -373,7 +426,13 @@ function SalesReportsPage() {
             <CardContent className="overflow-x-auto p-0">
               <Table
                 headers={["Month", "New leads", "Demos held", "Won", "Won / month"]}
-                rows={report.monthly.map((m) => [monthLabel(m.month), m.newLeads, m.demosHeld, m.won, fmtMoney(m.wonValue)])}
+                rows={report.monthly.map((m) => [
+                  monthLabel(m.month),
+                  m.newLeads,
+                  m.demosHeld,
+                  m.won,
+                  fmtMoney(m.wonValue),
+                ])}
                 empty=""
               />
             </CardContent>
@@ -419,7 +478,10 @@ function Table({
       <thead className="bg-muted/30 text-muted-foreground">
         <tr className="text-left">
           {headers.map((h, i) => (
-            <th key={h} className={`whitespace-nowrap px-3 py-2 font-medium ${i > 0 ? "text-right" : ""}`}>
+            <th
+              key={h}
+              className={`whitespace-nowrap px-3 py-2 font-medium ${i > 0 ? "text-right" : ""}`}
+            >
               {h}
             </th>
           ))}
@@ -436,7 +498,10 @@ function Table({
           rows.map((r, i) => (
             <tr key={i}>
               {r.map((c, j) => (
-                <td key={j} className={`whitespace-nowrap px-3 py-2 ${j > 0 ? "text-right tabular-nums" : ""}`}>
+                <td
+                  key={j}
+                  className={`whitespace-nowrap px-3 py-2 ${j > 0 ? "text-right tabular-nums" : ""}`}
+                >
                   {c}
                 </td>
               ))}

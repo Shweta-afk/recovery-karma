@@ -34,7 +34,9 @@ async function readFields(request: Request): Promise<Record<string, unknown> | n
   if (type.includes("application/json")) {
     try {
       const v = JSON.parse(text);
-      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+      return v && typeof v === "object" && !Array.isArray(v)
+        ? (v as Record<string, unknown>)
+        : null;
     } catch {
       return null;
     }
@@ -76,7 +78,10 @@ export async function handleSalesLead(request: Request): Promise<Response> {
     if (hit) {
       ownerId = hit.owner_id;
       await db.from("sales_activities").insert({ lead_id: hit.id, kind: "website", body: summary });
-      await db.from("sales_leads").update({ updated_at: new Date().toISOString() }).eq("id", hit.id);
+      await db
+        .from("sales_leads")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", hit.id);
     } else {
       const { data: row, error } = await db
         .from("sales_leads")
