@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase, getMyAgentRow } from "./supabase";
+import { teamDeleteBlocker } from "./team-delete";
 import { useStorageSync } from "./storage-sync";
 
 // Live roster of agents/managers — sourced from the Supabase `agents` table (RLS-scoped to
@@ -224,8 +225,22 @@ export async function saveTeam(t: Team): Promise<void> {
 }
 
 export async function deleteTeam(id: string): Promise<void> {
+  // Say why up front instead of surfacing the database's foreign-key error.
+  const { count } = await supabase
+    .from("portfolios")
+    .select("id", { count: "exact", head: true })
+    .eq("team_id", id);
+  const blocked = teamDeleteBlocker(count ?? 0);
+  if (blocked) throw new Error(blocked);
   const { error } = await supabase.from("teams").delete().eq("id", id);
-  if (error) throw error;
+  if (error) {
+    // A portfolio this user can't see still points at the team.
+    if ((error as { code?: string }).code === "23503")
+      throw new Error(
+        "This team still has portfolios. Move them to another team first, then delete the team.",
+      );
+    throw error;
+  }
   await refreshTeams();
 }
 

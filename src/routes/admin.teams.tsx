@@ -25,6 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
@@ -51,6 +52,8 @@ function AdminTeamsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // The team waiting for "Delete team?" to be confirmed.
+  const [confirmDelete, setConfirmDelete] = useState<Team | null>(null);
   const roster = useRoster();
   const agentCount = roster.filter((r) => r.role === "agent").length;
 
@@ -69,8 +72,9 @@ function AdminTeamsPage() {
     try {
       await deleteTeam(id);
       toast.success(`Team "${name}" removed`);
+      setConfirmDelete(null);
     } catch (e) {
-      toast.error(errorText(e, "Failed to remove team"));
+      toast.error(errorText(e, "Failed to remove team"), { duration: 8000 });
     } finally {
       setDeletingId(null);
     }
@@ -133,7 +137,7 @@ function AdminTeamsPage() {
               key={team.id}
               team={team}
               onEdit={() => setEditingTeam(team)}
-              onDelete={handleDelete}
+              onDelete={() => setConfirmDelete(team)}
               deleting={deletingId === team.id}
             />
           ))}
@@ -142,6 +146,38 @@ function AdminTeamsPage() {
 
       <CreateTeamDialog open={showCreate} onClose={() => setShowCreate(false)} />
       {editingTeam && <EditTeamDialog team={editingTeam} onClose={() => setEditingTeam(null)} />}
+
+      <Dialog open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete team &quot;{confirmDelete?.name}&quot;?</DialogTitle>
+            <DialogDescription>
+              Its {confirmDelete?.agentIds.length ?? 0} agent
+              {confirmDelete?.agentIds.length === 1 ? "" : "s"} are taken off this team; their
+              accounts, calls and payments stay as they are. A team that still has portfolios
+              can&apos;t be deleted — move its portfolios to another team first. This can&apos;t be
+              undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!confirmDelete || deletingId !== null}
+              onClick={() => confirmDelete && handleDelete(confirmDelete.id, confirmDelete.name)}
+            >
+              {deletingId ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              Delete team
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
