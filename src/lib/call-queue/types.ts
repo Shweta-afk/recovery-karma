@@ -135,6 +135,8 @@ export interface DispositionForm {
   callbackTime: string;
   paidAmount: string;
   paidRef: string;
+  /** The day the borrower paid, YYYY-MM-DD. */
+  paidDate: string;
   disputeReason: string;
   settlementAmount: string;
   settlementDate: string;
@@ -157,6 +159,7 @@ export const EMPTY_DISPOSITION: DispositionForm = {
   callbackTime: "",
   paidAmount: "",
   paidRef: "",
+  paidDate: "",
   disputeReason: "",
   settlementAmount: "",
   settlementDate: "",

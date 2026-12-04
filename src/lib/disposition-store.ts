@@ -1,3 +1,4 @@
+import { paymentReceivedAt } from "./paid-date";
 import { supabase } from "./supabase";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
@@ -59,6 +60,8 @@ export interface DispositionRecord {
   settlementDate?: string;
   paidAmount?: number;
   paidRef?: string; // already folded into `notes` by the caller before saving — not read back
+  /** The day the borrower paid (YYYY-MM-DD). Undefined = the day of the call. */
+  paidDate?: string;
   loanAmount?: number;
   dpd?: number;
   /** Provider-hosted recording of the call, when one is available. */
@@ -248,6 +251,7 @@ async function refreshDispositionsNow(): Promise<void> {
     // Optional: present only once 20261116_partial_paid_disposition.sql has been applied.
     balance_amount?: number | string | null;
     balance_date?: string | null;
+    paid_date?: string | null;
     // Optional: present only once 20260811_call_logs_promise_time.sql has been applied.
     promise_time?: string | null;
     raw_notes: string | null;
@@ -325,6 +329,7 @@ async function refreshDispositionsNow(): Promise<void> {
             : undefined,
       ptpTime: l.outcome === "promised" ? (l.promise_time ?? undefined) : undefined,
       paidAmount: isPayment(l.outcome) ? amount : undefined,
+      paidDate: isPayment(l.outcome) ? (l.paid_date ?? undefined) : undefined,
       loanAmount: debtor ? Number(debtor.loan_amount ?? 0) : undefined,
       dpd: debtor?.dpd ?? undefined,
       recordingUrl: l.recording_url ?? undefined,
@@ -420,6 +425,7 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
     ring_seconds: d.ringSeconds ?? null,
     wrap_seconds: d.wrapSeconds ?? null,
     dialed_phone: d.phone || null,
+    ...(isPayment(d.outcome) && d.paidDate ? { paid_date: d.paidDate } : {}),
     ...(partial ? { balance_amount: d.ptpAmount ?? null, balance_date: d.ptpDate || null } : {}),
   };
   let { error } = await supabase.from("call_logs").insert(full as never);
@@ -445,7 +451,7 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
       status: "completed",
       payment_type: partial ? "partial" : "full",
       notes: d.paidRef ? `Ref: ${d.paidRef}` : null,
-      received_at: d.time,
+      received_at: paymentReceivedAt(d.paidDate, d.time),
     });
     if (payErr) throw payErr;
   }

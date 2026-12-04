@@ -697,7 +697,9 @@ export function DebtorProfile({
                         {formatINR(p.paidAmount ?? 0)}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        {formatCallDate(p.time)}
+                        {p.paidDate
+                          ? `Paid on ${new Date(`${p.paidDate}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`
+                          : formatCallDate(p.time)}
                         {p.notes ? ` · ${p.notes}` : ""}
                       </div>
                     </div>

@@ -1,5 +1,7 @@
 // The paid date on a bank paid-file row (user, 2026-11-29: a row without a paid date is never
 // accepted). Pure. Returns "YYYY-MM-DD" or null for blank / unreadable / future dates.
+import { istDayKey } from "./monthly-trend";
+
 const MONTHS: Record<string, number> = {
   jan: 1,
   feb: 2,
@@ -42,4 +44,19 @@ export function parsePaidDate(raw: string | undefined, todayIso: string): string
   }
   if (!out || out > todayIso || out < "2000-01-01") return null;
   return out;
+}
+
+/** What is wrong with the paid date an agent entered, or null. */
+export function paidDateProblem(day: string | undefined, todayIso: string): string | null {
+  if (!day) return "Enter the date it was paid";
+  if (day > todayIso) return "The paid date can't be in the future";
+  // Equal, not just readable: "0026-11-01" (a half-typed year) reads as 2026.
+  return parsePaidDate(day, todayIso) === day ? null : "Check the date it was paid";
+}
+
+/** When the money arrived: the call's own time if paid that day, else midday IST of the paid day
+ *  (the same stamp the bank's paid file uses). */
+export function paymentReceivedAt(paidDate: string | undefined, callTime: string): string {
+  if (!paidDate || paidDate === istDayKey(callTime)) return callTime;
+  return `${paidDate}T12:00:00+05:30`;
 }

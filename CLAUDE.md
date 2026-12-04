@@ -1171,6 +1171,11 @@ sticky until a later Paid / Partially Paid / Settlement. Any Partially Paid ends
 `effectiveDisposition`; change them together. Collections totals count it (`isPayment`,
 `isPaymentOutcome`). Tested in `scripts/case-followups.test.ts`.
 
+**Paid date (user, 2026-12-04).** Paid and Partially Paid need "Paid On" (`PaidOnInput`, starts on
+today, never later): saved as `call_logs.paid_date` (`migrations/20261204_call_logs_paid_date.sql`,
+live) and as the payment's `received_at`. Payments-based figures follow the paid date; "collected"
+figures built from dispositions still go by the day the agent logged it.
+
 ## Escalations cover any dated commitment, not just PTPs
 
 Sent by the server every 10 minutes, 09:00–20:00 IST (`case-alerts.server.ts`, never from a dev

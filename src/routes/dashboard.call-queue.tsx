@@ -1,3 +1,4 @@
+import { paidDateProblem } from "@/lib/paid-date";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
@@ -659,6 +660,7 @@ export function CallQueueContent({
       callbackTime: "",
       paidAmount: "",
       paidRef: "",
+      paidDate: "",
       disputeReason: "",
       settlementAmount: "",
       settlementDate: "",
@@ -779,12 +781,12 @@ export function CallQueueContent({
       case "callback":
         return `Callback scheduled for ${d.callbackDate || "date TBD"}${d.callbackTime ? ` at ${d.callbackTime}` : ""}`;
       case "paid":
-        return `Paid ${d.paidAmount ? formatINR(parseFloat(d.paidAmount)) : ""}${d.paidRef ? ` (Ref ${d.paidRef})` : ""}`.trim();
+        return `Paid ${d.paidAmount ? formatINR(parseFloat(d.paidAmount)) : ""}${d.paidDate ? ` on ${d.paidDate}` : ""}${d.paidRef ? ` (Ref ${d.paidRef})` : ""}`.trim();
       case "partial_paid": {
         const paid = d.paidAmount ? formatINR(parseFloat(d.paidAmount)) : "";
         const ref = d.paidRef ? ` (Ref ${d.paidRef})` : "";
         const balance = d.ptpDate ? ` · balance${amt ? ` ${amt}` : ""} due ${d.ptpDate}` : "";
-        return `Partially paid ${paid}${ref}${balance}`.trim();
+        return `Partially paid ${paid}${d.paidDate ? ` on ${d.paidDate}` : ""}${ref}${balance}`.trim();
       }
       case "settlement":
         return `Settlement ${d.settlementAmount ? formatINR(parseFloat(d.settlementAmount)) : ""}${d.settlementDate ? ` on ${d.settlementDate}` : ""}${d.settlementWaiver ? ` · ${d.settlementWaiver}% waiver` : ""}`.trim();
@@ -812,6 +814,13 @@ export function CallQueueContent({
     if (disposition.outcome === "partial_paid" && !(parseFloat(disposition.paidAmount) > 0)) {
       toast.error("Enter the amount paid now");
       return;
+    }
+    if (disposition.outcome === "paid" || disposition.outcome === "partial_paid") {
+      const problem = paidDateProblem(disposition.paidDate, todayIstKey());
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
     }
     // A date in the past lands straight in "overdue" and escalates; one typed with a wrong year
     // never comes due.
@@ -881,6 +890,7 @@ export function CallQueueContent({
         callbackTime: disposition.callbackTime || undefined,
         paidAmount: disposition.paidAmount ? parseFloat(disposition.paidAmount) : undefined,
         paidRef: disposition.paidRef || undefined,
+        paidDate: disposition.paidDate || undefined,
         settlementAmount,
         settlementDate: disposition.settlementDate || undefined,
         loanAmount: debtor.loanAmount,

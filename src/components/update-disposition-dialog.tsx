@@ -26,6 +26,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PaidOnInput } from "@/components/paid-on-input";
+import { paidDateProblem } from "@/lib/paid-date";
 import { useAuth } from "@/lib/auth";
 import { saveDisposition, type DispositionRecord } from "@/lib/disposition-store";
 import { saveReminder } from "@/lib/reminder-store";
@@ -55,6 +57,7 @@ export function UpdateDispositionDialog({
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
+  const [paidOn, setPaidOn] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -64,11 +67,13 @@ export function UpdateDispositionDialog({
     setAmount("");
     setDate("");
     setTime("");
+    setPaidOn("");
     setNotes("");
   };
 
   const needsDate = outcome === "promised" || outcome === "callback";
   const needsAmount = outcome === "promised" || outcome === "paid" || outcome === "partial_paid";
+  const isPaid = outcome === "paid" || outcome === "partial_paid";
   const today = todayIstKey();
 
   const save = async () => {
@@ -79,6 +84,8 @@ export function UpdateDispositionDialog({
     if (needsDate && !date) return toast.error("Enter the date");
     const dateProblem = needsDate && commitmentDateProblem(date);
     if (dateProblem) return toast.error(dateProblem);
+    const paidProblem = isPaid && paidDateProblem(paidOn, today);
+    if (paidProblem) return toast.error(paidProblem);
 
     const auto =
       outcome === "promised"
@@ -86,9 +93,9 @@ export function UpdateDispositionDialog({
         : outcome === "callback"
           ? `Callback scheduled for ${date}${time ? ` at ${time}` : ""}`
           : outcome === "paid"
-            ? `Paid ${formatINR(amt ?? 0)}`
+            ? `Paid ${formatINR(amt ?? 0)} on ${paidOn}`
             : outcome === "partial_paid"
-              ? `Partially paid ${formatINR(amt ?? 0)}`
+              ? `Partially paid ${formatINR(amt ?? 0)} on ${paidOn}`
               : OUTCOME_META[outcome].label;
     const note = ["Updated without a call", auto, reason, notes.trim()].filter(Boolean).join(" — ");
     const nowIso = new Date().toISOString();
@@ -112,7 +119,8 @@ export function UpdateDispositionDialog({
         ptpTime: outcome === "promised" ? time || undefined : undefined,
         callbackDate: outcome === "callback" ? date : undefined,
         callbackTime: outcome === "callback" ? time || undefined : undefined,
-        paidAmount: outcome === "paid" || outcome === "partial_paid" ? amt : undefined,
+        paidAmount: isPaid ? amt : undefined,
+        paidDate: isPaid ? paidOn : undefined,
         loanAmount: d.loanAmount,
         dpd: d.dpd,
         dialMode: "no_call",
@@ -235,6 +243,8 @@ export function UpdateDispositionDialog({
               />
             </div>
           )}
+
+          {isPaid && <PaidOnInput value={paidOn} onChange={setPaidOn} />}
 
           {needsDate && (
             <div className="grid grid-cols-2 gap-3">
