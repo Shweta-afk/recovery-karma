@@ -12,7 +12,12 @@ import type { Dispatch, SetStateAction } from "react";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
-import { isPhoneInCall, requestPhoneReconnect, waitForPhone } from "@/lib/telephony/phone-status";
+import {
+  isPhoneInCall,
+  phoneStillOnCallSince,
+  requestPhoneReconnect,
+  waitForPhone,
+} from "@/lib/telephony/phone-status";
 import { getAccessToken } from "@/lib/access-token";
 import { applyEvent, isTerminal } from "@/lib/telephony/call-machine";
 import { createSimProvider, type SimProvider } from "@/lib/telephony/sim-provider";
@@ -147,7 +152,25 @@ function abandon(dialToken: string): void {
 
 /** Tells the browser phone (browser-phone.tsx HANG_UP_EVENT) to drop the agent's own leg. */
 function hangUpBrowserPhone() {
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
+  if (typeof window === "undefined") return;
+  const pressedAt = Date.now();
+  window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
+  // The screen says "ended" at once; make sure the phone really let go. If it is still on the
+  // call a moment later (a hang-up that lost a race with the answer), ask once more, and tell
+  // the agent rather than leave the borrower in their ear unnoticed (2026-12-07).
+  setTimeout(() => {
+    // Only the call End was pressed on — never the next one Progressive Dial may already have up.
+    if (!phoneStillOnCallSince(pressedAt)) return;
+    window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
+    setTimeout(() => {
+      if (phoneStillOnCallSince(pressedAt)) {
+        toast.error(
+          "Your phone is still on the call. Press the red button on the phone (bottom right) to hang up.",
+          { duration: 10_000 },
+        );
+      }
+    }, 3000);
+  }, 2500);
 }
 
 export function useSingleCall(

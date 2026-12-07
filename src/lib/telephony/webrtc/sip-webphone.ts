@@ -23,6 +23,23 @@ import {
 } from "sip.js";
 import type { WebphoneConfig } from "./config";
 
+/** Resolves once `s` leaves Establishing (or after `ms`), so a hang-up can pick the right request. */
+function waitUntilSettled(s: Session, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (s.state !== SessionState.Establishing) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      s.stateChange.removeListener(onChange);
+      resolve();
+    };
+    const onChange = (state: SessionState) => {
+      if (state !== SessionState.Establishing) done();
+    };
+    const timer = setTimeout(done, ms);
+    s.stateChange.addListener(onChange);
+  });
+}
+
 /** Coarse lifecycle the UI cares about — deliberately parallels the app's CallState vocabulary
  * (see ../types.ts) so the webphone and the REST/sim paths present the same phases. */
 export type WebphoneRegState = "unregistered" | "registering" | "registered" | "failed";
@@ -257,7 +274,11 @@ export class SipWebphone {
     } catch (err) {
       // Most often a race: the auto-answer completed between reading the state and rejecting
       // (reject() is refused once the call is Established). Try once more against the new
-      // state — a BYE — before giving up.
+      // state — a BYE — before giving up. An answered call can sit in Establishing (our 200 OK
+      // sent, the ACK not back yet) where neither reject() nor bye() is allowed; retrying at once
+      // failed the same way and left the borrower in the agent's ear after End (2026-12-07), so
+      // wait for it to finish connecting first.
+      if (s.state === SessionState.Establishing) await waitUntilSettled(s, 4000);
       try {
         await end();
       } catch (err2) {

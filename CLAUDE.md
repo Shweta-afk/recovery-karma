@@ -565,6 +565,16 @@ off the outgoing mic track and shows only what the phone reports. Don't use `mut
 Tested in `scripts/phone-mute.test.ts`. Hold (`hold_calls`) also turns the mic off. The call screen's
 Dialpad sends real DTMF through the same phone (`sendPhoneKey`); before 2026-12-04 it sent nothing.
 
+**End Call reaches the phone in every tab (2026-12-07).** Agents: "screen says call ended but we
+still hear the borrower". End dropped only the browser phone in its OWN tab, but every SamvadX tab
+runs a phone and the call can ring in another one (e.g. a borrower profile opened in a new tab).
+`HANG_UP_EVENT` is now also sent to the browser's other tabs (BroadcastChannel
+`samvadx-phone-hang-up`, browser-phone.tsx). `SipWebphone.hangup` waits for an answered call still
+in Establishing before sending BYE (it failed twice at once and kept the call). 2.5 s after End,
+`hangUpBrowserPhone` checks the SAME call is gone (`phoneStillOnCallSince`, never the next call),
+retries once, then tells the agent to press the phone's red button. Tested in
+`scripts/end-call-phone.test.ts`. SkyCRM's own `hangup_phone` is still sent as before.
+
 **No pretend successes (2026-12-04).** Buttons that only showed a message are gone (user: no SMS is
 linked to SamvadX; Send Pay Link stays removed) or made real: Share Details (text to copy/email),
 Settlement, Create Follow-up (a `callback` reminder whose message starts `FOLLOW_UP`), Escalate.

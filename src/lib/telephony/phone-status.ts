@@ -71,6 +71,11 @@ export function setPhoneInCall(next: boolean): void {
 export function isPhoneInCall(): boolean {
   return inCall;
 }
+/** True while the phone has stayed on one call since `since` (ms) — i.e. it has not been idle in
+ *  between, so it is the same call and not the next one. */
+export function phoneStillOnCallSince(since: number): boolean {
+  return inCall && idleSince < since;
+}
 
 /** Muting happens on this computer's microphone, in the browser phone. Until 2026-12-04 the call
  *  screen's Mute asked the calling service to mute, turned red on its "success", and the borrower

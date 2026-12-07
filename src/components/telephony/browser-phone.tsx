@@ -49,6 +49,8 @@ export const DIAL_STARTED_EVENT = "samvadx:dial-started";
 /** Fired by use-single-call.ts when the agent ends a call anywhere in the app (End Call, Cancel,
  *  the floating bar). The browser phone drops its own leg too. */
 export const HANG_UP_EVENT = "samvadx:hang-up";
+/** The same request, passed to this browser's other SamvadX tabs (each runs its own phone). */
+const HANG_UP_CHANNEL = "samvadx-phone-hang-up";
 /** Fired when SkyCRM rings this browser phone (any inbound call) — Live Calls uses it to tell a
  *  manager whether their Listen/Whisper/Barge request actually reached their phone. */
 export const PHONE_RINGING_EVENT = "samvadx:phone-ringing";
@@ -292,10 +294,25 @@ function RegisteredPhone({
   // of the call — stayed connected, and when SkyCRM's hang-up didn't land the borrower stayed on
   // the line while the agent's screen said "ended" (2026-11-05). Now the app's End drops this
   // leg as well.
+  // Every SamvadX tab runs its own phone, and the borrower can ring in a tab other than the one
+  // the agent pressed End in (a borrower profile opened in a new tab registers last). The End
+  // event only reached its own tab, so the screen said "ended" while the other tab's phone kept
+  // the borrower in the agent's ear (2026-12-07). Pass it to the other tabs too.
   useEffect(() => {
-    const onHangUp = () => void wp.hangup();
+    const channel =
+      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(HANG_UP_CHANNEL) : null;
+    const onHangUp = () => {
+      void wp.hangup();
+      channel?.postMessage("hang-up");
+    };
+    const onOtherTab = () => void wp.hangup();
     window.addEventListener(HANG_UP_EVENT, onHangUp);
-    return () => window.removeEventListener(HANG_UP_EVENT, onHangUp);
+    channel?.addEventListener("message", onOtherTab);
+    return () => {
+      window.removeEventListener(HANG_UP_EVENT, onHangUp);
+      channel?.removeEventListener("message", onOtherTab);
+      channel?.close();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wp.hangup]);
 
