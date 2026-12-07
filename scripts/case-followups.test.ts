@@ -149,6 +149,10 @@ test("a PTP stays open through later no-answers, callbacks and refusals until pa
     disp({ outcome: "refused", time: iso(-2) }),
   ];
   expect(computePtpFollowups([ptp, ...later])).toHaveLength(1);
+  // Attempts count only calls BEFORE the promise (user, 2026-12-07).
+  expect(computePtpFollowups([ptp, ...later])[0].prevAttempts).toBe(0);
+  const before = disp({ outcome: "no_answer", time: iso(-6) });
+  expect(computePtpFollowups([before, ptp, ...later])[0].prevAttempts).toBe(1);
   expect(effectiveDisposition([ptp, ...later])?.id).toBe(ptp.id);
   const paid = disp({ outcome: "paid", paidAmount: 700, time: iso(-1) });
   expect(effectiveDisposition([ptp, ...later, paid])?.outcome).toBe("paid");

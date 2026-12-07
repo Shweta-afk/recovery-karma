@@ -664,6 +664,13 @@ export function effectiveDisposition(records: DispositionRecord[]): DispositionR
   return sorted[0];
 }
 
+/** Calls on the account logged BEFORE this one (user, 2026-12-07: the PTP Tracker's
+ * "Attempts" counts only calls before the promise — no-answers after it don't count). */
+export function callsBefore(records: DispositionRecord[], call: DispositionRecord): number {
+  const at = Date.parse(call.time);
+  return records.filter((r) => r.id !== call.id && Date.parse(r.time) < at).length;
+}
+
 function accountKey(d: DispositionRecord): string {
   return d.loanKey ? `loan:${d.loanKey}` : `debtor:${d.debtorId}`;
 }
@@ -682,13 +689,15 @@ function accountKey(d: DispositionRecord): string {
 function latestOpenPerAccount(
   scope: DispositionRecord[],
   all: DispositionRecord[],
-): Array<{ latest: DispositionRecord; scopeCalls: number }> {
+): Array<{ latest: DispositionRecord; scopeRecords: DispositionRecord[] }> {
   const scopeIds = new Set(scope.map((d) => d.id));
-  const scopeCount = new Map<string, number>();
+  const scopeByAccount = new Map<string, DispositionRecord[]>();
   for (const d of scope) {
     if (!d.debtorId) continue;
     const k = accountKey(d);
-    scopeCount.set(k, (scopeCount.get(k) ?? 0) + 1);
+    const list = scopeByAccount.get(k);
+    if (list) list.push(d);
+    else scopeByAccount.set(k, [d]);
   }
   const byAccount = new Map<string, DispositionRecord[]>();
   const seen = new Set<string>();
@@ -696,17 +705,17 @@ function latestOpenPerAccount(
     if (!d.debtorId || seen.has(d.id)) continue;
     seen.add(d.id);
     const k = accountKey(d);
-    if (!scopeCount.has(k)) continue;
+    if (!scopeByAccount.has(k)) continue;
     const list = byAccount.get(k);
     if (list) list.push(d);
     else byAccount.set(k, [d]);
   }
-  const out: Array<{ latest: DispositionRecord; scopeCalls: number }> = [];
+  const out: Array<{ latest: DispositionRecord; scopeRecords: DispositionRecord[] }> = [];
   for (const [k, records] of byAccount) {
     // Not simply the latest call: a PTP stays open until paid (see effectiveDisposition).
     const d = effectiveDisposition(records);
     if (!d || !scopeIds.has(d.id) || d.accountClosed) continue;
-    out.push({ latest: d, scopeCalls: scopeCount.get(k) ?? 1 });
+    out.push({ latest: d, scopeRecords: scopeByAccount.get(k) ?? [d] });
   }
   return out;
 }
@@ -777,7 +786,7 @@ export function computePtpFollowups(
   today.setHours(0, 0, 0, 0);
 
   const rows: PtpFollowup[] = [];
-  for (const { latest, scopeCalls } of latestOpenPerAccount(disps, all)) {
+  for (const { latest, scopeRecords } of latestOpenPerAccount(disps, all)) {
     const debtorId = latest.debtorId;
     if (!isOpenPromise(latest) || !latest.ptpDate || latest.ptpAmount == null) continue;
 
@@ -793,7 +802,7 @@ export function computePtpFollowups(
       ptpDateIso: latest.ptpDate,
       ptpTime: latest.ptpTime,
       daysLeft,
-      prevAttempts: scopeCalls - 1,
+      prevAttempts: callsBefore(scopeRecords, latest),
       notes: latest.notes,
       dpd: latest.dpd,
     });

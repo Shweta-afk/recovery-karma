@@ -1967,7 +1967,7 @@ export function PTPTracker({
                     <TableHead>Phone</TableHead>
                     <TableHead className="text-right">PTP Amount</TableHead>
                     <TableHead>Due</TableHead>
-                    <TableHead>Attempts</TableHead>
+                    <TableHead title="Calls on this account before the promise">Attempts</TableHead>
                     <TableHead className="min-w-[180px]">Notes</TableHead>
                     <TableHead className="text-right">Action</TableHead>
                   </TableRow>
