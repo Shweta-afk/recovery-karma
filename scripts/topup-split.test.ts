@@ -43,6 +43,13 @@ describe("one recharge, two invoices", () => {
       "recharge",
     );
   });
+  test("the extra credit given on a paid recharge survives the round trip", () => {
+    const rec = toInvoiceRecord(row([{ description: "Top-up", amount: 1000, extraCredit: 250 }]));
+    expect(rec.lines[0].extraCredit).toBe(250);
+    expect(
+      toInvoiceRecord(row([{ description: "Top-up", amount: 1000 }])).lines[0].extraCredit,
+    ).toBeUndefined();
+  });
   test("both parts have a label", () => {
     expect(Object.keys(TOPUP_PART_LABEL).sort()).toEqual(["extra_credit", "recharge"]);
   });

@@ -1656,6 +1656,12 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   on the Insights tab while a part is free and money is left (`invoicedSoFar`, `availableParts`).
   Each invoice states its own credit (`walletCreditOf`); an extra-credit one prints "Credit given on".
   Cancelling an invoice frees its part. Tested in `scripts/topup-split.test.ts`.
+- **Extra credit shown on the paid recharge's invoice (user, 2026-12-07)**: the Insights invoice form
+  has "Extra credit given (free) ₹" for a recharge invoice, prefilled with recharge − taken back −
+  invoiced amount. Stored as `extraCredit` on the first line (jsonb, no migration); the invoice
+  prints it under the line and in the wallet box as free / not charged, with the total credited
+  (`walletCreditOf().extra/totalCredited`). Never part of taxable value or GST. Invoice + extra ≤
+  the recharge (server-checked). Invoices issued before this show no extra.
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`
   (`period_month`; partial unique index `invoices_monthly_once` = one live invoice per company per
   month). Due date uses the company's terms, else the supplier's.
