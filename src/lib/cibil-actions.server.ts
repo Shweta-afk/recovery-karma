@@ -50,7 +50,8 @@ import {
   type CibilForm,
   type CibilOutcome,
 } from "./cibil/payprime";
-import { appError } from "./app-error";
+import { appError, SERVER_DOWN_MESSAGE } from "./app-error";
+import { PROVIDER_BALANCE_LOW } from "./provider-balance";
 import { holdInsightsSpend } from "./insights-wallet.server";
 import { requireService } from "./service-pause.server";
 
@@ -247,6 +248,10 @@ function failure(outcome: CibilOutcome, httpStatus: number, text: string): Error
       "CIBIL reports are not available right now. Contact SamvadX support.",
       detail,
     );
+  }
+  // Our PayPrime wallet ran out: "server down" for the company, never a red error (user, 2026-12-07).
+  if (!outcome.billable && PROVIDER_BALANCE_LOW.test(`${outcome.message} ${text}`)) {
+    return appError("SX-2107", SERVER_DOWN_MESSAGE, detail);
   }
   if (/no record/i.test(outcome.message)) {
     return appError(

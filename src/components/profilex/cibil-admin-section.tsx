@@ -35,6 +35,7 @@ import {
   saveCibilReportFile,
 } from "@/components/profilex/cibil-panel";
 import { errorText } from "@/lib/app-error";
+import { showLookupError } from "@/lib/lookup-error-toast";
 
 const MOBILE_RE = /^[6-9]\d{9}$/;
 
@@ -91,7 +92,7 @@ export function CibilAdminSection() {
         toast.error(errorText(e, "Could not download the report")),
       );
     } catch (e) {
-      toast.error(errorText(e, "CIBIL report failed"));
+      showLookupError(e, "CIBIL report failed");
     } finally {
       setRunning(false);
     }

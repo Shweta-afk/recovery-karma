@@ -763,6 +763,13 @@ back-charged — Axiotta, Demo). One `insights_charge_corrections` row per looku
 `2`/₹0. The set + wallet balances before are in `uan_empty_refund_20261204` /
 `uan_empty_refund_wallets_backup_20261204` (server-only). Lookups made before the fix is deployed
 are still charged — re-run the same selection after deploying.
+**Our own provider balance running out = "server down" (user, 2026-12-07).** When ProfileX
+answers "Insufficient Balance" (HTTP 500, seen 16–24 Nov) or PayPrime's wallet is empty, the company
+is told "The Insights server is down right now. Nothing was charged — please try again in a while."
+(`SERVER_DOWN_MESSAGE`, codes SX-1908 / SX-1909 / SX-2107), shown as an amber warning
+(`showLookupError`, `lookup-error-toast.ts`), never a red error. Detection: `PROVIDER_BALANCE_LOW`
+(`provider-balance.ts`); tested in `scripts/server-down-error.test.ts`. The raw reply stays in
+the server log and the lookup row's `error`, for us.
 **Charges report** (Reports → Insights → "Charges report", `components/profilex/charges-report.tsx`,
 server `insights-charges.server.ts`, pure `lib/profilex/charges-report.ts`): admins see every
 lookup their company paid for, managers only their own — found vs not found per service, each

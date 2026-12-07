@@ -11,6 +11,18 @@
 
 const CODE_RE = /\(SX-\d{4}\)\s*$/;
 
+/** What a company sees when a lookup can't run because of something on SamvadX's side that is
+ *  not theirs to fix (user, 2026-12-07: "it should say server down", never a red error). */
+export const SERVER_DOWN_MESSAGE =
+  "The Insights server is down right now. Nothing was charged — please try again in a while.";
+const SERVER_DOWN_CODES = ["SX-1908", "SX-1909", "SX-2107"];
+
+/** True for the "server down" errors above — shown as a warning, not a red error. */
+export function isServerDown(e: unknown): boolean {
+  const m = rawMessage(e);
+  return SERVER_DOWN_CODES.some((c) => m.includes(`(${c})`));
+}
+
 /** Shown when an error's own text is not safe to show. */
 export const GENERIC_CODE = "SX-9000";
 

@@ -52,6 +52,7 @@ import {
 } from "@/lib/insight-request-store";
 import { CibilPanel } from "@/components/profilex/cibil-panel";
 import { errorText } from "@/lib/app-error";
+import { showLookupError } from "@/lib/lookup-error-toast";
 import { NewTag, RecommendedTag } from "@/components/profilex/new-tag";
 import { ReportView, hasReportValues } from "@/components/profilex/report-view";
 import { InsightsPdfButton } from "@/components/profilex/insights-pdf-button";
@@ -540,7 +541,7 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
             : `${service.label} complete`,
       );
     } catch (e) {
-      toast.error(errorText(e, `${service.label} failed`));
+      showLookupError(e, `${service.label} failed`);
     } finally {
       setRunning(null);
     }

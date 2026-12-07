@@ -51,7 +51,8 @@ import { toOutcomeRow, type OutcomeRpcRow } from "./profilex/outcome";
 import { buildLoanLookupData, type LoanTraceInput } from "./profilex/loan-lookup-data";
 import { buildPrefill } from "./cibil/payprime";
 import { fetchAllRows } from "./fetch-all-rows";
-import { appError } from "./app-error";
+import { appError, SERVER_DOWN_MESSAGE } from "./app-error";
+import { PROVIDER_BALANCE_LOW } from "./provider-balance";
 import { holdInsightsSpend } from "./insights-wallet.server";
 import { insightsDownloadsAllowed, INSIGHTS_DOWNLOADS_OFF } from "./insights-downloads.server";
 import { requireService } from "./service-pause.server";
@@ -795,6 +796,15 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
       // credential fails EVERY service and this one is per-service, seeing it here almost always
       // means the service is not on the account — say that, rather than making a manager decode
       // "You Dont Have UAT Access!!!".
+      // Our own balance with the provider ran out. Not the company's problem and not theirs to fix:
+      // tell them the server is down (user, 2026-12-07). Health Check flags the empty wallet.
+      if (PROVIDER_BALANCE_LOW.test(providerMessage)) {
+        throw appError("SX-1908", SERVER_DOWN_MESSAGE, {
+          service: service.id,
+          httpStatus,
+          providerMessage,
+        });
+      }
       if (/UAT Access/i.test(providerMessage)) {
         throw appError(
           "SX-1903",
@@ -1684,6 +1694,13 @@ export const runManualInsight = createServerFn({ method: "POST" })
     if (!billable) {
       const providerMessage =
         typeof json?.message === "string" ? json.message : raw.slice(0, 200) || "no detail given";
+      if (PROVIDER_BALANCE_LOW.test(providerMessage)) {
+        throw appError("SX-1909", SERVER_DOWN_MESSAGE, {
+          service: service.id,
+          httpStatus,
+          providerMessage,
+        });
+      }
       if (/UAT Access/i.test(providerMessage)) {
         throw appError(
           "SX-1905",

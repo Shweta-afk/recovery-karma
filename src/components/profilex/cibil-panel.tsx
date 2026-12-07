@@ -39,6 +39,7 @@ import {
   type CibilForm,
 } from "@/lib/cibil/payprime";
 import { errorText } from "@/lib/app-error";
+import { showLookupError } from "@/lib/lookup-error-toast";
 import { InsightsPdfButton } from "@/components/profilex/insights-pdf-button";
 import {
   insightsDownloadsAllowed,
@@ -381,7 +382,7 @@ export function CibilPanel({
       setShowForm(false);
       await load();
     } catch (e) {
-      toast.error(errorText(e, "CIBIL report failed"));
+      showLookupError(e, "CIBIL report failed");
     } finally {
       setRunning(false);
     }

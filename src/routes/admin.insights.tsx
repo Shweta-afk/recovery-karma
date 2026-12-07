@@ -38,6 +38,7 @@ import { ReportView } from "@/components/profilex/report-view";
 import { InsightsPdfButton } from "@/components/profilex/insights-pdf-button";
 import { NewTag, RecommendedTag } from "@/components/profilex/new-tag";
 import { errorText } from "@/lib/app-error";
+import { showLookupError } from "@/lib/lookup-error-toast";
 
 export const Route = createFileRoute("/admin/insights")({
   head: () => ({ meta: [{ title: "Insights · SamvadX" }] }),
@@ -193,7 +194,7 @@ function AdminInsightsPage() {
       toast.success(`${service.label}: ${outcome} — charged ${inr(res.cost)}`);
       setShownId(res.lookup?.id ?? null);
     } catch (err) {
-      toast.error(errorText(err, "Lookup failed"));
+      showLookupError(err, "Lookup failed");
     } finally {
       setRunning(false);
       await load();

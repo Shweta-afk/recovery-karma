@@ -66,6 +66,8 @@ contracts · 5xxx company, users, sign-up · 6xxx archive · 9xxx general.
 | SX-1905 | "<service>" is not available right now.        | Same as SX-1903, for an admin manual lookup.                                                                                                          |
 | SX-1906 | This lookup could not be completed.            | Same as SX-1904, for an admin manual lookup.                                                                                                          |
 | SX-1907 | This download is not available right now.      | `SUPABASE_URL` / `SUPABASE_ANON_KEY` missing on the server (`insights-pdf.server.ts` caller-scoped read).                                             |
+| SX-1908 | The Insights server is down right now.         | **Our** ProfileX balance ran out ("Insufficient Balance", HTTP 500). Recharge ProfileX. Shown as a warning, not charged.                              |
+| SX-1909 | The Insights server is down right now.         | Same as SX-1908, for an admin manual lookup.                                                                                                          |
 
 ### CIBIL (2xxx) — `src/lib/cibil-actions.server.ts`
 
@@ -80,6 +82,7 @@ contracts · 5xxx company, users, sign-up · 6xxx archive · 9xxx general.
 | SX-2104 | CIBIL reports are not available right now.            | PayPrime 401/403 or IP not allowed — check the allow-list (Developer Setting → Api Token) for Railway's IPs.      |
 | SX-2105 | No report was returned.                               | Any other PayPrime failure; the provider message is in the log.                                                   |
 | SX-2106 | Could not get the report right now…                   | PayPrime could not be reached at all (network/timeout). Not charged.                                              |
+| SX-2107 | The Insights server is down right now.                | **Our** PayPrime wallet ran out. Recharge on the PayPrime portal. Shown as a warning, not charged.                |
 | SX-2901 | This report is not available right now.               | `SUPABASE_URL` / `SUPABASE_ANON_KEY` missing on the server.                                                       |
 | SX-2902 | CIBIL reports are not set up yet.                     | `PAYPRIME_API_TOKEN` missing on Railway.                                                                          |
 
