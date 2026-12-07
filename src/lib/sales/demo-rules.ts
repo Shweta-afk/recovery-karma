@@ -36,7 +36,7 @@ export function cleanAttendees(input: unknown): Attendee[] {
     if (!raw || typeof raw !== "object") continue;
     const r = raw as Record<string, unknown>;
     const name = String(r.name ?? "")
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/\p{Cc}/gu, " ")
       .trim()
       .slice(0, 120);
     const email = String(r.email ?? "")
@@ -56,7 +56,9 @@ export const FEEDBACK_TTL_DAYS = 14;
 
 /** Hex token, 32 characters (128 bits of entropy). `getRandomValues` lives in Node 20+ and
  *  every browser we support, so this file stays pure. */
-export function makeFeedbackToken(rand: Pick<Crypto, "getRandomValues"> = globalThis.crypto): string {
+export function makeFeedbackToken(
+  rand: Pick<Crypto, "getRandomValues"> = globalThis.crypto,
+): string {
   const b = new Uint8Array(16);
   rand.getRandomValues(b);
   return Array.from(b, (n) => n.toString(16).padStart(2, "0")).join("");
@@ -129,7 +131,7 @@ export function cleanFeedback(input: FeedbackInput): CleanedFeedback {
   };
   const trim = (v: unknown, max: number): string | null => {
     const s = String(v ?? "")
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/\p{Cc}/gu, " ")
       .trim();
     if (!s) return null;
     return s.slice(0, max);
@@ -163,7 +165,11 @@ const FEATURE_SET: readonly string[] = FEEDBACK_FEATURES;
 
 /** Average and buckets for a list of feedback — used on a demo detail's summary. */
 export function summariseFeedback(
-  rows: { overall_rating: number | null; buy_likelihood: number | null; submitted_at: string | null }[],
+  rows: {
+    overall_rating: number | null;
+    buy_likelihood: number | null;
+    submitted_at: string | null;
+  }[],
 ): {
   responded: number;
   avgOverall: number | null;

@@ -1,3 +1,4 @@
+import { PaidOnInput } from "@/components/paid-on-input";
 import React, { useEffect, useMemo, useState } from "react";
 import { CallControls } from "./call-controls";
 import { useFullExtra } from "@/lib/debtor-extra";
@@ -95,6 +96,7 @@ import { exportCSV } from "@/lib/call-queue/mock-data";
 import { saveEscalation } from "@/lib/escalation-store";
 import { usePhoneHeld } from "@/lib/telephony/use-phone-mute";
 import { getPayments, refreshPayments } from "@/lib/payments-store";
+import { CALL_SCREEN_MAX_AGE_MS } from "@/lib/refresh-coalesce";
 import {
   getDispositions,
   isUuid,
@@ -232,8 +234,9 @@ function ActiveCallContent({
     const bump = () => setDispositionsTick((t) => t + 1);
     window.addEventListener("dispositions-updated", bump);
     window.addEventListener("payments-updated", bump);
-    refreshDispositions().catch(() => {});
-    refreshPayments().catch(() => {});
+    // This mounts again when the call connects and when it ends; one read serves all three.
+    refreshDispositions({ maxAgeMs: CALL_SCREEN_MAX_AGE_MS }).catch(() => {});
+    refreshPayments({ maxAgeMs: CALL_SCREEN_MAX_AGE_MS }).catch(() => {});
     return () => {
       window.removeEventListener("dispositions-updated", bump);
       window.removeEventListener("payments-updated", bump);
@@ -670,7 +673,7 @@ function ActiveCallContent({
         </div>
       )}
       {disposition.outcome === "paid" && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-3">
           <div className="space-y-1">
             <label className="text-xs text-muted-foreground">Amount Paid</label>
             <Input
@@ -689,11 +692,12 @@ function ActiveCallContent({
               className="h-9"
             />
           </div>
+          <PaidOnInput value={disposition.paidDate} onChange={(paidDate) => up({ paidDate })} />
         </div>
       )}
       {disposition.outcome === "partial_paid" && (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Amount Paid Now</label>
               <Input
@@ -713,6 +717,7 @@ function ActiveCallContent({
                 className="h-9"
               />
             </div>
+            <PaidOnInput value={disposition.paidDate} onChange={(paidDate) => up({ paidDate })} />
           </div>
           {/* The balance is a PTP: with a date the account shows as PTP and escalates if missed. */}
           <div className="grid grid-cols-2 gap-3">

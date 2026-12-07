@@ -37,7 +37,9 @@ const DID_BASE_COLS =
 const DID_COLS = `${DID_BASE_COLS}, prefix, manual`;
 
 /** Read numbers with the new columns, or without them before the migration is applied. */
-async function readDids(build: (cols: string) => PromiseLike<{ data: unknown; error: any }>) {
+async function readDids(
+  build: (cols: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+) {
   const first = await build(DID_COLS);
   if (first.error && /prefix|manual/.test(first.error.message ?? "")) return build(DID_BASE_COLS);
   return first;

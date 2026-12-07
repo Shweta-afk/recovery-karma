@@ -98,7 +98,9 @@ export function LeadDemosCard({
   async function remind(d: SalesDemoRow, f: DemoFeedbackRow) {
     try {
       const token = await getAccessToken();
-      const r = await resendFeedback({ data: { accessToken: token, demoId: d.id, feedbackId: f.id } });
+      const r = await resendFeedback({
+        data: { accessToken: token, demoId: d.id, feedbackId: f.id },
+      });
       if (r.ok) toast.success(`Link sent again to ${f.attendee_email}`);
       else toast.error("Email isn't set up, or the provider refused it.");
       await reload();
@@ -182,9 +184,12 @@ export function LeadDemosCard({
                       {d.interest_level &&
                         `Interest: ${INTEREST_LEVELS.find((i) => i.key === d.interest_level)?.label}`}
                       {d.interest_level && d.next_step && " · "}
-                      {d.next_step && `Next: ${NEXT_STEPS.find((n) => n.key === d.next_step)?.label}`}
+                      {d.next_step &&
+                        `Next: ${NEXT_STEPS.find((n) => n.key === d.next_step)?.label}`}
                     </div>
-                    {d.objections && <div className="mt-1 text-muted-foreground">Objections: {d.objections}</div>}
+                    {d.objections && (
+                      <div className="mt-1 text-muted-foreground">Objections: {d.objections}</div>
+                    )}
                   </div>
                 )}
 
@@ -223,13 +228,16 @@ export function LeadDemosCard({
                             <span className="text-muted-foreground">waiting</span>
                           )}
                         </div>
-                        {f.submitted_at && (f.concerns || f.comment || f.features_of_interest?.length) && (
-                          <div className="text-muted-foreground">
-                            {f.features_of_interest?.length ? `Liked: ${f.features_of_interest.join(", ")}. ` : ""}
-                            {f.concerns ? `Concerns: ${f.concerns}. ` : ""}
-                            {f.comment ?? ""}
-                          </div>
-                        )}
+                        {f.submitted_at &&
+                          (f.concerns || f.comment || f.features_of_interest?.length) && (
+                            <div className="text-muted-foreground">
+                              {f.features_of_interest?.length
+                                ? `Liked: ${f.features_of_interest.join(", ")}. `
+                                : ""}
+                              {f.concerns ? `Concerns: ${f.concerns}. ` : ""}
+                              {f.comment ?? ""}
+                            </div>
+                          )}
                       </div>
                     ))}
                   </div>
@@ -243,7 +251,11 @@ export function LeadDemosCard({
                     <Button size="sm" variant="outline" onClick={() => changeStatus(d, "no_show")}>
                       No-show
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => changeStatus(d, "cancelled")}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => changeStatus(d, "cancelled")}
+                    >
                       Cancel
                     </Button>
                   </div>
@@ -364,7 +376,12 @@ function BookDemoDialog({
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">Date and time</span>
-              <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="h-8 text-xs" />
+              <Input
+                type="datetime-local"
+                value={when}
+                onChange={(e) => setWhen(e.target.value)}
+                className="h-8 text-xs"
+              />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">Length</span>
@@ -382,12 +399,23 @@ function BookDemoDialog({
               </Select>
             </label>
             <label className="col-span-2 block">
-              <span className="mb-1 block text-xs text-muted-foreground">Meeting link (Google Meet, Zoom, Teams…)</span>
-              <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" className="h-8 text-xs" />
+              <span className="mb-1 block text-xs text-muted-foreground">
+                Meeting link (Google Meet, Zoom, Teams…)
+              </span>
+              <Input
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder="https://"
+                className="h-8 text-xs"
+              />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">Or in person at</span>
-              <Input value={location} onChange={(e) => setLocation(e.target.value)} className="h-8 text-xs" />
+              <Input
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="h-8 text-xs"
+              />
             </label>
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">Presenter</span>
@@ -399,20 +427,27 @@ function BookDemoDialog({
                   <SelectItem value="none" className="text-xs">
                     Me / not set
                   </SelectItem>
-                  {people.filter((p) => p.is_active).map((p) => (
-                    <SelectItem key={p.id} value={p.id} className="text-xs">
-                      {p.name}
-                    </SelectItem>
-                  ))}
+                  {people
+                    .filter((p) => p.is_active)
+                    .map((p) => (
+                      <SelectItem key={p.id} value={p.id} className="text-xs">
+                        {p.name}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </label>
           </div>
           <div>
-            <div className="mb-1 text-xs text-muted-foreground">Attendees (they get the feedback link afterwards)</div>
+            <div className="mb-1 text-xs text-muted-foreground">
+              Attendees (they get the feedback link afterwards)
+            </div>
             <div className="space-y-1">
               {attendees.map((a) => (
-                <div key={a.email} className="flex items-center justify-between rounded border border-border px-2 py-1 text-xs">
+                <div
+                  key={a.email}
+                  className="flex items-center justify-between rounded border border-border px-2 py-1 text-xs"
+                >
                   <span>
                     {a.name ? `${a.name} · ` : ""}
                     {a.email}
@@ -428,8 +463,18 @@ function BookDemoDialog({
               ))}
             </div>
             <div className="mt-2 flex gap-2">
-              <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name" className="h-8 text-xs" />
-              <Input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="Email" className="h-8 text-xs" />
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Name"
+                className="h-8 text-xs"
+              />
+              <Input
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="Email"
+                className="h-8 text-xs"
+              />
               <Button size="sm" variant="outline" onClick={addAttendee}>
                 Add
               </Button>

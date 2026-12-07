@@ -1360,11 +1360,11 @@ async function findIncomingCall(clientId: string, agentId: string): Promise<Inco
         .order("started_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-    let { data: row, error } = await query(
-      "id, provider_call_id, remote_phone, status, did_number",
-    );
+    const first = await query("id, provider_call_id, remote_phone, status, did_number");
     // did_number arrives with 20261026_telephony_dids_channels.sql.
-    if (error) ({ data: row } = await query("id, provider_call_id, remote_phone, status"));
+    const { data: row } = first.error
+      ? await query("id, provider_call_id, remote_phone, status")
+      : first;
     if (!row) return null;
     const call = row as {
       id: string;
@@ -1403,11 +1403,12 @@ function asCaller(accessToken: string) {
   const url = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
   if (!url || !anonKey) throw new Error("This is not available right now.");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return createClient(url, anonKey, {
+  const client = createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
-  }) as any;
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return client as any;
 }
 
 export interface MissedCallEntry {

@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   coalesced,
   FULL_REFRESH_MS,
+  isFreshEnough,
   mergeRecent,
   needsFullRefresh,
+  noteListCalls,
 } from "../src/lib/refresh-coalesce";
 
 describe("concurrent refreshes share one read", () => {
@@ -72,5 +74,37 @@ describe("merging the recent window", () => {
     const out = mergeRecent(cached, fresh, windowStart);
     expect(out.map((r) => r.id)).toEqual(["brand-new", "recent", "old"]);
     expect((out[1] as { v?: number }).v).toBe(2);
+  });
+});
+
+describe("the call screen reuses a recent read", () => {
+  test("only when asked to, and only while it is recent", () => {
+    expect(isFreshEnough(1_000, 500, 1_400)).toBe(true);
+    expect(isFreshEnough(1_000, 500, 1_500)).toBe(false);
+    expect(isFreshEnough(null, 500, 1_400)).toBe(false);
+    expect(isFreshEnough(1_000, undefined, 1_000)).toBe(false);
+  });
+});
+
+describe("debtor lists reload only when a call changed them", () => {
+  const call = { id: "a", debtorId: "d1", outcome: "no_answer" };
+  test("the first read always counts", () => {
+    expect(noteListCalls(null, [], true).changed).toBe(true);
+  });
+  test("the same calls again do not, even with a new talk time", () => {
+    const { known } = noteListCalls(null, [call], true);
+    const again = { ...call, durationSeconds: 90 };
+    expect(noteListCalls(known, [again], false).changed).toBe(false);
+    expect(noteListCalls(known, [], false).changed).toBe(false);
+  });
+  test("a new call, a changed outcome, or a call attached to a borrower does", () => {
+    const { known } = noteListCalls(null, [call], true);
+    expect(noteListCalls(known, [call, { ...call, id: "b" }], false).changed).toBe(true);
+    expect(noteListCalls(known, [{ ...call, outcome: "promised" }], false).changed).toBe(true);
+    expect(noteListCalls(known, [{ ...call, debtorId: "d2" }], false).changed).toBe(true);
+  });
+  test("a full read notices a call that disappeared", () => {
+    const { known } = noteListCalls(null, [call, { ...call, id: "b" }], true);
+    expect(noteListCalls(known, [call], true).changed).toBe(true);
   });
 });

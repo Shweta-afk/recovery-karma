@@ -20,7 +20,12 @@ export const MAX_PAGE_ROWS = 1000;
 const CONCURRENCY = 4;
 
 /**
- * Reads every row past PostgREST's per-request cap, a batch of pages at a time.
+ * Reads every row past PostgREST's per-request cap: the first page alone, then, only if that page
+ * was full, the rest a batch of pages at a time.
+ *
+ * The first page used to go out with three more. Most reads fit in one page (a 3-hour window of
+ * calls, 388 payments), so three of every four requests came back empty after paying the full
+ * row-security check: ~95% of the database's time was these reads on 4 Dec 2026.
  *
  * Rows are appended in page order regardless of which request settles first, so the result is
  * identical to the sequential version. A batch may request pages past the end of the table;
@@ -33,8 +38,12 @@ export async function fetchAllRows<T>(
     to: number,
   ) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
 ): Promise<{ data: T[]; error: { message: string } | null }> {
-  const all: T[] = [];
-  let from = 0;
+  const first = await page(0, MAX_PAGE_ROWS - 1);
+  if (first.error) return { data: [], error: first.error };
+  const all: T[] = [...(first.data ?? [])];
+  if (all.length < MAX_PAGE_ROWS) return { data: all, error: null };
+
+  let from = MAX_PAGE_ROWS;
   for (;;) {
     const batch = await Promise.all(
       Array.from({ length: CONCURRENCY }, (_, i) => {

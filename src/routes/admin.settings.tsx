@@ -90,7 +90,6 @@ function AdminSettingsPage() {
         if (client) set("companyName", client.company_name);
       })
       .finally(() => setCompanyNameLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSave = async () => {

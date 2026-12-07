@@ -1311,7 +1311,9 @@ function BulkPaidUploadDialog({
                     </div>
                     {result.skippedAlreadyPaid > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-muted-foreground">Skipped — repeated rows in the file</span>
+                        <span className="text-muted-foreground">
+                          Skipped — repeated rows in the file
+                        </span>
                         <span className="tabular-nums text-warning-foreground">
                           −{formatINR(result.skippedAlreadyPaid)}
                         </span>
@@ -1361,7 +1363,8 @@ function BulkPaidUploadDialog({
                 )}
                 {result.alreadyPaid > 0 && (
                   <div className="text-muted-foreground">
-                    {result.alreadyPaid} were already paid — their amounts were updated to this file's
+                    {result.alreadyPaid} were already paid — their amounts were updated to this
+                    file's
                   </div>
                 )}
                 {result.notFound > 0 && (

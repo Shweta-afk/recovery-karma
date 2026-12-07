@@ -246,7 +246,6 @@ function useTeamStats(agents: AgentRef[]) {
       window.removeEventListener("portfolios-updated", refetchBooks);
       window.removeEventListener("escalations-updated", reload);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentsKey]);
   useStorageSync(reload);
   return stats;

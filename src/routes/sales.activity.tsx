@@ -100,7 +100,9 @@ function SalesActivityPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all" className="text-xs">Everyone</SelectItem>
+              <SelectItem value="all" className="text-xs">
+                Everyone
+              </SelectItem>
               {people.map((p) => (
                 <SelectItem key={p.id} value={p.id} className="text-xs">
                   {p.name}
@@ -144,11 +146,13 @@ function SalesActivityPage() {
               ) : (
                 rows.map((r) => (
                   <tr key={r.id} className="hover:bg-accent/30">
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{fmtDateTime(r.created_at)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {fmtDateTime(r.created_at)}
+                    </td>
                     <td className="px-3 py-2 text-foreground">
                       {r.sales_user_id
-                        ? byActor.get(r.sales_user_id) ?? r.actor_name ?? "—"
-                        : r.actor_name ?? "Superadmin"}
+                        ? (byActor.get(r.sales_user_id) ?? r.actor_name ?? "—")
+                        : (r.actor_name ?? "Superadmin")}
                     </td>
                     <td className="px-3 py-2">
                       <Badge variant="outline" className="text-[11px]">

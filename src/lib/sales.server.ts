@@ -624,12 +624,7 @@ export const completeTask = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (data.done && row) {
-      await logActivity(
-        lead.id,
-        "task_done",
-        `Done: ${(row as { title: string }).title}`,
-        caller,
-      );
+      await logActivity(lead.id, "task_done", `Done: ${(row as { title: string }).title}`, caller);
     }
     // Next follow-up = the earliest task still open.
     const { data: open } = await db()

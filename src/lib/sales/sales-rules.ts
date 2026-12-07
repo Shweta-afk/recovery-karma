@@ -141,12 +141,11 @@ export interface WebsiteLead {
 }
 
 export type WebsiteLeadResult =
-  | { ok: true; lead: WebsiteLead }
-  | { ok: false; reason: "spam" | "invalid" };
+  { ok: true; lead: WebsiteLead } | { ok: false; reason: "spam" | "invalid" };
 
 const clip = (v: unknown, max: number) =>
   String(v ?? "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\p{Cc}/gu, " ")
     .trim()
     .slice(0, max);
 
@@ -204,7 +203,11 @@ const HEADER_ALIASES: Record<keyof Omit<ImportedLead, "notes">, string[]> = {
   received_at: ["timestamp", "date", "time", "submitted", "submitted at", "created", "created at"],
 };
 
-const norm = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (h: string) =>
+  h
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 
 /** Which import field each sheet column feeds, by header name. Unknown columns go into notes. */
 export function mapImportHeaders(headers: string[]): Record<string, keyof ImportedLead | "notes"> {

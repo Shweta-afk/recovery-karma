@@ -86,7 +86,15 @@ const avg = (ns: number[]) => (ns.length ? ns.reduce((a, b) => a + b, 0) / ns.le
 const pct = (n: number, d: number) => (d > 0 ? n / d : null);
 const money = (n: number | null) => Number(n) || 0;
 
-export const FUNNEL_STEPS = ["new", "contacted", "demo_booked", "demo_done", "proposal", "negotiation", "won"] as const;
+export const FUNNEL_STEPS = [
+  "new",
+  "contacted",
+  "demo_booked",
+  "demo_done",
+  "proposal",
+  "negotiation",
+  "won",
+] as const;
 
 const isOpen = (stage: string) => stage !== "won" && stage !== "lost";
 
@@ -141,10 +149,14 @@ export function buildSalesReport(input: ReportInput) {
   const byPerson = people.map((p) => {
     const mine = leads.filter((l) => l.owner_id === p.id);
     const myOpen = mine.filter((l) => isOpen(l.stage));
-    const acts = activities.filter((a) => a.actor_sales_id === p.id && inRange(a.occurred_at, range));
+    const acts = activities.filter(
+      (a) => a.actor_sales_id === p.id && inRange(a.occurred_at, range),
+    );
     const count = (k: string) => acts.filter((a) => a.kind === k).length;
     const won = mine.filter((l) => l.stage === "won" && inRange(l.stage_changed_at, range)).length;
-    const lost = mine.filter((l) => l.stage === "lost" && inRange(l.stage_changed_at, range)).length;
+    const lost = mine.filter(
+      (l) => l.stage === "lost" && inRange(l.stage_changed_at, range),
+    ).length;
     const presented = new Set(demos.filter((d) => d.presenter_id === p.id).map((d) => d.id));
     const ratings = fbIn
       .filter((f) => presented.has(f.demo_id))
@@ -168,7 +180,8 @@ export function buildSalesReport(input: ReportInput) {
       wonValue: mine
         .filter((l) => l.stage === "won" && inRange(l.stage_changed_at, range))
         .reduce((s, l) => s + money(l.deal_monthly), 0),
-      overdueTasks: tasks.filter((t) => t.assigned_to === p.id && !t.done_at && t.due_date < today).length,
+      overdueTasks: tasks.filter((t) => t.assigned_to === p.id && !t.done_at && t.due_date < today)
+        .length,
       avgDemoRating: avg(ratings),
     };
   });
@@ -177,12 +190,17 @@ export function buildSalesReport(input: ReportInput) {
   const reasons = new Map<string, { reason: string; count: number }>();
   for (const l of lostIn) {
     const raw = (l.lost_reason ?? "").trim() || "No reason given";
-    const key = raw.toLowerCase().replace(/\s+/g, " ").replace(/[.!]+$/, "");
+    const key = raw
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .replace(/[.!]+$/, "");
     const r = reasons.get(key) ?? { reason: raw, count: 0 };
     r.count += 1;
     reasons.set(key, r);
   }
-  const lossReasons = [...reasons.values()].sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  const lossReasons = [...reasons.values()].sort(
+    (a, b) => b.count - a.count || a.reason.localeCompare(b.reason),
+  );
 
   // Demo feedback in the period.
   const features = new Map<string, number>();
@@ -197,15 +215,23 @@ export function buildSalesReport(input: ReportInput) {
     .map((f) => {
       const demo = demoById.get(f.demo_id);
       const lead = demo ? leadById.get(demo.lead_id) : undefined;
-      return { company: lead?.company_name ?? "—", concern: f.concerns!, day: istDay(f.submitted_at) };
+      return {
+        company: lead?.company_name ?? "—",
+        concern: f.concerns!,
+        day: istDay(f.submitted_at),
+      };
     });
   const demoFeedback = {
     responses: fbIn.length,
     avgOverall: avg(fbIn.map((f) => f.overall_rating).filter((n): n is number => n != null)),
     avgClarity: avg(fbIn.map((f) => f.clarity_rating).filter((n): n is number => n != null)),
     avgBuy: avg(fbIn.map((f) => f.buy_likelihood).filter((n): n is number => n != null)),
-    features: [...features.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
-    nextSteps: [...nextSteps.entries()].map(([step, count]) => ({ step, count })).sort((a, b) => b.count - a.count),
+    features: [...features.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
+    nextSteps: [...nextSteps.entries()]
+      .map(([step, count]) => ({ step, count }))
+      .sort((a, b) => b.count - a.count),
     concerns,
   };
 

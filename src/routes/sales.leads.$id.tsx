@@ -92,7 +92,10 @@ function SalesLeadPage() {
         <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <AlertTriangle className="h-4 w-4" /> {error}
         </div>
-        <Link to="/sales/leads" className="mt-3 inline-flex items-center gap-1.5 text-xs text-primary hover:underline">
+        <Link
+          to="/sales/leads"
+          className="mt-3 inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+        >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to leads
         </Link>
       </div>
@@ -112,7 +115,10 @@ function SalesLeadPage() {
   return (
     <div className="space-y-4 p-4 md:p-6">
       <div className="flex items-center justify-between">
-        <Link to="/sales/leads" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground">
+        <Link
+          to="/sales/leads"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        >
           <ArrowLeft className="h-3.5 w-3.5" /> All leads
         </Link>
       </div>
@@ -121,11 +127,14 @@ function SalesLeadPage() {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold tracking-tight">{lead.company_name}</h1>
           <Badge variant="outline">{stageLabel(lead.stage)}</Badge>
-          <Badge variant="outline" className="text-[11px]">{sourceLabel(lead.source)}</Badge>
+          <Badge variant="outline" className="text-[11px]">
+            {sourceLabel(lead.source)}
+          </Badge>
         </div>
         <p className="text-xs text-muted-foreground">
           {lead.contact_name ?? "No contact name"}
-          {lead.city ? ` · ${lead.city}` : ""} · owner: {personName(people, lead.owner_id)} · added {fmtDate(lead.created_at)}
+          {lead.city ? ` · ${lead.city}` : ""} · owner: {personName(people, lead.owner_id)} · added{" "}
+          {fmtDate(lead.created_at)}
           {lead.created_by_name ? ` by ${lead.created_by_name}` : ""}
         </p>
       </header>
@@ -209,7 +218,9 @@ function LeadDetailsCard({
   async function changeOwner(v: string) {
     try {
       const token = await getAccessToken();
-      await assignLead({ data: { accessToken: token, id: lead.id, ownerId: v === "none" ? null : v } });
+      await assignLead({
+        data: { accessToken: token, id: lead.id, ownerId: v === "none" ? null : v },
+      });
       await reload();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -224,7 +235,12 @@ function LeadDetailsCard({
         <CardTitle className="text-sm">Lead details</CardTitle>
         <div className="flex items-center gap-2">
           {showClaim && (
-            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => changeOwner(me.salesUserId!)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5"
+              onClick={() => changeOwner(me.salesUserId!)}
+            >
               <UserCheck className="h-3.5 w-3.5" /> Take
             </Button>
           )}
@@ -239,14 +255,37 @@ function LeadDetailsCard({
         {editing ? (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <Row label="Company" value={draft.company_name} onChange={(v) => setDraft({ ...draft, company_name: v })} />
-              <Row label="Contact" value={draft.contact_name} onChange={(v) => setDraft({ ...draft, contact_name: v })} />
-              <Row label="Phone" value={draft.phone} onChange={(v) => setDraft({ ...draft, phone: v })} />
-              <Row label="Email" value={draft.email} onChange={(v) => setDraft({ ...draft, email: v })} />
-              <Row label="City" value={draft.city} onChange={(v) => setDraft({ ...draft, city: v })} />
+              <Row
+                label="Company"
+                value={draft.company_name}
+                onChange={(v) => setDraft({ ...draft, company_name: v })}
+              />
+              <Row
+                label="Contact"
+                value={draft.contact_name}
+                onChange={(v) => setDraft({ ...draft, contact_name: v })}
+              />
+              <Row
+                label="Phone"
+                value={draft.phone}
+                onChange={(v) => setDraft({ ...draft, phone: v })}
+              />
+              <Row
+                label="Email"
+                value={draft.email}
+                onChange={(v) => setDraft({ ...draft, email: v })}
+              />
+              <Row
+                label="City"
+                value={draft.city}
+                onChange={(v) => setDraft({ ...draft, city: v })}
+              />
               <label className="block">
                 <span className="mb-1 block text-xs text-muted-foreground">Team size (band)</span>
-                <Select value={draft.agents_band} onValueChange={(v) => setDraft({ ...draft, agents_band: v })}>
+                <Select
+                  value={draft.agents_band}
+                  onValueChange={(v) => setDraft({ ...draft, agents_band: v })}
+                >
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue placeholder="—" />
                   </SelectTrigger>
@@ -259,10 +298,26 @@ function LeadDetailsCard({
                   </SelectContent>
                 </Select>
               </label>
-              <Row label="Agents (exact)" value={draft.agents_count} onChange={(v) => setDraft({ ...draft, agents_count: v.replace(/[^0-9]/g, "") })} />
-              <Row label="Seats on offer" value={draft.deal_seats} onChange={(v) => setDraft({ ...draft, deal_seats: v.replace(/[^0-9]/g, "") })} />
-              <Row label="Deal value / month (₹)" value={draft.deal_monthly} onChange={(v) => setDraft({ ...draft, deal_monthly: v.replace(/[^0-9]/g, "") })} />
-              <Row label="Lenders / products" value={draft.lenders} onChange={(v) => setDraft({ ...draft, lenders: v })} />
+              <Row
+                label="Agents (exact)"
+                value={draft.agents_count}
+                onChange={(v) => setDraft({ ...draft, agents_count: v.replace(/[^0-9]/g, "") })}
+              />
+              <Row
+                label="Seats on offer"
+                value={draft.deal_seats}
+                onChange={(v) => setDraft({ ...draft, deal_seats: v.replace(/[^0-9]/g, "") })}
+              />
+              <Row
+                label="Deal value / month (₹)"
+                value={draft.deal_monthly}
+                onChange={(v) => setDraft({ ...draft, deal_monthly: v.replace(/[^0-9]/g, "") })}
+              />
+              <Row
+                label="Lenders / products"
+                value={draft.lenders}
+                onChange={(v) => setDraft({ ...draft, lenders: v })}
+              />
             </div>
             <label className="block">
               <span className="mb-1 block text-xs text-muted-foreground">Notes</span>
@@ -285,8 +340,16 @@ function LeadDetailsCard({
         ) : (
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
             <Info label="Contact" value={lead.contact_name} />
-            <Info label="Phone" value={lead.phone} icon={lead.phone ? <Phone className="h-3 w-3" /> : null} />
-            <Info label="Email" value={lead.email} icon={lead.email ? <Mail className="h-3 w-3" /> : null} />
+            <Info
+              label="Phone"
+              value={lead.phone}
+              icon={lead.phone ? <Phone className="h-3 w-3" /> : null}
+            />
+            <Info
+              label="Email"
+              value={lead.email}
+              icon={lead.email ? <Mail className="h-3 w-3" /> : null}
+            />
             <Info label="City" value={lead.city} />
             <Info label="Team size" value={lead.agents_band} />
             <Info label="Agents (exact)" value={lead.agents_count?.toString() ?? null} />
@@ -312,11 +375,13 @@ function LeadDetailsCard({
                 <SelectItem value="none" className="text-xs">
                   Unassigned
                 </SelectItem>
-                {people.filter((p) => p.is_active).map((p) => (
-                  <SelectItem key={p.id} value={p.id} className="text-xs">
-                    {p.name}
-                  </SelectItem>
-                ))}
+                {people
+                  .filter((p) => p.is_active)
+                  .map((p) => (
+                    <SelectItem key={p.id} value={p.id} className="text-xs">
+                      {p.name}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
@@ -343,7 +408,15 @@ function Row({
   );
 }
 
-function Info({ label, value, icon }: { label: string; value: string | null; icon?: React.ReactNode }) {
+function Info({
+  label,
+  value,
+  icon,
+}: {
+  label: string;
+  value: string | null;
+  icon?: React.ReactNode;
+}) {
   return (
     <div>
       <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
@@ -388,7 +461,11 @@ function StageCard({
     try {
       const token = await getAccessToken();
       await updateLead({
-        data: { accessToken: token, id: lead.id, patch: { stage: "lost", lost_reason: reason.trim() } },
+        data: {
+          accessToken: token,
+          id: lead.id,
+          patch: { stage: "lost", lost_reason: reason.trim() },
+        },
       });
       setMoving(null);
       setReason("");
@@ -412,11 +489,19 @@ function StageCard({
               disabled={!canEdit || s.key === lead.stage}
               onClick={() => go(s.key)}
               className={`flex w-full items-center justify-between rounded-md border border-border px-2 py-1.5 text-left transition ${
-                s.key === lead.stage ? "bg-primary/10 font-medium text-foreground" : "hover:bg-accent/40"
+                s.key === lead.stage
+                  ? "bg-primary/10 font-medium text-foreground"
+                  : "hover:bg-accent/40"
               } disabled:cursor-not-allowed disabled:opacity-60`}
             >
               <span>{s.label}</span>
-              {s.key === lead.stage ? <Badge variant="outline" className="text-[10px]">current</Badge> : <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
+              {s.key === lead.stage ? (
+                <Badge variant="outline" className="text-[10px]">
+                  current
+                </Badge>
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+              )}
             </button>
           ))}
         </div>
@@ -471,7 +556,9 @@ function TimelineCard({
     setSaving(true);
     try {
       const token = await getAccessToken();
-      await addLeadActivity({ data: { accessToken: token, leadId: lead.id, kind, body: body.trim() } });
+      await addLeadActivity({
+        data: { accessToken: token, leadId: lead.id, kind, body: body.trim() },
+      });
       setBody("");
       await reload();
     } catch (e) {
@@ -508,10 +595,18 @@ function TimelineCard({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="note" className="text-xs">Note</SelectItem>
-                <SelectItem value="call" className="text-xs">Call</SelectItem>
-                <SelectItem value="email" className="text-xs">Email</SelectItem>
-                <SelectItem value="meeting" className="text-xs">Meeting</SelectItem>
+                <SelectItem value="note" className="text-xs">
+                  Note
+                </SelectItem>
+                <SelectItem value="call" className="text-xs">
+                  Call
+                </SelectItem>
+                <SelectItem value="email" className="text-xs">
+                  Email
+                </SelectItem>
+                <SelectItem value="meeting" className="text-xs">
+                  Meeting
+                </SelectItem>
               </SelectContent>
             </Select>
             <textarea
@@ -534,7 +629,9 @@ function TimelineCard({
             <div key={a.id} className="rounded-md border border-border bg-muted/20 p-2 text-xs">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                 <span>
-                  <Badge variant="outline" className="mr-2 text-[10px]">{KIND_LABEL[a.kind] ?? a.kind}</Badge>
+                  <Badge variant="outline" className="mr-2 text-[10px]">
+                    {KIND_LABEL[a.kind] ?? a.kind}
+                  </Badge>
                   {a.actor_name ?? "Someone"}
                 </span>
                 <span>{fmtDateTime(a.occurred_at)}</span>
@@ -612,7 +709,10 @@ function ContactsCard({
           <p className="text-muted-foreground">No contacts added yet.</p>
         )}
         {contacts.map((c) => (
-          <div key={c.id} className="flex items-start justify-between rounded-md border border-border bg-muted/20 p-2">
+          <div
+            key={c.id}
+            className="flex items-start justify-between rounded-md border border-border bg-muted/20 p-2"
+          >
             <div>
               <div className="font-medium text-foreground">{c.name}</div>
               <div className="text-muted-foreground">
@@ -620,7 +720,10 @@ function ContactsCard({
               </div>
             </div>
             {canEdit && (
-              <button className="text-muted-foreground hover:text-destructive" onClick={() => remove(c.id)}>
+              <button
+                className="text-muted-foreground hover:text-destructive"
+                onClick={() => remove(c.id)}
+              >
                 Remove
               </button>
             )}
@@ -630,15 +733,29 @@ function ContactsCard({
           <div className="rounded-md border border-border p-2">
             <div className="grid grid-cols-2 gap-2">
               <Row label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-              <Row label="Designation" value={form.designation} onChange={(v) => setForm({ ...form, designation: v })} />
-              <Row label="Phone" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
-              <Row label="Email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
+              <Row
+                label="Designation"
+                value={form.designation}
+                onChange={(v) => setForm({ ...form, designation: v })}
+              />
+              <Row
+                label="Phone"
+                value={form.phone}
+                onChange={(v) => setForm({ ...form, phone: v })}
+              />
+              <Row
+                label="Email"
+                value={form.email}
+                onChange={(v) => setForm({ ...form, email: v })}
+              />
             </div>
             <div className="mt-2 flex justify-end gap-2">
               <Button size="sm" variant="outline" onClick={() => setAdding(false)}>
                 Cancel
               </Button>
-              <Button size="sm" onClick={save}>Save</Button>
+              <Button size="sm" onClick={save}>
+                Save
+              </Button>
             </div>
           </div>
         )}
@@ -660,7 +777,9 @@ function EmailCard({
 }) {
   const emailChoices = Array.from(
     new Set(
-      [lead.email, ...contacts.map((c) => c.email)].filter((e): e is string => !!(e && e.includes("@"))),
+      [lead.email, ...contacts.map((c) => c.email)].filter(
+        (e): e is string => !!(e && e.includes("@")),
+      ),
     ),
   );
   const [to, setTo] = useState(emailChoices[0] ?? "");
@@ -733,7 +852,9 @@ function EmailCard({
         {!canEdit ? (
           <p className="text-muted-foreground">Take this lead first to send email.</p>
         ) : emailChoices.length === 0 ? (
-          <p className="text-muted-foreground">Add an email address to this lead or a contact first.</p>
+          <p className="text-muted-foreground">
+            Add an email address to this lead or a contact first.
+          </p>
         ) : (
           <>
             <label className="block">
@@ -815,7 +936,9 @@ function TasksCard({
     setSaving(true);
     try {
       const token = await getAccessToken();
-      await addTask({ data: { accessToken: token, leadId: lead.id, title: title.trim(), dueDate: due } });
+      await addTask({
+        data: { accessToken: token, leadId: lead.id, title: title.trim(), dueDate: due },
+      });
       setTitle("");
       await reload();
     } catch (e) {
@@ -843,7 +966,10 @@ function TasksCard({
       <CardContent className="space-y-2 text-xs">
         {tasks.length === 0 && <p className="text-muted-foreground">Nothing to do.</p>}
         {tasks.map((t) => (
-          <label key={t.id} className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-2">
+          <label
+            key={t.id}
+            className="flex items-start gap-2 rounded-md border border-border bg-muted/20 p-2"
+          >
             <input
               type="checkbox"
               checked={!!t.done_at}
@@ -852,7 +978,9 @@ function TasksCard({
               className="mt-0.5"
             />
             <div className="flex-1">
-              <div className={t.done_at ? "line-through text-muted-foreground" : "text-foreground"}>{t.title}</div>
+              <div className={t.done_at ? "line-through text-muted-foreground" : "text-foreground"}>
+                {t.title}
+              </div>
               <div className="text-[11px] text-muted-foreground">Due {fmtDate(t.due_date)}</div>
             </div>
           </label>

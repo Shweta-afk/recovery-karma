@@ -9,15 +9,13 @@ import { confirmUnsubscribe, getUnsubscribe } from "@/lib/sales-clients.server";
 // token is the key. Shows only a masked email address.
 export const Route = createFileRoute("/unsubscribe/$token")({
   head: () => ({
-    meta: [
-      { title: "Unsubscribe · SamvadX" },
-      { name: "robots", content: "noindex" },
-    ],
+    meta: [{ title: "Unsubscribe · SamvadX" }, { name: "robots", content: "noindex" }],
   }),
   component: UnsubscribePage,
 });
 
-type State = { state: "loading" } | { state: "missing" } | { state: "open" | "done"; masked: string };
+type State =
+  { state: "loading" } | { state: "missing" } | { state: "open" | "done"; masked: string };
 
 function UnsubscribePage() {
   const { token } = useParams({ from: "/unsubscribe/$token" });
@@ -59,7 +57,9 @@ function UnsubscribePage() {
             ) : info.state === "missing" ? (
               <>
                 <h1 className="text-lg font-semibold">This link isn't valid</h1>
-                <p className="text-sm text-muted-foreground">Write to sales@samvadx.com and we'll take you off the list.</p>
+                <p className="text-sm text-muted-foreground">
+                  Write to sales@samvadx.com and we'll take you off the list.
+                </p>
               </>
             ) : info.state === "done" ? (
               <>
@@ -68,7 +68,8 @@ function UnsubscribePage() {
                 </div>
                 <h1 className="text-lg font-semibold">You're unsubscribed</h1>
                 <p className="text-sm text-muted-foreground">
-                  {info.masked} won't get SamvadX product updates any more. Invoices and account emails still arrive.
+                  {info.masked} won't get SamvadX product updates any more. Invoices and account
+                  emails still arrive.
                 </p>
               </>
             ) : (

@@ -32,6 +32,7 @@ const EMPTY_DISPOSITION: DispositionForm = {
   callbackTime: "",
   paidAmount: "",
   paidRef: "",
+  paidDate: "",
   disputeReason: "",
   settlementAmount: "",
   settlementDate: "",

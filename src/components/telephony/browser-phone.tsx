@@ -340,7 +340,6 @@ function RegisteredPhone({
       if (audioEl.current?.paused) playCallAudio();
     }, 800);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call?.state, call?.id]);
 
   // Tell the parent not to swap the phone out while a call exists.

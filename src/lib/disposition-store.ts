@@ -1,24 +1,24 @@
+import { paymentReceivedAt } from "./paid-date";
 import { supabase } from "./supabase";
 import { fetchAllRows } from "./fetch-all-rows";
 import { fetchDebtorsByIds } from "./debtors-fetch";
 import { createJsonCache } from "./json-cache";
-import { coalesced, mergeRecent, needsFullRefresh, RECENT_WINDOW_MS } from "./refresh-coalesce";
+import {
+  coalesced,
+  isFreshEnough,
+  mergeRecent,
+  needsFullRefresh,
+  noteListCalls,
+  RECENT_WINDOW_MS,
+} from "./refresh-coalesce";
+import { refreshPayments } from "./payments-store";
 // Type-only (erased) — the valid call_logs.outcome union, shared with fetch-debtors.
 import type { CallLogOutcome } from "./fetch-debtors";
-import type { DialMode } from "./call-queue/types";
+import type { CallOutcome, DialMode } from "./call-queue/types";
 import { addDoNotCall, reportDisposition, syncCallLogTalkTime } from "./telephony-actions.server";
 import { getAccessToken } from "./access-token";
 
-export type CallOutcome =
-  | "paid"
-  | "partial_paid"
-  | "promised"
-  | "refused"
-  | "no_answer"
-  | "callback"
-  | "voicemail"
-  | "dispute"
-  | "settlement";
+export type { CallOutcome };
 
 /** Manager-assigned call tone/QA tag — the actual point of Call Audit. Outcome says what
  * happened on the call; sentiment says how the debtor was treated and how it went. Manual only
@@ -59,6 +59,8 @@ export interface DispositionRecord {
   settlementDate?: string;
   paidAmount?: number;
   paidRef?: string; // already folded into `notes` by the caller before saving — not read back
+  /** The day the borrower paid (YYYY-MM-DD). Undefined = the day of the call. */
+  paidDate?: string;
   loanAmount?: number;
   dpd?: number;
   /** Provider-hosted recording of the call, when one is available. */
@@ -133,13 +135,28 @@ export function getDispositions(): DispositionRecord[] {
 let lastFullAt: number | null = null;
 let lastFullUser: string | null = null;
 let fullRequested = false;
+let lastReadAt: number | null = null;
+// What the debtor lists last saw of each call, and whether this tab has just written one.
+let listCalls: Map<string, string> | null = null;
+let wroteCall = false;
+
+/** `dispositions-updated` detail: false = no call changed in a way the debtor lists show. */
+export interface DispositionsUpdatedDetail {
+  listChanged: boolean;
+}
 
 const runRefresh = coalesced(refreshDispositionsNow);
 
 /** Re-reads call_logs into the cache. Concurrent calls share one read; `full: true` for a change
- * to rows older than a few hours (they are otherwise picked up by the next 10-minute full read). */
-export function refreshDispositions(opts: { full?: boolean } = {}): Promise<void> {
+ * to rows older than a few hours (they are otherwise picked up by the next 10-minute full read).
+ * `wrote: true` after saving or changing a call: the debtor lists reload whatever the read finds.
+ * `maxAgeMs`: skip the read if this tab did one more recently than that. */
+export function refreshDispositions(
+  opts: { full?: boolean; wrote?: boolean; maxAgeMs?: number } = {},
+): Promise<void> {
   if (opts.full) fullRequested = true;
+  if (opts.wrote) wroteCall = true;
+  if (isFreshEnough(lastReadAt, opts.maxAgeMs, Date.now())) return Promise.resolve();
   return runRefresh();
 }
 
@@ -248,6 +265,7 @@ async function refreshDispositionsNow(): Promise<void> {
     // Optional: present only once 20261116_partial_paid_disposition.sql has been applied.
     balance_amount?: number | string | null;
     balance_date?: string | null;
+    paid_date?: string | null;
     // Optional: present only once 20260811_call_logs_promise_time.sql has been applied.
     promise_time?: string | null;
     raw_notes: string | null;
@@ -325,6 +343,7 @@ async function refreshDispositionsNow(): Promise<void> {
             : undefined,
       ptpTime: l.outcome === "promised" ? (l.promise_time ?? undefined) : undefined,
       paidAmount: isPayment(l.outcome) ? amount : undefined,
+      paidDate: isPayment(l.outcome) ? (l.paid_date ?? undefined) : undefined,
       loanAmount: debtor ? Number(debtor.loan_amount ?? 0) : undefined,
       dpd: debtor?.dpd ?? undefined,
       recordingUrl: l.recording_url ?? undefined,
@@ -362,7 +381,12 @@ async function refreshDispositionsNow(): Promise<void> {
       "[dispositions] localStorage quota exceeded — serving dispositions from memory only for this tab",
     );
   }
-  window.dispatchEvent(new CustomEvent("dispositions-updated"));
+  lastReadAt = now;
+  const noted = noteListCalls(listCalls, disps, full);
+  listCalls = noted.known;
+  const detail: DispositionsUpdatedDetail = { listChanged: noted.changed || wroteCall };
+  wroteCall = false;
+  window.dispatchEvent(new CustomEvent("dispositions-updated", { detail }));
 }
 
 export async function saveDisposition(d: DispositionRecord): Promise<void> {
@@ -420,6 +444,7 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
     ring_seconds: d.ringSeconds ?? null,
     wrap_seconds: d.wrapSeconds ?? null,
     dialed_phone: d.phone || null,
+    ...(isPayment(d.outcome) && d.paidDate ? { paid_date: d.paidDate } : {}),
     ...(partial ? { balance_amount: d.ptpAmount ?? null, balance_date: d.ptpDate || null } : {}),
   };
   let { error } = await supabase.from("call_logs").insert(full as never);
@@ -445,9 +470,11 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
       status: "completed",
       payment_type: partial ? "partial" : "full",
       notes: d.paidRef ? `Ref: ${d.paidRef}` : null,
-      received_at: d.time,
+      received_at: paymentReceivedAt(d.paidDate, d.time),
     });
     if (payErr) throw payErr;
+    // The call screen no longer re-reads payments every time it opens, so show this one now.
+    void refreshPayments().catch(() => {});
   }
 
   // Every call, with or without an id: without one the server finds the agent's latest call to
@@ -455,7 +482,7 @@ export async function saveDisposition(d: DispositionRecord): Promise<void> {
   void mirrorToProvider(d);
   if (d.doNotCall) await markDoNotCall(d, isAdHoc);
   if (d.providerCallId) await copyTalkTime(d.providerCallId);
-  await refreshDispositions();
+  await refreshDispositions({ wrote: true });
 }
 
 /** Fill duration_seconds from the call ledger. The saved row must already exist. Never fails the
@@ -531,7 +558,7 @@ export async function saveCallLog(r: {
     raw_notes: r.notes ?? null,
   });
   if (error) throw error;
-  await refreshDispositions();
+  await refreshDispositions({ wrote: true });
 }
 
 export function getAgentDispositions(agentId: string): DispositionRecord[] {

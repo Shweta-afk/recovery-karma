@@ -114,7 +114,8 @@ export const listSalesClients = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     const { ids, links } = await clientScope(caller);
-    if (ids !== "all" && ids.size === 0) return { clients: [] as SalesClientRow[], range: last30() };
+    if (ids !== "all" && ids.size === 0)
+      return { clients: [] as SalesClientRow[], range: last30() };
     const range = last30();
     const report = await computePlatformUsage(range);
     const companies = report.companies.filter((c) => ids === "all" || ids.has(c.clientId));
@@ -136,7 +137,8 @@ export const listSalesClients = createServerFn({ method: "POST" })
         leads: links
           .filter((l) => l.client_id === c.clientId)
           .map((l) => ({ id: l.id, companyName: l.company_name, ownerId: l.owner_id })),
-        unpaidInvoices: st.filter((s) => s === "unpaid" || s === "part_paid" || s === "overdue").length,
+        unpaidInvoices: st.filter((s) => s === "unpaid" || s === "part_paid" || s === "overdue")
+          .length,
         overdueInvoices: st.filter((s) => s === "overdue").length,
       };
     });
@@ -156,7 +158,9 @@ export interface SalesInvoiceRow {
   state: InvoiceState;
 }
 
-async function invoiceRowsFor(clientIds: string[]): Promise<(SalesInvoiceRow & { clientId: string })[]> {
+async function invoiceRowsFor(
+  clientIds: string[],
+): Promise<(SalesInvoiceRow & { clientId: string })[]> {
   if (clientIds.length === 0) return [];
   const out: (SalesInvoiceRow & { clientId: string })[] = [];
   const today = todayIstKey();
@@ -164,7 +168,9 @@ async function invoiceRowsFor(clientIds: string[]): Promise<(SalesInvoiceRow & {
     const chunk = clientIds.slice(i, i + 200);
     const { data: inv, error } = await db()
       .from("invoices")
-      .select("id, client_id, invoice_number, kind, issue_date, due_date, period_month, total, status")
+      .select(
+        "id, client_id, invoice_number, kind, issue_date, due_date, period_month, total, status",
+      )
       .in("client_id", chunk)
       .order("issue_date", { ascending: false });
     if (error) throw new Error(error.message);
@@ -191,10 +197,14 @@ async function invoiceRowsFor(clientIds: string[]): Promise<(SalesInvoiceRow & {
       if (p.error) throw new Error(p.error.message);
       if (c.error) throw new Error(c.error.message);
       for (const r of (p.data ?? []) as { invoice_id: string; amount: number | string }[]) {
-        (pays.get(r.invoice_id) ?? pays.set(r.invoice_id, []).get(r.invoice_id)!).push({ amount: Number(r.amount) });
+        (pays.get(r.invoice_id) ?? pays.set(r.invoice_id, []).get(r.invoice_id)!).push({
+          amount: Number(r.amount),
+        });
       }
       for (const r of (c.data ?? []) as { invoice_id: string; total: number | string }[]) {
-        (credits.get(r.invoice_id) ?? credits.set(r.invoice_id, []).get(r.invoice_id)!).push({ total: Number(r.total) });
+        (credits.get(r.invoice_id) ?? credits.set(r.invoice_id, []).get(r.invoice_id)!).push({
+          total: Number(r.total),
+        });
       }
     }
     for (const x of invoices) {
@@ -229,7 +239,9 @@ async function invoiceStatesFor(clientIds: string[]): Promise<Map<string, Invoic
 }
 
 export const getSalesClient = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema, clientId: idSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, clientId: idSchema }).parse(d),
+  )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     await assertClientVisible(caller, data.clientId);
@@ -273,7 +285,12 @@ export const getSalesClient = createServerFn({ method: "POST" })
       daily: report.daily.map((d) => ({ day: d.day, calls: d.calls, lookups: d.lookups })),
       invoices: invoices.map(({ clientId: _c, ...r }) => r),
       requests: (requests.data ?? []) as SalesInvoiceRequestRow[],
-      leads: (leads.data ?? []) as { id: string; company_name: string; owner_id: string | null; stage: string }[],
+      leads: (leads.data ?? []) as {
+        id: string;
+        company_name: string;
+        owner_id: string | null;
+        stage: string;
+      }[],
       isSuperadmin: caller.rule.kind === "superadmin",
     };
   });
@@ -293,7 +310,9 @@ export const listCompaniesForLinking = createServerFn({ method: "POST" })
 
 export const linkLeadToClient = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
-    z.object({ accessToken: tokenSchema, leadId: idSchema, clientId: idSchema.nullable() }).parse(d),
+    z
+      .object({ accessToken: tokenSchema, leadId: idSchema, clientId: idSchema.nullable() })
+      .parse(d),
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
@@ -417,7 +436,10 @@ export const createInvoiceRequest = createServerFn({ method: "POST" })
 export const listInvoiceRequests = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z
-      .object({ accessToken: tokenSchema, status: z.enum(["pending", "issued", "declined", "all"]).optional() })
+      .object({
+        accessToken: tokenSchema,
+        status: z.enum(["pending", "issued", "declined", "all"]).optional(),
+      })
       .parse(d),
   )
   .handler(async ({ data }) => {
@@ -444,14 +466,24 @@ export const listInvoiceRequests = createServerFn({ method: "POST" })
         ? db().from("invoices").select("id, invoice_number").in("id", invIds)
         : Promise.resolve({ data: [], error: null }),
     ]);
-    const nameBy = new Map(((clients.data ?? []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name]));
-    const numBy = new Map(((invoices.data ?? []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number]));
+    const nameBy = new Map(
+      ((clients.data ?? []) as { id: string; company_name: string }[]).map((c) => [
+        c.id,
+        c.company_name,
+      ]),
+    );
+    const numBy = new Map(
+      ((invoices.data ?? []) as { id: string; invoice_number: string }[]).map((i) => [
+        i.id,
+        i.invoice_number,
+      ]),
+    );
     return {
       requests: reqs.map((r) => ({
         ...r,
         amount: r.amount == null ? null : Number(r.amount),
         company_name: nameBy.get(r.client_id!) ?? "—",
-        invoice_number: r.invoice_id ? numBy.get(r.invoice_id) ?? null : null,
+        invoice_number: r.invoice_id ? (numBy.get(r.invoice_id) ?? null) : null,
       })),
       isSuperadmin: caller.rule.kind === "superadmin",
     };
@@ -459,7 +491,9 @@ export const listInvoiceRequests = createServerFn({ method: "POST" })
 
 /** A client's invoices not yet tied to a request — what a superadmin picks when marking issued. */
 export const invoicesForRequest = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema, requestId: idSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, requestId: idSchema }).parse(d),
+  )
   .handler(async ({ data }) => {
     await requireSuperadminCaller(data.accessToken);
     const { data: req, error } = await db()
@@ -469,7 +503,9 @@ export const invoicesForRequest = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !req) throw new Error("Request not found.");
     const rows = await invoiceRowsFor([(req as { client_id: string }).client_id]);
-    return { invoices: rows.filter((r) => r.state !== "cancelled").map(({ clientId: _c, ...r }) => r) };
+    return {
+      invoices: rows.filter((r) => r.state !== "cancelled").map(({ clientId: _c, ...r }) => r),
+    };
   });
 
 export const decideInvoiceRequest = createServerFn({ method: "POST" })
@@ -510,7 +546,8 @@ export const decideInvoiceRequest = createServerFn({ method: "POST" })
         .eq("id", data.invoiceId)
         .maybeSingle();
       const i = inv as { client_id: string; invoice_number: string } | null;
-      if (!i || i.client_id !== r.client_id) throw new Error("That invoice belongs to another company.");
+      if (!i || i.client_id !== r.client_id)
+        throw new Error("That invoice belongs to another company.");
       invoiceNumber = i.invoice_number;
     } else if (!data.note?.trim()) {
       throw new Error("Say why it was declined.");
@@ -528,7 +565,11 @@ export const decideInvoiceRequest = createServerFn({ method: "POST" })
       .eq("status", "pending");
     if (upErr) throw new Error(upErr.message);
 
-    const { data: client } = await db().from("clients").select("company_name").eq("id", r.client_id).maybeSingle();
+    const { data: client } = await db()
+      .from("clients")
+      .select("company_name")
+      .eq("id", r.client_id)
+      .maybeSingle();
     const company = (client as { company_name?: string } | null)?.company_name ?? "the client";
     const msg =
       data.decision === "issued"
@@ -543,7 +584,13 @@ export const decideInvoiceRequest = createServerFn({ method: "POST" })
       const w = who as { email: string; is_active: boolean } | null;
       if (w?.is_active) {
         const { sendEmails } = await import("./email.server");
-        await sendEmails([{ to: w.email, subject: msg, text: `${msg}.\n\n${appUrl(`/sales/clients/${r.client_id}`)}` }]);
+        await sendEmails([
+          {
+            to: w.email,
+            subject: msg,
+            text: `${msg}.\n\n${appUrl(`/sales/clients/${r.client_id}`)}`,
+          },
+        ]);
       }
     }
     if (r.lead_id) await logActivity(r.lead_id, "updated", msg, caller);
@@ -598,10 +645,25 @@ async function audienceCandidates(
         db().from("clients").select("id, company_name").in("id", part),
       ]);
       if (admins.error) throw new Error(admins.error.message);
-      const nameBy = new Map(((clients.data ?? []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name]));
-      for (const a of (admins.data ?? []) as { name: string | null; email: string | null; client_id: string }[]) {
+      const nameBy = new Map(
+        ((clients.data ?? []) as { id: string; company_name: string }[]).map((c) => [
+          c.id,
+          c.company_name,
+        ]),
+      );
+      for (const a of (admins.data ?? []) as {
+        name: string | null;
+        email: string | null;
+        client_id: string;
+      }[]) {
         if (!a.email) continue;
-        out.push({ email: a.email, name: a.name, company: nameBy.get(a.client_id) ?? null, clientId: a.client_id, leadId: null });
+        out.push({
+          email: a.email,
+          name: a.name,
+          company: nameBy.get(a.client_id) ?? null,
+          clientId: a.client_id,
+          leadId: null,
+        });
       }
     }
     return out;
@@ -614,10 +676,22 @@ async function audienceCandidates(
   if (caller.rule.kind === "sales") q = q.or(`owner_id.is.null,owner_id.eq.${caller.salesUserId}`);
   const { data: leads, error } = await q;
   if (error) throw new Error(error.message);
-  const ls = (leads ?? []) as { id: string; company_name: string; contact_name: string | null; email: string | null }[];
+  const ls = (leads ?? []) as {
+    id: string;
+    company_name: string;
+    contact_name: string | null;
+    email: string | null;
+  }[];
   const out: (Recipient & { clientId: string | null; leadId: string | null })[] = [];
   for (const l of ls) {
-    if (l.email) out.push({ email: l.email, name: l.contact_name, company: l.company_name, clientId: null, leadId: l.id });
+    if (l.email)
+      out.push({
+        email: l.email,
+        name: l.contact_name,
+        company: l.company_name,
+        clientId: null,
+        leadId: l.id,
+      });
   }
   const ids = ls.map((l) => l.id);
   for (let i = 0; i < ids.length; i += 300) {
@@ -627,7 +701,14 @@ async function audienceCandidates(
       .in("lead_id", ids.slice(i, i + 300));
     const byLead = new Map(ls.map((l) => [l.id, l.company_name]));
     for (const c of (contacts ?? []) as { lead_id: string; name: string; email: string | null }[]) {
-      if (c.email) out.push({ email: c.email, name: c.name, company: byLead.get(c.lead_id) ?? null, clientId: null, leadId: c.lead_id });
+      if (c.email)
+        out.push({
+          email: c.email,
+          name: c.name,
+          company: byLead.get(c.lead_id) ?? null,
+          clientId: null,
+          leadId: c.lead_id,
+        });
     }
   }
   return out;
@@ -639,14 +720,21 @@ async function unsubscribedSet(): Promise<Set<string>> {
 }
 
 export const previewCampaign = createServerFn({ method: "POST" })
-  .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema, audience: audienceSchema }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, audience: audienceSchema }).parse(d),
+  )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
-    const built = buildAudience(await audienceCandidates(caller, data.audience), await unsubscribedSet());
+    const built = buildAudience(
+      await audienceCandidates(caller, data.audience),
+      await unsubscribedSet(),
+    );
     return {
       count: built.recipients.length,
       skippedUnsubscribed: built.skippedUnsubscribed,
-      sample: built.recipients.slice(0, 8).map((r) => ({ email: r.email, name: r.name, company: r.company })),
+      sample: built.recipients
+        .slice(0, 8)
+        .map((r) => ({ email: r.email, name: r.name, company: r.company })),
     };
   });
 
@@ -663,16 +751,25 @@ export const sendCampaign = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
-    enforceRateLimit(`sales-campaign:${caller.salesUserId ?? caller.superadminId}`, 5, 60 * 60 * 1000);
+    enforceRateLimit(
+      `sales-campaign:${caller.salesUserId ?? caller.superadminId}`,
+      5,
+      60 * 60 * 1000,
+    );
     const problem = campaignProblem(data.subject, data.body);
     if (problem) return { ok: false as const, error: problem };
     const { emailConfigured } = await import("./email.server");
-    if (!emailConfigured()) return { ok: false as const, error: "Email is not set up yet (RESEND_API_KEY / EMAIL_FROM)." };
+    if (!emailConfigured())
+      return {
+        ok: false as const,
+        error: "Email is not set up yet (RESEND_API_KEY / EMAIL_FROM).",
+      };
 
     const candidates = await audienceCandidates(caller, data.audience);
     const built = buildAudience(candidates, await unsubscribedSet());
     if (built.recipients.length === 0) return { ok: false as const, error: "Nobody to send to." };
-    if (built.recipients.length > 5000) return { ok: false as const, error: "That's more than 5,000 people — narrow it down." };
+    if (built.recipients.length > 5000)
+      return { ok: false as const, error: "That's more than 5,000 people — narrow it down." };
 
     const { data: camp, error } = await db()
       .from("sales_campaigns")
@@ -700,7 +797,9 @@ export const sendCampaign = createServerFn({ method: "POST" })
       unsubscribe_token: makeFeedbackToken(),
     }));
     for (let i = 0; i < rows.length; i += 500) {
-      const { error: rErr } = await db().from("sales_campaign_recipients").insert(rows.slice(i, i + 500));
+      const { error: rErr } = await db()
+        .from("sales_campaign_recipients")
+        .insert(rows.slice(i, i + 500));
       if (rErr) throw new Error(rErr.message);
     }
     await logSalesActivity({
@@ -711,14 +810,25 @@ export const sendCampaign = createServerFn({ method: "POST" })
     });
     // Sending runs on after the reply: big lists take a while, and the page polls the counts.
     void deliverCampaign(campaignId, data.subject, data.body, rows);
-    return { ok: true as const, id: campaignId, recipients: rows.length, skippedUnsubscribed: built.skippedUnsubscribed };
+    return {
+      ok: true as const,
+      id: campaignId,
+      recipients: rows.length,
+      skippedUnsubscribed: built.skippedUnsubscribed,
+    };
   });
 
 async function deliverCampaign(
   campaignId: string,
   subject: string,
   body: string,
-  rows: { email: string; name: string | null; unsubscribe_token: string; client_id: string | null; lead_id: string | null }[],
+  rows: {
+    email: string;
+    name: string | null;
+    unsubscribe_token: string;
+    client_id: string | null;
+    lead_id: string | null;
+  }[],
 ) {
   const { sendEmails, salesSendOptions } = await import("./email.server");
   const opts = salesSendOptions(true);
@@ -728,12 +838,17 @@ async function deliverCampaign(
     const clientIds = [...new Set(rows.map((r) => r.client_id).filter((x): x is string => !!x))];
     if (clientIds.length) {
       const { data } = await db().from("clients").select("id, company_name").in("id", clientIds);
-      for (const c of (data ?? []) as { id: string; company_name: string }[]) companies.set(c.id, c.company_name);
+      for (const c of (data ?? []) as { id: string; company_name: string }[])
+        companies.set(c.id, c.company_name);
     }
     const leadIds = [...new Set(rows.map((r) => r.lead_id).filter((x): x is string => !!x))];
     for (let i = 0; i < leadIds.length; i += 300) {
-      const { data } = await db().from("sales_leads").select("id, company_name").in("id", leadIds.slice(i, i + 300));
-      for (const l of (data ?? []) as { id: string; company_name: string }[]) companies.set(l.id, l.company_name);
+      const { data } = await db()
+        .from("sales_leads")
+        .select("id, company_name")
+        .in("id", leadIds.slice(i, i + 300));
+      for (const l of (data ?? []) as { id: string; company_name: string }[])
+        companies.set(l.id, l.company_name);
     }
     for (let i = 0; i < rows.length; i += 50) {
       const chunk = rows.slice(i, i + 50);
@@ -741,7 +856,10 @@ async function deliverCampaign(
         const rec: Recipient = {
           email: r.email,
           name: r.name,
-          company: (r.client_id && companies.get(r.client_id)) || (r.lead_id && companies.get(r.lead_id)) || null,
+          company:
+            (r.client_id && companies.get(r.client_id)) ||
+            (r.lead_id && companies.get(r.lead_id)) ||
+            null,
         };
         const url = appUrl(`/unsubscribe/${r.unsubscribe_token}`);
         return {
@@ -778,7 +896,11 @@ async function deliverCampaign(
     }
     await db()
       .from("sales_campaigns")
-      .update({ status: sent > 0 ? "sent" : "failed", sent_count: sent, finished_at: new Date().toISOString() })
+      .update({
+        status: sent > 0 ? "sent" : "failed",
+        sent_count: sent,
+        finished_at: new Date().toISOString(),
+      })
       .eq("id", campaignId);
   } catch (e) {
     console.error("[sales] campaign delivery failed:", e);
@@ -809,7 +931,9 @@ export const listCampaigns = createServerFn({ method: "POST" })
     const caller = await requireCaller(data.accessToken);
     let q = db()
       .from("sales_campaigns")
-      .select("id, subject, status, recipients, sent_count, skipped_unsubscribed, created_by_name, created_at, finished_at, audience")
+      .select(
+        "id, subject, status, recipients, sent_count, skipped_unsubscribed, created_by_name, created_at, finished_at, audience",
+      )
       .order("created_at", { ascending: false })
       .limit(100);
     if (caller.rule.kind === "sales") q = q.eq("created_by_sales", caller.salesUserId!);
@@ -825,9 +949,15 @@ export const listCampaigns = createServerFn({ method: "POST" })
           "campaign_id",
           camps.map((c) => c.id),
         );
-      for (const r of (u ?? []) as { campaign_id: string }[]) unsub.set(r.campaign_id, (unsub.get(r.campaign_id) ?? 0) + 1);
+      for (const r of (u ?? []) as { campaign_id: string }[])
+        unsub.set(r.campaign_id, (unsub.get(r.campaign_id) ?? 0) + 1);
     }
-    return { campaigns: camps.map((c) => ({ ...c, unsubscribed_after: unsub.get(c.id) ?? 0 })) as SalesCampaignRow[] };
+    return {
+      campaigns: camps.map((c) => ({
+        ...c,
+        unsubscribed_after: unsub.get(c.id) ?? 0,
+      })) as SalesCampaignRow[],
+    };
   });
 
 // ─── Public: unsubscribe (no sign-in) ────────────────────────────────────────
@@ -851,7 +981,11 @@ export const getUnsubscribe = createServerFn({ method: "POST" })
       .maybeSingle();
     const email = (row as { email?: string } | null)?.email;
     if (!email) return { state: "missing" as const };
-    const { data: un } = await db().from("sales_unsubscribes").select("email").eq("email", email).maybeSingle();
+    const { data: un } = await db()
+      .from("sales_unsubscribes")
+      .select("email")
+      .eq("email", email)
+      .maybeSingle();
     return { state: un ? ("done" as const) : ("open" as const), masked: maskEmail(email) };
   });
 
@@ -868,6 +1002,9 @@ export const confirmUnsubscribe = createServerFn({ method: "POST" })
     if (!r) return { ok: false as const };
     await db()
       .from("sales_unsubscribes")
-      .upsert({ email: r.email.toLowerCase(), campaign_id: r.campaign_id }, { onConflict: "email", ignoreDuplicates: true });
+      .upsert(
+        { email: r.email.toLowerCase(), campaign_id: r.campaign_id },
+        { onConflict: "email", ignoreDuplicates: true },
+      );
     return { ok: true as const };
   });

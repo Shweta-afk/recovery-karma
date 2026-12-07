@@ -33,6 +33,25 @@ for (const total of [0, 1, 999, 1000, 1001, 3999, 4000, 4001, 15059]) {
   });
 }
 
+test("a table that fits in one page costs one request", async () => {
+  for (const total of [0, 1, 388, 999]) {
+    const t = fakeTable(total);
+    await fetchAllRows<{ i: number }>(t.page);
+    expect(t.requests()).toBe(1);
+  }
+});
+
+test("an error on the first page is returned without asking for more", async () => {
+  let requests = 0;
+  const { data, error } = await fetchAllRows(() => {
+    requests++;
+    return Promise.resolve({ data: null, error: { message: "boom" } });
+  });
+  expect(error?.message).toBe("boom");
+  expect(data).toEqual([]);
+  expect(requests).toBe(1);
+});
+
 test("surfaces an error rather than presenting a partial read as complete", async () => {
   const { error } = await fetchAllRows<{ i: number }>((from) =>
     Promise.resolve(

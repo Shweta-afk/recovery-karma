@@ -276,12 +276,10 @@ export const getCompanies = createServerFn({ method: "POST" })
       { data: agents, error: aErr },
       { data: wallets, error: wErr },
     ] = await Promise.all([
-      admin
-        .from("clients")
+      admin.from("clients").select(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- columns newer than generated types
-        .select(
-          "id, company_name, plan, created_at, status, subdomain, blocked_at, closed_at, erased_at" as any,
-        ),
+        "id, company_name, plan, created_at, status, subdomain, blocked_at, closed_at, erased_at" as any,
+      ),
       admin.from("agents").select("client_id, role, email"),
       admin.from("profilex_company_wallets").select("client_id, balance"),
     ]);

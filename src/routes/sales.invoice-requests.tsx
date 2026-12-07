@@ -81,10 +81,18 @@ function InvoiceRequestsPage() {
             type="button"
             onClick={() => setFilter(f)}
             className={`rounded-md px-3 py-1 text-xs font-medium ${
-              filter === f ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              filter === f
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            {f === "pending" ? "Waiting" : f === "issued" ? "Issued" : f === "declined" ? "Declined" : "All"}
+            {f === "pending"
+              ? "Waiting"
+              : f === "issued"
+                ? "Issued"
+                : f === "declined"
+                  ? "Declined"
+                  : "All"}
           </button>
         ))}
       </div>
@@ -120,7 +128,9 @@ function InvoiceRequestsPage() {
               ) : (
                 rows.map((r) => (
                   <tr key={r.id} className="align-top">
-                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{fmtDateTime(r.created_at)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                      {fmtDateTime(r.created_at)}
+                    </td>
                     <td className="px-3 py-2">
                       <Link
                         to="/sales/clients/$clientId"
@@ -134,11 +144,17 @@ function InvoiceRequestsPage() {
                       {INVOICE_KIND_LABEL[r.kind]}
                       {r.period_month ? ` · ${r.period_month}` : ""}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{r.amount != null ? inr(r.amount) : "—"}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{r.requested_by_name ?? "—"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {r.amount != null ? inr(r.amount) : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">
+                      {r.requested_by_name ?? "—"}
+                    </td>
                     <td className="max-w-[280px] px-3 py-2 text-muted-foreground">
                       {r.note ?? "—"}
-                      {r.decision_note && <div className="mt-1 text-foreground">Reply: {r.decision_note}</div>}
+                      {r.decision_note && (
+                        <div className="mt-1 text-foreground">Reply: {r.decision_note}</div>
+                      )}
                     </td>
                     <td className="px-3 py-2">
                       <Badge
@@ -151,7 +167,11 @@ function InvoiceRequestsPage() {
                               : ""
                         }
                       >
-                        {r.status === "pending" ? "Waiting" : r.status === "issued" ? `Issued ${r.invoice_number ?? ""}` : "Declined"}
+                        {r.status === "pending"
+                          ? "Waiting"
+                          : r.status === "issued"
+                            ? `Issued ${r.invoice_number ?? ""}`
+                            : "Declined"}
                       </Badge>
                     </td>
                     <td className="px-3 py-2 text-right">
@@ -219,7 +239,9 @@ function DecideDialog({
           note: note.trim() || null,
         },
       });
-      toast.success(decision === "issued" ? "Marked issued — the salesperson was emailed" : "Declined");
+      toast.success(
+        decision === "issued" ? "Marked issued — the salesperson was emailed" : "Declined",
+      );
       await onDone();
       onClose();
     } catch (e) {
@@ -239,7 +261,11 @@ function DecideDialog({
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-3 text-sm">
-          {request.note && <p className="rounded-md border border-border bg-muted/30 p-2 text-xs">{request.note}</p>}
+          {request.note && (
+            <p className="rounded-md border border-border bg-muted/30 p-2 text-xs">
+              {request.note}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             Issue the invoice first on Superadmin → Invoices → Make &amp; send. Then pick it here.
           </p>
@@ -247,7 +273,11 @@ function DecideDialog({
             <span className="mb-1 block text-xs text-muted-foreground">The invoice you issued</span>
             <Select value={invoiceId} onValueChange={setInvoiceId}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue placeholder={invoices.length ? "Pick an invoice" : "No invoices for this company yet"} />
+                <SelectValue
+                  placeholder={
+                    invoices.length ? "Pick an invoice" : "No invoices for this company yet"
+                  }
+                />
               </SelectTrigger>
               <SelectContent>
                 {invoices.map((i) => (
@@ -261,7 +291,9 @@ function DecideDialog({
             </Select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-muted-foreground">Note to the salesperson (needed to decline)</span>
+            <span className="mb-1 block text-xs text-muted-foreground">
+              Note to the salesperson (needed to decline)
+            </span>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}

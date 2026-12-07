@@ -83,7 +83,10 @@ function SalesClientPage() {
         <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <AlertTriangle className="h-4 w-4" /> {error}
         </div>
-        <Link to="/sales/clients" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+        <Link
+          to="/sales/clients"
+          className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+        >
           <ArrowLeft className="h-3.5 w-3.5" /> Clients
         </Link>
       </div>
@@ -105,7 +108,10 @@ function SalesClientPage() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
-      <Link to="/sales/clients" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+      <Link
+        to="/sales/clients"
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
         <ArrowLeft className="h-3.5 w-3.5" /> Clients
       </Link>
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -115,8 +121,8 @@ function SalesClientPage() {
             <HealthBadge health={client.health} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {client.subdomain ? `${client.subdomain}.samvadx.com · ` : ""}on SamvadX since {fmtDate(client.createdAt)} · last
-            active {fmtAgo(client.lastActivityAt)}
+            {client.subdomain ? `${client.subdomain}.samvadx.com · ` : ""}on SamvadX since{" "}
+            {fmtDate(client.createdAt)} · last active {fmtAgo(client.lastActivityAt)}
           </p>
         </div>
         <Button size="sm" className="gap-1.5" onClick={() => setAsking(true)}>
@@ -125,18 +131,33 @@ function SalesClientPage() {
       </header>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
-        <Stat label="Calls (30 days)" value={cur.calls.toLocaleString("en-IN")} prev={prev.calls} now={cur.calls} />
+        <Stat
+          label="Calls (30 days)"
+          value={cur.calls.toLocaleString("en-IN")}
+          prev={prev.calls}
+          now={cur.calls}
+        />
         <Stat
           label="Contact rate"
           value={cur.calls ? `${Math.round((cur.contacts / cur.calls) * 100)}%` : "—"}
         />
         <Stat label="Talk time" value={fmtTalk(cur.talkSeconds)} />
-        <Stat label="Active callers" value={String(cur.activeCallers)} prev={prev.activeCallers} now={cur.activeCallers} />
+        <Stat
+          label="Active callers"
+          value={String(cur.activeCallers)}
+          prev={prev.activeCallers}
+          now={cur.activeCallers}
+        />
         <Stat
           label="Agent seats"
           value={`${client.agentSeats.used}${client.agentSeats.max ? ` / ${client.agentSeats.max}` : ""}`}
         />
-        <Stat label="Insights lookups" value={cur.lookups.toLocaleString("en-IN")} prev={prev.lookups} now={cur.lookups} />
+        <Stat
+          label="Insights lookups"
+          value={cur.lookups.toLocaleString("en-IN")}
+          prev={prev.lookups}
+          now={cur.lookups}
+        />
       </div>
 
       <Card>
@@ -234,14 +255,20 @@ function SalesClientPage() {
                               : ""
                         }
                       >
-                        {r.status === "pending" ? "Waiting" : r.status === "issued" ? "Issued" : "Declined"}
+                        {r.status === "pending"
+                          ? "Waiting"
+                          : r.status === "issued"
+                            ? "Issued"
+                            : "Declined"}
                       </Badge>
                     </div>
                     <div className="text-muted-foreground">
                       {r.requested_by_name ?? "—"} · {fmtDateTime(r.created_at)}
                     </div>
                     {r.note && <div className="mt-1">{r.note}</div>}
-                    {r.decision_note && <div className="mt-1 text-muted-foreground">Reply: {r.decision_note}</div>}
+                    {r.decision_note && (
+                      <div className="mt-1 text-muted-foreground">Reply: {r.decision_note}</div>
+                    )}
                   </div>
                 ))
               )}
@@ -276,12 +303,28 @@ function SalesClientPage() {
         </div>
       </div>
 
-      <RequestDialog open={asking} onClose={() => setAsking(false)} clientId={clientId} company={client.companyName} onSaved={reload} />
+      <RequestDialog
+        open={asking}
+        onClose={() => setAsking(false)}
+        clientId={clientId}
+        company={client.companyName}
+        onSaved={reload}
+      />
     </div>
   );
 }
 
-function Stat({ label, value, prev, now }: { label: string; value: string; prev?: number; now?: number }) {
+function Stat({
+  label,
+  value,
+  prev,
+  now,
+}: {
+  label: string;
+  value: string;
+  prev?: number;
+  now?: number;
+}) {
   let trend: string | null = null;
   if (prev != null && now != null && prev > 0) {
     const pct = Math.round(((now - prev) / prev) * 100);
@@ -330,7 +373,12 @@ function RequestDialog({
 
   async function save() {
     const amt = amount ? Number(amount) : null;
-    const problem = invoiceRequestProblem({ kind, amount: amt, periodMonth: kind === "monthly" ? month : null, note });
+    const problem = invoiceRequestProblem({
+      kind,
+      amount: amt,
+      periodMonth: kind === "monthly" ? month : null,
+      note,
+    });
     if (problem) {
       toast.error(problem);
       return;
@@ -409,10 +457,16 @@ function RequestDialog({
             <span className="mb-1 block text-xs text-muted-foreground">
               Amount (₹){kind === "monthly" ? " — optional, the price list is used if blank" : ""}
             </span>
-            <Input value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} className="h-8 text-xs" />
+            <Input
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+              className="h-8 text-xs"
+            />
           </label>
           <label className="block">
-            <span className="mb-1 block text-xs text-muted-foreground">Note for the superadmin</span>
+            <span className="mb-1 block text-xs text-muted-foreground">
+              Note for the superadmin
+            </span>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}

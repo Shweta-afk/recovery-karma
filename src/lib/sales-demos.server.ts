@@ -494,12 +494,7 @@ export const resendFeedback = createServerFn({ method: "POST" })
         .from("sales_demo_feedback")
         .update({ sent_at: new Date().toISOString() })
         .eq("id", fb.id);
-      await logActivity(
-        lead.id,
-        "email",
-        `Feedback reminder sent to ${fb.attendee_email}`,
-        caller,
-      );
+      await logActivity(lead.id, "email", `Feedback reminder sent to ${fb.attendee_email}`, caller);
     }
     return { ok };
   });

@@ -10,10 +10,7 @@ import { FEEDBACK_FEATURES, NEXT_STEPS } from "@/lib/sales/demo-rules";
 // shows nothing beyond the company name and the demo date.
 export const Route = createFileRoute("/demo-feedback/$token")({
   head: () => ({
-    meta: [
-      { title: "Demo feedback · SamvadX" },
-      { name: "robots", content: "noindex" },
-    ],
+    meta: [{ title: "Demo feedback · SamvadX" }, { name: "robots", content: "noindex" }],
   }),
   component: DemoFeedbackPage,
 });
@@ -21,7 +18,12 @@ export const Route = createFileRoute("/demo-feedback/$token")({
 type FormState =
   | { state: "loading" }
   | { state: "missing" }
-  | { state: "expired" | "done" | "open"; company: string; demoDate: string | null; attendeeName: string | null };
+  | {
+      state: "expired" | "done" | "open";
+      company: string;
+      demoDate: string | null;
+      attendeeName: string | null;
+    };
 
 const ATTENDEE_STEPS = NEXT_STEPS.filter((n) => n.key !== "signed");
 
@@ -100,9 +102,15 @@ function DemoFeedbackPage() {
             <Loader2 className="h-4 w-4 animate-spin" /> Loading…
           </div>
         ) : info.state === "missing" ? (
-          <Message title="This link isn't valid" body="Please use the link from your email, or write to sales@samvadx.com." />
+          <Message
+            title="This link isn't valid"
+            body="Please use the link from your email, or write to sales@samvadx.com."
+          />
         ) : info.state === "expired" ? (
-          <Message title="This link has expired" body="Thank you all the same. You can always write to sales@samvadx.com." />
+          <Message
+            title="This link has expired"
+            body="Thank you all the same. You can always write to sales@samvadx.com."
+          />
         ) : info.state === "done" || sent ? (
           <Message
             title="Thank you!"
@@ -134,9 +142,13 @@ function DemoFeedbackPage() {
                       <button
                         key={f}
                         type="button"
-                        onClick={() => setFeatures(on ? features.filter((x) => x !== f) : [...features, f])}
+                        onClick={() =>
+                          setFeatures(on ? features.filter((x) => x !== f) : [...features, f])
+                        }
                         className={`rounded-full border px-3 py-1 text-xs ${
-                          on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"
+                          on
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border hover:bg-accent"
                         }`}
                       >
                         {f}
@@ -153,7 +165,9 @@ function DemoFeedbackPage() {
                       type="button"
                       onClick={() => setBuy(n)}
                       className={`h-8 w-8 rounded-md border text-xs ${
-                        buy === n ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"
+                        buy === n
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border hover:bg-accent"
                       }`}
                     >
                       {n}
@@ -178,7 +192,9 @@ function DemoFeedbackPage() {
                       type="button"
                       onClick={() => setNext(next === n.key ? null : n.key)}
                       className={`rounded-full border px-3 py-1 text-xs ${
-                        next === n.key ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"
+                        next === n.key
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border hover:bg-accent"
                       }`}
                     >
                       {n.label}

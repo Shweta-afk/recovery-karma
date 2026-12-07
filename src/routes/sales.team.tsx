@@ -117,19 +117,38 @@ function SalesTeamPage() {
                   <tr key={p.id} className="hover:bg-accent/30">
                     <td className="px-3 py-2 font-medium text-foreground">{p.name}</td>
                     <td className="px-3 py-2 text-muted-foreground">{p.email}</td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">{p.phone ?? "—"}</td>
+                    <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                      {p.phone ?? "—"}
+                    </td>
                     <td className="px-3 py-2">
-                      <Badge variant="outline" className={p.is_active ? "border-success/40 text-success" : "border-muted-foreground/30 text-muted-foreground"}>
+                      <Badge
+                        variant="outline"
+                        className={
+                          p.is_active
+                            ? "border-success/40 text-success"
+                            : "border-muted-foreground/30 text-muted-foreground"
+                        }
+                      >
                         {p.is_active ? "Active" : "Deactivated"}
                       </Badge>
                     </td>
                     <td className="px-3 py-2 text-right">
                       {p.is_active ? (
-                        <Button size="sm" variant="outline" className="gap-1" onClick={() => toggle(p.id, false)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1"
+                          onClick={() => toggle(p.id, false)}
+                        >
                           <UserMinus className="h-3.5 w-3.5" /> Deactivate
                         </Button>
                       ) : (
-                        <Button size="sm" variant="outline" className="gap-1" onClick={() => toggle(p.id, true)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1"
+                          onClick={() => toggle(p.id, true)}
+                        >
                           <UserPlus className="h-3.5 w-3.5" /> Reactivate
                         </Button>
                       )}
@@ -199,23 +218,41 @@ function AddSalespersonDialog({
         </DialogHeader>
         <div className="space-y-2 text-sm">
           <p className="text-xs text-muted-foreground">
-            A new login for the sales portal. The password is required; sign-in will also ask for an emailed code, like admins.
+            A new login for the sales portal. The password is required; sign-in will also ask for an
+            emailed code, like admins.
           </p>
           <label className="block">
             <span className="mb-1 block text-xs text-muted-foreground">Name</span>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="h-8 text-xs" />
+            <Input
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="h-8 text-xs"
+            />
           </label>
           <label className="block">
             <span className="mb-1 block text-xs text-muted-foreground">Email</span>
-            <Input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-8 text-xs" />
+            <Input
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              className="h-8 text-xs"
+            />
           </label>
           <label className="block">
             <span className="mb-1 block text-xs text-muted-foreground">Phone</span>
-            <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="h-8 text-xs" />
+            <Input
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              className="h-8 text-xs"
+            />
           </label>
           <label className="block">
             <span className="mb-1 block text-xs text-muted-foreground">Password</span>
-            <Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="h-8 text-xs" />
+            <Input
+              type="password"
+              value={form.password}
+              onChange={(e) => setForm({ ...form, password: e.target.value })}
+              className="h-8 text-xs"
+            />
           </label>
         </div>
         <DialogFooter>

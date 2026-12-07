@@ -74,3 +74,68 @@ export function mergeRecent<T extends { id: string; time: string }>(
   const older = cached.filter((r) => Date.parse(r.time) < windowStartMs && !freshIds.has(r.id));
   return [...fresh, ...older].sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 }
+
+/** How old the last read may be before the call screen reads again. It mounts up to three times
+ * per call (ringing, connected, ended) and used to re-read calls and payments each time. */
+export const CALL_SCREEN_MAX_AGE_MS = 60 * 1000;
+
+export function isFreshEnough(
+  lastReadAt: number | null,
+  maxAgeMs: number | undefined,
+  now: number,
+): boolean {
+  return maxAgeMs !== undefined && lastReadAt !== null && now - lastReadAt < maxAgeMs;
+}
+
+/** The parts of a call that decide what the debtor lists show (queue status, PTP, scheduled time,
+ * own outcome, times called). Talk time, recordings and audits change later and don't. */
+export interface ListCall {
+  id: string;
+  debtorId: string;
+  outcome: string;
+  reason?: string;
+  ptpAmount?: number;
+  ptpDate?: string;
+  ptpTime?: string;
+  callbackDate?: string;
+  callbackTime?: string;
+  dialMode?: string;
+  portfolioId?: string;
+  accountClosed?: boolean;
+}
+
+function listSignature(c: ListCall): string {
+  return JSON.stringify([
+    c.debtorId,
+    c.outcome,
+    c.reason,
+    c.ptpAmount,
+    c.ptpDate,
+    c.ptpTime,
+    c.callbackDate,
+    c.callbackTime,
+    c.dialMode,
+    c.portfolioId,
+    c.accountClosed,
+  ]);
+}
+
+/**
+ * Did this read bring anything the debtor lists would show differently? `known` is what this tab
+ * has already seen (null before its first read, which always counts as changed) and is updated in
+ * place. A full read also notices calls that disappeared.
+ */
+export function noteListCalls(
+  known: Map<string, string> | null,
+  rows: ListCall[],
+  full: boolean,
+): { known: Map<string, string>; changed: boolean } {
+  let changed = known === null || (full && known.size !== rows.length);
+  const next = known && !full ? known : new Map<string, string>();
+  for (const r of rows) {
+    const sig = listSignature(r);
+    if (known?.get(r.id) !== sig) changed = true;
+    next.set(r.id, sig);
+  }
+  return { known: next, changed };
+}

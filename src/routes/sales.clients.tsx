@@ -50,7 +50,9 @@ function SalesClientsPage() {
     return n ? rows.filter((r) => r.companyName.toLowerCase().includes(n)) : rows;
   }, [rows, q]);
 
-  const attention = rows.filter((r) => r.health === "slowing" || r.health === "dormant" || r.overdueInvoices > 0).length;
+  const attention = rows.filter(
+    (r) => r.health === "slowing" || r.health === "dormant" || r.overdueInvoices > 0,
+  ).length;
 
   return (
     <div className="space-y-4 p-4 md:p-6">
@@ -58,13 +60,18 @@ function SalesClientsPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Clients</h1>
           <p className="text-xs text-muted-foreground">
-            Companies on SamvadX linked to your won leads — how much they use it (last 30 days) and their invoices. Usage
-            counts only; no collections, wallets or payment details.
+            Companies on SamvadX linked to your won leads — how much they use it (last 30 days) and
+            their invoices. Usage counts only; no collections, wallets or payment details.
           </p>
         </div>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="h-8 w-56 pl-7 text-xs" />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search"
+            className="h-8 w-56 pl-7 text-xs"
+          />
         </div>
       </header>
 
@@ -108,7 +115,8 @@ function SalesClientsPage() {
               ) : shown.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-3 py-8 text-center text-muted-foreground">
-                    No clients yet. When a lead is won, open it and use "Company on SamvadX" to link it to its company.
+                    No clients yet. When a lead is won, open it and use "Company on SamvadX" to link
+                    it to its company.
                   </td>
                 </tr>
               ) : (
@@ -126,17 +134,25 @@ function SalesClientsPage() {
                     <td className="px-3 py-2">
                       <HealthBadge health={c.health} />
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{c.current.calls.toLocaleString("en-IN")}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
-                      {c.current.calls ? `${Math.round((c.current.contacts / c.current.calls) * 100)}%` : "—"}
+                      {c.current.calls.toLocaleString("en-IN")}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{fmtTalk(c.current.talkSeconds)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {c.current.calls
+                        ? `${Math.round((c.current.contacts / c.current.calls) * 100)}%`
+                        : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {fmtTalk(c.current.talkSeconds)}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">{c.current.activeCallers}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {c.agentSeats.used}
                       {c.agentSeats.max ? `/${c.agentSeats.max}` : ""}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{c.current.lookups.toLocaleString("en-IN")}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {c.current.lookups.toLocaleString("en-IN")}
+                    </td>
                     <td className="px-3 py-2 text-muted-foreground">{fmtAgo(c.lastActivityAt)}</td>
                     <td className="px-3 py-2">
                       {c.overdueInvoices > 0 ? (

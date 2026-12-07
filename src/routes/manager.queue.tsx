@@ -1,3 +1,4 @@
+import { paidDateProblem } from "@/lib/paid-date";
 import { todayIstKey } from "@/lib/date-filter";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -545,6 +546,13 @@ function ManagerQueuePage() {
       toast.error("Enter the amount paid now");
       return;
     }
+    if (disposition.outcome === "paid" || disposition.outcome === "partial_paid") {
+      const problem = paidDateProblem(disposition.paidDate, todayIstKey());
+      if (problem) {
+        toast.error(problem);
+        return;
+      }
+    }
     // A date in the past lands straight in "overdue" and escalates; one typed with a wrong year
     // never comes due.
     {
@@ -594,6 +602,7 @@ function ManagerQueuePage() {
         callbackTime: disposition.callbackTime || undefined,
         paidAmount: disposition.paidAmount ? parseFloat(disposition.paidAmount) : undefined,
         paidRef: disposition.paidRef || undefined,
+        paidDate: disposition.paidDate || undefined,
         settlementAmount,
         settlementDate: disposition.settlementDate || undefined,
         loanAmount: debtor.loanAmount,

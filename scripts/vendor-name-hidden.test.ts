@@ -7,7 +7,7 @@ import { join } from "node:path";
 const VENDOR = /SkyCRM|Skycrm|Intellect Info/;
 /** Screens only a superadmin opens. */
 const SUPERADMIN_ONLY = [
-  /^src\/routes\/superadmin[.\-]/,
+  /^src\/routes\/superadmin[.-]/,
   /^src\/components\/superadmin\//,
   /^src\/components\/telephony\/company-telephony-card\.tsx$/,
 ];
