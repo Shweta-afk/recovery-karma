@@ -32,6 +32,7 @@ import { requestRetention, getRetentionRequestsFor } from "@/lib/retention-store
 import { errorText } from "@/lib/app-error";
 import { FollowUpButton, SettlementButton, ShareDetailsButton } from "@/components/debtor-actions";
 import { UpdateDispositionDialog } from "@/components/update-disposition-dialog";
+import { useEarlierCalls } from "@/lib/earlier-calls";
 
 const CALL_OUTCOME_LABEL: Record<string, string> = {
   paid: "Paid",
@@ -231,6 +232,8 @@ export function DebtorProfile({
     () => disps.filter((r) => r.debtorId === d.id).sort((a, b) => b.time.localeCompare(a.time)),
     [disps, d.id],
   );
+  // The same loan's calls on earlier uploads (a carried-over account is a new row each month).
+  const earlierCalls = useEarlierCalls(d.id);
   const [updateOpen, setUpdateOpen] = useState(false);
   // An ad-hoc Manual Dial contact has no account row to file a disposition against.
   const canUpdateDisposition = isUuid(d.id);
@@ -584,7 +587,7 @@ export function DebtorProfile({
                 </Button>
               </div>
             )}
-            {debtorCalls.length === 0 ? (
+            {debtorCalls.length === 0 && earlierCalls.length === 0 ? (
               <p className="text-sm text-muted-foreground">No call history recorded.</p>
             ) : (
               <div>
@@ -623,6 +626,55 @@ export function DebtorProfile({
                             </Badge>
                           </>
                         )}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {formatCallDate(c.time)}
+                        {c.agentName && <> · {c.agentName}</>}
+                      </div>
+                      {c.notes && (
+                        <div className="mt-1 text-xs bg-muted rounded px-2 py-1 text-foreground/80">
+                          {c.notes}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {earlierCalls.length > 0 && (
+              <div className="mt-2 border-t border-border pt-3">
+                <p className="mb-3 text-xs font-medium text-muted-foreground">
+                  Earlier uploads of this loan ({earlierCalls.length} calls) — read-only
+                </p>
+                {earlierCalls.map((c, i) => (
+                  <div key={c.id} className="flex gap-3">
+                    <div className="flex flex-col items-center">
+                      <div className="h-2 w-2 rounded-full bg-muted-foreground/50 mt-1.5" />
+                      {i < earlierCalls.length - 1 && (
+                        <div className="w-px flex-1 bg-border mt-1" />
+                      )}
+                    </div>
+                    <div className="pb-4">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium text-foreground">
+                          {CALL_OUTCOME_LABEL[c.outcome as keyof typeof CALL_OUTCOME_LABEL] ??
+                            c.outcome}
+                        </span>
+                        {c.reason && (
+                          <span className="text-muted-foreground text-xs">· {c.reason}</span>
+                        )}
+                        {c.dialMode !== "no_call" && (
+                          <>
+                            <span className="text-muted-foreground">·</span>
+                            <Clock className="h-3 w-3 text-muted-foreground" />
+                            <span className="text-muted-foreground text-xs">
+                              {formatDuration(c.durationSeconds ?? undefined)}
+                            </span>
+                          </>
+                        )}
+                        <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                          {c.portfolioName}
+                        </Badge>
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {formatCallDate(c.time)}

@@ -900,6 +900,13 @@ returns done lookups on other rows with the same loan ID AND the same borrower (
 for a caller who can see the borrower; `refreshTraces` merges them, marked "from the earlier
 upload …". Read-only: nothing copied or charged; Re-run reuses at ₹0 as before. Not yet in the
 borrower PDF or the Lookup-by-Loan-ID report, which still read the row's own lookups.
+**Calls from earlier uploads show too (user report, 2026-12-07).** Prince added 210 accounts to
+"AU BANK DEC"; 28 were loans carried over from "AU BANK NOV 2026" and their 403 calls looked
+deleted — they sat on the November rows, and the profile's Calls tab and the in-call notes read
+only the row's own calls. Nothing was deleted (no app path deletes call_logs). `getEarlierCalls`
+(`earlier-calls.server.ts`, same loan + borrower rule, caller must see the borrower) feeds
+`useEarlierCalls` (`earlier-calls.ts`); shown read-only with the earlier portfolio's name. PTP
+Tracker / follow-ups already group by `loanKey`.
 
 **Admin lookups come off the company wallet (2026-10-28).** Until then only managers were
 charged (their `profilex_wallets`); an admin's lookup — borrower Insights tab, Admin → Insights

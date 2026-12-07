@@ -110,6 +110,7 @@ import { toast } from "sonner";
 import { TraceSummary } from "@/components/profilex/trace-summary";
 import { AssignedAgentLine } from "@/components/assigned-agent";
 import { errorText } from "@/lib/app-error";
+import { useEarlierCalls } from "@/lib/earlier-calls";
 
 // Active-call UI cluster extracted from dashboard.call-queue.tsx: the live-call panel/modal,
 // disposition form, PTP tracker, script/recording panels, and the escalation modal. The debtor
@@ -340,10 +341,28 @@ function ActiveCallContent({
   // enforced in the database by call_logs_select (see
   // migrations/20260827_notes_visible_on_shared_debtor.sql) — this only displays what RLS
   // already allows, so it cannot leak an account the viewer has no access to.
+  // Plus the same loan's calls on earlier uploads (a carried-over account is a new row; its
+  // history stays on the old upload's rows — earlier-calls.server.ts).
+  const earlierCalls = useEarlierCalls(debtor.id);
   const priorHistory: ContactAttempt[] = useMemo(() => {
     if (!isUuid(debtor.id)) return debtor.contactHistory ?? []; // ad-hoc manual call: no account
-    return getDispositions()
+    const own = getDispositions()
       .filter((d) => d.debtorId === debtor.id)
+      .map((d) => ({
+        time: d.time,
+        outcome: d.outcome,
+        notes: d.notes,
+        agentName: d.agentName,
+        from: "",
+      }));
+    const earlier = earlierCalls.map((c) => ({
+      time: c.time,
+      outcome: c.outcome,
+      notes: c.notes,
+      agentName: c.agentName,
+      from: c.portfolioName,
+    }));
+    return [...own, ...earlier]
       .sort((a, b) => (a.time < b.time ? 1 : -1))
       .map((d) => {
         const at = new Date(d.time);
@@ -355,10 +374,10 @@ function ActiveCallContent({
           // The disposition AND the note together — the note is the part worth reading, and
           // showing the outcome alone is what made this panel useless even when populated.
           outcome: d.notes?.trim() ? `${label} — ${d.notes.trim()}` : label,
-          agent: d.agentName || "—",
+          agent: (d.agentName || "—") + (d.from ? ` · ${d.from}` : ""),
         };
       });
-  }, [debtor.id, debtor.contactHistory, dispositionsTick]);
+  }, [debtor.id, debtor.contactHistory, dispositionsTick, earlierCalls]);
 
   // A Manual Dial number that matched no account has a synthetic id — no profile to open.
   const profileLink = onOpenProfile && isUuid(debtor.id) ? onOpenProfile : undefined;
