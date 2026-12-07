@@ -77,6 +77,7 @@ import { Route as SalesTeamRouteImport } from './routes/sales.team'
 import { Route as SalesUpdatesRouteImport } from './routes/sales.updates'
 import { Route as SuperadminIndexRouteImport } from './routes/superadmin.index'
 import { Route as SuperadminActivityRouteImport } from './routes/superadmin.activity'
+import { Route as SuperadminAiCallsRouteImport } from './routes/superadmin.ai-calls'
 import { Route as SuperadminArchivesRouteImport } from './routes/superadmin.archives'
 import { Route as SuperadminContractsRouteImport } from './routes/superadmin.contracts'
 import { Route as SuperadminHealthRouteImport } from './routes/superadmin.health'
@@ -89,6 +90,7 @@ import { Route as SuperadminWalletRouteImport } from './routes/superadmin.wallet
 import { Route as UnsubscribeTokenRouteImport } from './routes/unsubscribe.$token'
 import { Route as SalesClientsClientIdRouteImport } from './routes/sales.clients.$clientId'
 import { Route as SalesLeadsIdRouteImport } from './routes/sales.leads.$id'
+import { Route as SalesToolkitSizerRouteImport } from './routes/sales.toolkit.sizer'
 import { Route as SuperadminCompaniesIndexRouteImport } from './routes/superadmin.companies.index'
 import { Route as SuperadminCompaniesClientIdRouteImport } from './routes/superadmin.companies.$clientId'
 
@@ -432,6 +434,11 @@ const SuperadminActivityRoute = SuperadminActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => SuperadminRoute,
 } as any)
+const SuperadminAiCallsRoute = SuperadminAiCallsRouteImport.update({
+  id: '/ai-calls',
+  path: '/ai-calls',
+  getParentRoute: () => SuperadminRoute,
+} as any)
 const SuperadminArchivesRoute = SuperadminArchivesRouteImport.update({
   id: '/archives',
   path: '/archives',
@@ -491,6 +498,11 @@ const SalesLeadsIdRoute = SalesLeadsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
   getParentRoute: () => SalesLeadsRoute,
+} as any)
+const SalesToolkitSizerRoute = SalesToolkitSizerRouteImport.update({
+  id: '/toolkit/sizer',
+  path: '/toolkit/sizer',
+  getParentRoute: () => SalesRoute,
 } as any)
 const SuperadminCompaniesIndexRoute =
   SuperadminCompaniesIndexRouteImport.update({
@@ -568,6 +580,7 @@ export interface FileRoutesByFullPath {
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
+  '/superadmin/ai-calls': typeof SuperadminAiCallsRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
   '/superadmin/health': typeof SuperadminHealthRoute
@@ -586,6 +599,7 @@ export interface FileRoutesByFullPath {
   '/superadmin/': typeof SuperadminIndexRoute
   '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
+  '/sales/toolkit/sizer': typeof SalesToolkitSizerRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies/': typeof SuperadminCompaniesIndexRoute
 }
@@ -646,6 +660,7 @@ export interface FileRoutesByTo {
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
+  '/superadmin/ai-calls': typeof SuperadminAiCallsRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
   '/superadmin/health': typeof SuperadminHealthRoute
@@ -664,6 +679,7 @@ export interface FileRoutesByTo {
   '/superadmin': typeof SuperadminIndexRoute
   '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
+  '/sales/toolkit/sizer': typeof SalesToolkitSizerRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies': typeof SuperadminCompaniesIndexRoute
 }
@@ -731,6 +747,7 @@ export interface FileRoutesById {
   '/sales/team': typeof SalesTeamRoute
   '/sales/updates': typeof SalesUpdatesRoute
   '/superadmin/activity': typeof SuperadminActivityRoute
+  '/superadmin/ai-calls': typeof SuperadminAiCallsRoute
   '/superadmin/archives': typeof SuperadminArchivesRoute
   '/superadmin/contracts': typeof SuperadminContractsRoute
   '/superadmin/health': typeof SuperadminHealthRoute
@@ -749,6 +766,7 @@ export interface FileRoutesById {
   '/superadmin/': typeof SuperadminIndexRoute
   '/sales/clients/$clientId': typeof SalesClientsClientIdRoute
   '/sales/leads/$id': typeof SalesLeadsIdRoute
+  '/sales/toolkit/sizer': typeof SalesToolkitSizerRoute
   '/superadmin/companies/$clientId': typeof SuperadminCompaniesClientIdRoute
   '/superadmin/companies/': typeof SuperadminCompaniesIndexRoute
 }
@@ -817,6 +835,7 @@ export interface FileRouteTypes {
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
+    | '/superadmin/ai-calls'
     | '/superadmin/archives'
     | '/superadmin/contracts'
     | '/superadmin/health'
@@ -835,6 +854,7 @@ export interface FileRouteTypes {
     | '/superadmin/'
     | '/sales/clients/$clientId'
     | '/sales/leads/$id'
+    | '/sales/toolkit/sizer'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies/'
   fileRoutesByTo: FileRoutesByTo
@@ -895,6 +915,7 @@ export interface FileRouteTypes {
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
+    | '/superadmin/ai-calls'
     | '/superadmin/archives'
     | '/superadmin/contracts'
     | '/superadmin/health'
@@ -913,6 +934,7 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/sales/clients/$clientId'
     | '/sales/leads/$id'
+    | '/sales/toolkit/sizer'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies'
   id:
@@ -979,6 +1001,7 @@ export interface FileRouteTypes {
     | '/sales/team'
     | '/sales/updates'
     | '/superadmin/activity'
+    | '/superadmin/ai-calls'
     | '/superadmin/archives'
     | '/superadmin/contracts'
     | '/superadmin/health'
@@ -997,6 +1020,7 @@ export interface FileRouteTypes {
     | '/superadmin/'
     | '/sales/clients/$clientId'
     | '/sales/leads/$id'
+    | '/sales/toolkit/sizer'
     | '/superadmin/companies/$clientId'
     | '/superadmin/companies/'
   fileRoutesById: FileRoutesById
@@ -1497,6 +1521,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuperadminActivityRouteImport
       parentRoute: typeof SuperadminRoute
     }
+    '/superadmin/ai-calls': {
+      id: '/superadmin/ai-calls'
+      path: '/ai-calls'
+      fullPath: '/superadmin/ai-calls'
+      preLoaderRoute: typeof SuperadminAiCallsRouteImport
+      parentRoute: typeof SuperadminRoute
+    }
     '/superadmin/archives': {
       id: '/superadmin/archives'
       path: '/archives'
@@ -1580,6 +1611,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/sales/leads/$id'
       preLoaderRoute: typeof SalesLeadsIdRouteImport
       parentRoute: typeof SalesLeadsRoute
+    }
+    '/sales/toolkit/sizer': {
+      id: '/sales/toolkit/sizer'
+      path: '/toolkit/sizer'
+      fullPath: '/sales/toolkit/sizer'
+      preLoaderRoute: typeof SalesToolkitSizerRouteImport
+      parentRoute: typeof SalesRoute
     }
     '/superadmin/companies/': {
       id: '/superadmin/companies/'
@@ -1754,6 +1792,7 @@ interface SalesRouteChildren {
   SalesTeamRoute: typeof SalesTeamRoute
   SalesUpdatesRoute: typeof SalesUpdatesRoute
   SalesIndexRoute: typeof SalesIndexRoute
+  SalesToolkitSizerRoute: typeof SalesToolkitSizerRoute
 }
 
 const SalesRouteChildren: SalesRouteChildren = {
@@ -1766,12 +1805,14 @@ const SalesRouteChildren: SalesRouteChildren = {
   SalesTeamRoute: SalesTeamRoute,
   SalesUpdatesRoute: SalesUpdatesRoute,
   SalesIndexRoute: SalesIndexRoute,
+  SalesToolkitSizerRoute: SalesToolkitSizerRoute,
 }
 
 const SalesRouteWithChildren = SalesRoute._addFileChildren(SalesRouteChildren)
 
 interface SuperadminRouteChildren {
   SuperadminActivityRoute: typeof SuperadminActivityRoute
+  SuperadminAiCallsRoute: typeof SuperadminAiCallsRoute
   SuperadminArchivesRoute: typeof SuperadminArchivesRoute
   SuperadminContractsRoute: typeof SuperadminContractsRoute
   SuperadminHealthRoute: typeof SuperadminHealthRoute
@@ -1788,6 +1829,7 @@ interface SuperadminRouteChildren {
 
 const SuperadminRouteChildren: SuperadminRouteChildren = {
   SuperadminActivityRoute: SuperadminActivityRoute,
+  SuperadminAiCallsRoute: SuperadminAiCallsRoute,
   SuperadminArchivesRoute: SuperadminArchivesRoute,
   SuperadminContractsRoute: SuperadminContractsRoute,
   SuperadminHealthRoute: SuperadminHealthRoute,

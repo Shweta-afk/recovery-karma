@@ -489,6 +489,21 @@ Who decides what (user, 2026-11-20):
   `answered_at` alone, which SkyCRM never sends, so every number showed 0% until
   `20261121_did_usage_answered_from_status.sql` (live).
 
+**Daily fresh number (user, 2026-12-08).** On top of its regular numbers, a company may hold its
+own set of ~10 **daily-rotation** numbers (`telephony_dids.rotation`, set by a superadmin with
+"Daily fresh set" on Numbers & Lines; `migrations/20261208_daily_rotation_numbers.sql`, live).
+Each day ONE of them is the company's fresh number, used by **Manual Dial only and only when the
+agent ticks "Use today's fresh number"** for that call (user, 2026-12-08: never in the "Call from"
+list, never picked by "Any (rotates)"; the tick clears after each dial); the rest make no
+outgoing calls that day, and none is ever on a
+portfolio. They stay with the company, so inbound callbacks reach it. `rotation_active_on` = the
+IST day it was last fresh. The job `telephony/daily-number.server.ts` (every minute 07:30–20:00
+IST, started in `server.ts`) keeps or picks today's number — longest-rested first, skipping rested
+numbers and ones whose pick-ups say spam (`didHealth` "rest") — and notifies the admins. Rules
+`pickRotationNumber` / `isManualDialNumber` (did-rules.ts, tested in `scripts/daily-rotation.test.ts`).
+The 109 unused numbers (prefixes 3734–3899) were added 2026-12-08 labelled "Fresh pool (added
+2026-12-08)"; Axiotta's set = 3734–3759 (10 numbers).
+
 Older rules from 2026-10-26 still hold: one owner per number, the DIALLED number decides an
 inbound call's company (`recordInbound`), a number taken back rests `did_cooling_days` (history:
 `telephony_did_assignments`), daily caps per IST day, `channel_reserved` + `channel_limit` per
@@ -698,6 +713,26 @@ the code comments, not just the variable names, when working in `dashboard.call-
 `manager.queue.tsx`, or `portfolio-store.ts`'s `PortfolioSettings.dialerMode`.
 
 ---
+
+## AI calling agent — pilot (user, 2026-12-07)
+
+Two tracks: **Sarvam Voice Agents** for the pilot (₹3.50/min, Hindi/English/Marathi, hands over to
+a human), and our own model built alongside it. Superadmin → **AI Calls (pilot)**
+(`superadmin.ai-calls.tsx`, actions `ai-call-actions.server.ts`) places test calls; server
+`ai-agent/sarvam.server.ts`, pure rules `ai-agent/sarvam-rules.ts` (tested in
+`scripts/sarvam-ai-call.test.ts`). Results arrive at `/api/ai-agent/webhook`; each call's URL
+carries its own HMAC token, and the endpoint returns 503 without `SARVAM_WEBHOOK_SECRET`. Results
+are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, **NOT LIVE**; also added
+to `erase_company_data`). Agent instructions and the vendor console setup are in
+`docs/AI_AGENT_INSTRUCTIONS.md`.
+
+- **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
+  do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
+  use "on behalf of any third party" until they give written permission.
+- AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never
+  a payment.
+- Never name the vendor on company screens.
+- Never train our own model on Sarvam's transcripts (their terms forbid it).
 
 ## What's real vs. aspirational
 

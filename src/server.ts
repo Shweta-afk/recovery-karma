@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { CSP_REPORT_PATH, buildCspReportOnly, handleCspReport } from "./lib/csp";
 import { TELEPHONY_WEBHOOK_PATH, handleTelephonyWebhook } from "./lib/telephony/webhook-handler";
+import { AI_AGENT_WEBHOOK_PATH, handleAiAgentWebhook } from "./lib/ai-agent/webhook";
 import { ARCHIVE_CRON_PATH, handleArchiveCron } from "./lib/archive-cron.server";
 import { APP_PING_BODY, APP_PING_PATH } from "./lib/company-address";
 import { SALES_LEAD_PATH, handleSalesLead } from "./lib/sales-lead-endpoint.server";
@@ -12,6 +13,7 @@ import { startReportSchedules } from "./lib/report-schedule-runner.server";
 import { startAgentDayStats } from "./lib/agent-day-stats.server";
 import { startCaseAlerts } from "./lib/case-alerts.server";
 import { startCompanyErasure } from "./lib/company-erasure.server";
+import { startDailyNumbers } from "./lib/telephony/daily-number.server";
 import { RECORDING_LINK_PATH_PREFIX, handleRecordingLink } from "./lib/recording-share-link.server";
 
 // SkyCRM call recordings → SamvadX Storage, every 5 minutes (no-op unless TELEPHONY_PROVIDER=skycrm).
@@ -25,6 +27,9 @@ startCompanyErasure();
 
 // Missed promises and callbacks: the manager, then the admins, are told (case-alerts.server.ts).
 startCaseAlerts();
+
+// Each company's daily fresh Manual Dial number, picked from 07:30 IST (daily-number.server.ts).
+startDailyNumbers();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -100,6 +105,10 @@ async function handleRequest(request: Request, env: unknown, ctx: unknown): Prom
     // Provider status callbacks are plain HTTP from outside the app, not app routes.
     if (new URL(request.url).pathname === TELEPHONY_WEBHOOK_PATH) {
       return await handleTelephonyWebhook(request);
+    }
+    // AI call results from the voice-agent vendor (src/lib/ai-agent/webhook.ts).
+    if (new URL(request.url).pathname === AI_AGENT_WEBHOOK_PATH) {
+      return await handleAiAgentWebhook(request);
     }
     // The daily archive schedule (pg_cron + pg_net) — see src/lib/archive-cron.server.ts.
     if (new URL(request.url).pathname === ARCHIVE_CRON_PATH) {

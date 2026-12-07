@@ -124,9 +124,10 @@ export function CompanyCallingNumbersCard() {
     }
   };
 
-  const manualCount = data?.numbers.filter((n) => n.manual).length ?? 0;
+  const manualCount =
+    (data?.numbers.filter((n) => n.manual).length ?? 0) + (data?.daily?.today ? 1 : 0);
   // A company without numbers of its own sees nothing (nothing to choose).
-  if (!error && (!data || data.numbers.length === 0)) return null;
+  if (!error && (!data || (data.numbers.length === 0 && !data.daily))) return null;
 
   return (
     <Card>
@@ -145,7 +146,30 @@ export function CompanyCallingNumbersCard() {
       <CardContent className="pt-4">
         {error && <p className="text-xs text-destructive">{error}</p>}
         {!data && !error && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-        {data && data.numbers.length === 0 && (
+        {data?.daily && (
+          <div className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
+            <div className="font-medium">
+              Fresh number today:{" "}
+              {data.daily.today ? (
+                <span className="font-mono">{formatNumber(data.daily.today)}</span>
+              ) : (
+                <span className="text-muted-foreground">not ready yet — SamvadX is on it</span>
+              )}
+              {data.daily.today && (
+                <span className="ml-2 font-normal text-muted-foreground">
+                  {data.daily.todayCalls} call{data.daily.todayCalls === 1 ? "" : "s"} today
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-muted-foreground">
+              Your company has {data.daily.size} daily numbers kept by SamvadX. Each morning one of
+              them becomes a fresh number that agents can choose for a call on Manual Dial
+              (&quot;Use today&apos;s fresh number&quot;); it is never used unless they choose it.
+              The others rest. Borrowers who call any of them back still reach your company.
+            </p>
+          </div>
+        )}
+        {data && data.numbers.length === 0 && !data.daily && (
           <p className="text-xs text-muted-foreground">
             Your company has no numbers of its own yet — calls go out on the calling service's
             default number. Ask SamvadX support for numbers.

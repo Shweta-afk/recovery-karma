@@ -1,0 +1,194 @@
+// AI calls through the voice-agent vendor (Sarvam Voice Agents) — pilot, 2026-12-07.
+// Places a call (Instant Outbound) and records the vendor's result webhook in `ai_calls`
+// (migrations/20261207_ai_calls.sql, server-only). Rules are pure in sarvam-rules.ts.
+// Nothing here runs unless SARVAM_* is set on the server; see docs/AI_AGENT_INSTRUCTIONS.md.
+
+import { getSupabaseAdmin } from "../supabase-admin.server";
+import { doNotCallSet } from "../telephony/guard.server";
+import { pausedServices } from "../service-pause.server";
+import { normalisePhone } from "../telephony/guard-rules";
+import { todayIstKey } from "../date-filter";
+import {
+  AI_REFUSAL_MESSAGE,
+  aiCallRefusal,
+  aiOutcome,
+  billedMinutes,
+  outboundRequest,
+  parseSarvamWebhook,
+  readSarvamConfig,
+  type AiLanguage,
+  type SarvamConfig,
+} from "./sarvam-rules";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
+const db = () => getSupabaseAdmin() as any;
+
+export function sarvamConfig(): ReturnType<typeof readSarvamConfig> {
+  return readSarvamConfig(process.env);
+}
+
+export function requireSarvamConfig(): SarvamConfig {
+  const c = sarvamConfig();
+  if (!c.ok)
+    throw new Error(`AI calling is not set up on the server (missing ${c.missing.join(", ")}).`);
+  return c.config;
+}
+
+export interface PlaceAiCallInput {
+  clientId: string;
+  phone: string;
+  language: AiLanguage;
+  variables: Record<string, string>;
+  debtorId?: string | null;
+  startedBy: string;
+}
+
+/** Checks the pilot list, pause, do-not-call and the 08:00–20:00 window, writes the ledger row,
+ *  then asks the vendor to dial. Throws a readable reason when the call may not go out. */
+export async function placeAiCall(
+  input: PlaceAiCallInput,
+): Promise<{ id: string; attemptId: string | null }> {
+  const cfg = requireSarvamConfig();
+  const phone = normalisePhone(input.phone);
+  const [dnc, paused] = await Promise.all([
+    doNotCallSet(input.clientId, [phone]),
+    pausedServices(input.clientId),
+  ]);
+  const refusal = aiCallRefusal({
+    phone,
+    pilotNumbers: cfg.pilotNumbers,
+    onDoNotCall: dnc.size > 0,
+    callingPaused: paused.has("calling"),
+    now: new Date(),
+  });
+  if (refusal) throw new Error(AI_REFUSAL_MESSAGE[refusal]);
+
+  const { data: row, error } = await db()
+    .from("ai_calls")
+    .insert({
+      client_id: input.clientId,
+      debtor_id: input.debtorId ?? null,
+      phone,
+      language: input.language,
+      variables: input.variables,
+      started_by: input.startedBy,
+    })
+    .select("id")
+    .single();
+  if (error) {
+    throw new Error(
+      /ai_calls/.test(error.message)
+        ? "AI calls table is missing — apply migrations/20261207_ai_calls.sql first."
+        : `Could not record the AI call: ${error.message}`,
+    );
+  }
+  const id = (row as { id: string }).id;
+
+  const req = outboundRequest(cfg, {
+    aiCallId: id,
+    phone,
+    language: input.language,
+    variables: input.variables,
+  });
+  let attemptId: string | null = null;
+  try {
+    const res = await fetch(req.url, {
+      method: "POST",
+      headers: req.headers,
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`vendor answered ${res.status}: ${text.slice(0, 300)}`);
+    try {
+      attemptId = (JSON.parse(text) as { attempt_id?: string }).attempt_id ?? null;
+    } catch {
+      attemptId = null;
+    }
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    await db()
+      .from("ai_calls")
+      .update({
+        status: "error",
+        failure_reason: reason.slice(0, 500),
+        ended_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+    console.error(`[ai-call] ${id} not placed: ${reason}`);
+    throw new Error(
+      "The AI calling service did not accept the call. Details are on the AI calls list.",
+    );
+  }
+  await db()
+    .from("ai_calls")
+    .update({ status: "placed", vendor_attempt_id: attemptId })
+    .eq("id", id);
+  return { id, attemptId };
+}
+
+/** Applies a verified webhook to its ledger row. Idempotent: a repeat with the same result
+ *  rewrites the same values. Returns false when the body isn't a result we understand. */
+export async function recordAiCallResult(aiCallId: string, body: unknown): Promise<boolean> {
+  const r = parseSarvamWebhook(body);
+  if (!r) return false;
+  const o = aiOutcome(r, todayIstKey());
+  const { error } = await db()
+    .from("ai_calls")
+    .update({
+      status: r.status,
+      vendor_attempt_id: r.attemptId ?? undefined,
+      vendor_interaction_id: r.interactionId,
+      failure_reason: r.failureReason,
+      duration_seconds: r.durationSeconds,
+      billed_minutes: billedMinutes(r),
+      outcome: o.outcome,
+      ai_outcome: o.aiOutcome,
+      promise_amount: o.promiseAmount,
+      promise_date: o.promiseDate,
+      callback_at: o.callbackAt,
+      needs_human: o.needsHuman,
+      summary: o.summary || null,
+      final_variables: r.variables,
+      transcript: r.transcript,
+      ended_at: new Date().toISOString(),
+    })
+    .eq("id", aiCallId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export interface AiCallRow {
+  id: string;
+  client_id: string;
+  phone: string;
+  language: string;
+  status: string;
+  outcome: string | null;
+  ai_outcome: string | null;
+  promise_amount: number | null;
+  promise_date: string | null;
+  callback_at: string | null;
+  needs_human: boolean;
+  summary: string | null;
+  duration_seconds: number | null;
+  billed_minutes: number | null;
+  failure_reason: string | null;
+  started_by: string | null;
+  created_at: string;
+  ended_at: string | null;
+}
+
+export async function listAiCalls(
+  limit = 100,
+): Promise<{ rows: AiCallRow[]; tableMissing: boolean }> {
+  const { data, error } = await db()
+    .from("ai_calls")
+    .select(
+      "id, client_id, phone, language, status, outcome, ai_outcome, promise_amount, promise_date, callback_at, needs_human, summary, duration_seconds, billed_minutes, failure_reason, started_by, created_at, ended_at",
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return { rows: [], tableMissing: true };
+  return { rows: (data ?? []) as AiCallRow[], tableMissing: false };
+}

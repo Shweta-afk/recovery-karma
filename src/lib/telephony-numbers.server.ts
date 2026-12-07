@@ -8,11 +8,13 @@ import { getSupabaseAdmin, verifySuperadminCaller } from "./supabase-admin.serve
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { getTelephonyProvider } from "./telephony";
 import { didUsage, loadChannelState, loadTrunk } from "./telephony/guard.server";
+import { rotateDailyNumbers } from "./telephony/daily-number.server";
 import { channelHeadroom, trunkError } from "./telephony/channel-plan";
 import {
   coolingUntil,
   didHealth,
   isAssignable,
+  isFreshToday,
   istDayStart,
   parseNumbersWithPrefixes,
   type DidHealth,
@@ -34,15 +36,19 @@ async function requireSuperadmin(accessToken: string) {
 const DID_BASE_COLS =
   "id, number, label, status, use, client_id, portfolio_id, vendor_queue, daily_cap, resting_until, cooling_until, assigned_at, notes";
 /** With the prefix + Manual Dial flag (20261120_calling_numbers_prefix_manual_portfolio.sql). */
-const DID_COLS = `${DID_BASE_COLS}, prefix, manual`;
+const DID_PREFIX_COLS = `${DID_BASE_COLS}, prefix, manual`;
+/** With the daily-rotation set (20261208_daily_rotation_numbers.sql). */
+const DID_COLS = `${DID_PREFIX_COLS}, rotation, rotation_active_on`;
 
-/** Read numbers with the new columns, or without them before the migration is applied. */
+/** Read numbers with the new columns, or without them before the migrations are applied. */
 async function readDids(
   build: (cols: string) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
 ) {
   const first = await build(DID_COLS);
-  if (first.error && /prefix|manual/.test(first.error.message ?? "")) return build(DID_BASE_COLS);
-  return first;
+  if (!first.error || !/rotation|prefix|manual/.test(first.error.message ?? "")) return first;
+  const second = await build(DID_PREFIX_COLS);
+  if (second.error && /prefix|manual/.test(second.error.message ?? "")) return build(DID_BASE_COLS);
+  return second;
 }
 
 function missing(error: { code?: string; message?: string } | null): boolean {
@@ -72,6 +78,12 @@ export interface NumberRow {
   prefix: string | null;
   /** The company's admin kept it for Manual Dial. */
   manual: boolean;
+  /** In the company's daily fresh-number set (2026-12-08). */
+  rotation: boolean;
+  /** IST day it was last the company's fresh number ("YYYY-MM-DD"). */
+  rotationActiveOn: string | null;
+  /** It is the company's fresh Manual Dial number today. */
+  freshToday: boolean;
   /** How many of the company's portfolios call from it (portfolio_dids). */
   portfolios: number;
   vendorQueue: string | null;
@@ -190,6 +202,9 @@ export const getNumbersOverview = createServerFn({ method: "POST" })
         clientName: d.client_id ? (nameOf.get(d.client_id) ?? null) : null,
         prefix: d.prefix ?? null,
         manual: !!d.manual,
+        rotation: !!d.rotation,
+        rotationActiveOn: d.rotation_active_on ?? null,
+        freshToday: !!d.client_id && isFreshToday(d, now),
         portfolios: portfolioCount.get(d.id) ?? 0,
         vendorQueue: d.vendor_queue,
         dailyCap: d.daily_cap,
@@ -393,6 +408,9 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("retire") }),
   z.object({ action: z.literal("rest"), days: z.number().int().min(1).max(90) }),
   z.object({ action: z.literal("wake") }),
+  /** Into / out of the company's daily fresh-number set (2026-12-08). */
+  z.object({ action: z.literal("rotation_on") }),
+  z.object({ action: z.literal("rotation_off") }),
   z.object({
     action: z.literal("edit"),
     use: z.enum(["outbound", "inbound", "both"]).optional(),
@@ -505,6 +523,19 @@ export const updateNumbers = createServerFn({ method: "POST" })
         patch = { resting_until: null };
         summary = `Put ${targets.length} number${targets.length === 1 ? "" : "s"} back in use`;
         break;
+      case "rotation_on":
+        // Only numbers a company already holds: the daily set is that company's own.
+        targets = rows.filter((r) => r.status === "assigned" && r.client_id);
+        skipped = rows.length - targets.length;
+        patch = { rotation: true, manual: false };
+        summary = `Put ${targets.length} number${targets.length === 1 ? "" : "s"} in the company's daily fresh-number set`;
+        break;
+      case "rotation_off":
+        targets = rows.filter((r) => r.rotation);
+        skipped = rows.length - targets.length;
+        patch = { rotation: false, rotation_active_on: null };
+        summary = `Took ${targets.length} number${targets.length === 1 ? "" : "s"} out of the daily fresh-number set (now a regular number)`;
+        break;
       case "edit": {
         if (change.use !== undefined) patch.use = change.use;
         if (change.vendorQueue !== undefined) patch.vendor_queue = change.vendorQueue || null;
@@ -527,10 +558,15 @@ export const updateNumbers = createServerFn({ method: "POST" })
       .from("telephony_dids")
       .update({ ...patch, updated_at: nowIso })
       .in("id", ids);
-    if (upErr)
+    if (upErr) {
+      if (/rotation/.test(upErr.message ?? ""))
+        throw new Error(
+          "Daily fresh numbers need migrations/20261208_daily_rotation_numbers.sql applied first.",
+        );
       throw new Error(
         prefixError(`Could not update numbers (${upErr.message})`, String(patch.prefix ?? "")),
       );
+    }
 
     // A number leaving its company (or moving to another) takes none of the old company's choices
     // with it: not its Manual Dial flag, not its place on their portfolios.
@@ -541,9 +577,24 @@ export const updateNumbers = createServerFn({ method: "POST" })
         .in("id", ids);
       if (flagErr && !/manual/.test(flagErr.message ?? ""))
         console.warn(`[numbers] manual flag not cleared: ${flagErr.message}`);
+      const { error: rotErr } = await db()
+        .from("telephony_dids")
+        .update({ rotation: false, rotation_active_on: null })
+        .in("id", ids);
+      if (rotErr && !/rotation/.test(rotErr.message ?? ""))
+        console.warn(`[numbers] daily-set flag not cleared: ${rotErr.message}`);
       const { error: linkErr } = await db().from("portfolio_dids").delete().in("did_id", ids);
       if (linkErr && !missing(linkErr))
         console.warn(`[numbers] portfolio lists not cleared: ${linkErr.message}`);
+    }
+
+    if (change.action === "rotation_on") {
+      // A daily number is never on a portfolio's list.
+      const { error: linkErr } = await db().from("portfolio_dids").delete().in("did_id", ids);
+      if (linkErr && !missing(linkErr))
+        console.warn(`[numbers] portfolio lists not cleared: ${linkErr.message}`);
+      // Give the company today's number now rather than at tomorrow's 07:30.
+      await rotateDailyNumbers().catch((e) => console.warn("[numbers] daily pick failed:", e));
     }
 
     if (change.action === "assign") {

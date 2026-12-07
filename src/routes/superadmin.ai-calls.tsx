@@ -1,0 +1,330 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Bot, Loader2, PhoneOutgoing, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getAccessToken } from "@/lib/access-token";
+import { errorText } from "@/lib/app-error";
+import {
+  getAiCallsOverview,
+  startAiTestCall,
+  type AiCallsOverview,
+} from "@/lib/ai-call-actions.server";
+
+// Pilot page (2026-12-07): place AI test calls to the pilot numbers and read what came back.
+// Superadmin only. See docs/AI_AGENT_INSTRUCTIONS.md.
+export const Route = createFileRoute("/superadmin/ai-calls")({
+  head: () => ({ meta: [{ title: "AI Calls · SamvadX Platform" }] }),
+  component: AiCallsPage,
+});
+
+const when = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
+
+const LANGS = [
+  { v: "hi", l: "Hindi" },
+  { v: "en", l: "English" },
+  { v: "mr", l: "Marathi" },
+] as const;
+
+function AiCallsPage() {
+  const [data, setData] = useState<AiCallsOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({
+    clientId: "",
+    phone: "",
+    language: "hi" as "hi" | "en" | "mr",
+    borrowerName: "",
+    lenderName: "",
+    amountDue: "",
+    dueDate: "",
+    loanReference: "",
+    purpose: "overdue" as "reminder" | "overdue" | "broken_ptp",
+    humanAvailable: true,
+  });
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
+    setForm((f) => ({ ...f, [k]: v }));
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await getAiCallsOverview({ data: { accessToken: await getAccessToken() } });
+      setData(d);
+      setForm((f) => (f.clientId || !d.companies[0] ? f : { ...f, clientId: d.companies[0].id }));
+    } catch (e) {
+      toast.error(errorText(e, "Could not load AI calls."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const place = async () => {
+    setBusy(true);
+    try {
+      await startAiTestCall({
+        data: {
+          accessToken: await getAccessToken(),
+          clientId: form.clientId,
+          phone: form.phone,
+          language: form.language,
+          borrowerName: form.borrowerName,
+          lenderName: form.lenderName,
+          amountDue: form.amountDue ? Number(form.amountDue.replace(/[^\d.]/g, "")) : null,
+          dueDate: form.dueDate || null,
+          loanReference: form.loanReference || null,
+          purpose: form.purpose,
+          humanAvailable: form.humanAvailable,
+        },
+      });
+      toast.success("AI call placed. The result appears below when the call ends.");
+      void load();
+    } catch (e) {
+      toast.error(errorText(e, "The AI call was not placed."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ready = data?.configured && !data.tableMissing;
+  const canPlace =
+    ready && form.clientId && form.phone && form.borrowerName.trim() && form.lenderName.trim();
+
+  return (
+    <div className="space-y-6 p-6">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold">
+            <Bot className="h-6 w-6" /> AI Calls <Badge variant="secondary">Pilot</Badge>
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Test calls from the AI collections agent. During the pilot, calls go only to the pilot
+            numbers set on the server, between 08:00 and 20:00 IST. Companies don't see this page.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+          <RefreshCw className="mr-1 h-4 w-4" /> Refresh
+        </Button>
+      </div>
+
+      {data && !data.configured && (
+        <Card className="border-amber-300 bg-amber-50 dark:bg-amber-950/30">
+          <CardContent className="pt-6 text-sm">
+            AI calling isn't set up on the server yet. Missing: {data.missing.join(", ")}.
+          </CardContent>
+        </Card>
+      )}
+      {data?.tableMissing && (
+        <Card className="border-amber-300 bg-amber-50 dark:bg-amber-950/30">
+          <CardContent className="pt-6 text-sm">
+            The AI calls table doesn't exist yet. Apply migrations/20261207_ai_calls.sql.
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Place a test call</CardTitle>
+          {data?.configured && (
+            <p className="text-sm text-muted-foreground">
+              Pilot numbers: {data.pilotNumbers.length ? data.pilotNumbers.join(", ") : "none set"}
+            </p>
+          )}
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Calling for (company)">
+            <Select value={form.clientId} onValueChange={(v) => set("clientId", v)}>
+              <SelectTrigger>
+                <SelectValue placeholder="Pick a company" />
+              </SelectTrigger>
+              <SelectContent>
+                {data?.companies.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Phone (pilot number)">
+            <Input
+              value={form.phone}
+              onChange={(e) => set("phone", e.target.value)}
+              inputMode="tel"
+            />
+          </Field>
+          <Field label="Language to start in">
+            <Select
+              value={form.language}
+              onValueChange={(v) => set("language", v as typeof form.language)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LANGS.map((l) => (
+                  <SelectItem key={l.v} value={l.v}>
+                    {l.l}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Borrower name">
+            <Input
+              value={form.borrowerName}
+              onChange={(e) => set("borrowerName", e.target.value)}
+            />
+          </Field>
+          <Field label="Lender (bank)">
+            <Input value={form.lenderName} onChange={(e) => set("lenderName", e.target.value)} />
+          </Field>
+          <Field label="Amount due (₹)">
+            <Input
+              value={form.amountDue}
+              onChange={(e) => set("amountDue", e.target.value)}
+              inputMode="decimal"
+            />
+          </Field>
+          <Field label="Due date">
+            <Input
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => set("dueDate", e.target.value)}
+            />
+          </Field>
+          <Field label="Loan ID (last 4 used to check identity)">
+            <Input
+              value={form.loanReference}
+              onChange={(e) => set("loanReference", e.target.value)}
+            />
+          </Field>
+          <Field label="Purpose">
+            <Select
+              value={form.purpose}
+              onValueChange={(v) => set("purpose", v as typeof form.purpose)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="reminder">Reminder before due date</SelectItem>
+                <SelectItem value="overdue">Overdue</SelectItem>
+                <SelectItem value="broken_ptp">Missed promise</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
+            <Switch
+              checked={form.humanAvailable}
+              onCheckedChange={(v) => set("humanAvailable", v)}
+              id="human"
+            />
+            <Label htmlFor="human">An agent can take a handover right now</Label>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <Button onClick={() => void place()} disabled={!canPlace || busy}>
+              {busy ? (
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+              ) : (
+                <PhoneOutgoing className="mr-1 h-4 w-4" />
+              )}
+              Place AI call
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Recent AI calls</CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          {!data?.calls.length ? (
+            <p className="text-sm text-muted-foreground">
+              {loading ? "Loading…" : "No AI calls yet."}
+            </p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-left text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3">When</th>
+                  <th className="pr-3">Company</th>
+                  <th className="pr-3">Phone</th>
+                  <th className="pr-3">Lang</th>
+                  <th className="pr-3">Status</th>
+                  <th className="pr-3">Outcome</th>
+                  <th className="pr-3">Talk</th>
+                  <th className="pr-3">Summary</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.calls.map((c) => (
+                  <tr key={c.id} className="border-t align-top">
+                    <td className="py-2 pr-3 whitespace-nowrap">{when(c.created_at)}</td>
+                    <td className="pr-3">{c.companyName}</td>
+                    <td className="pr-3 whitespace-nowrap">{c.phone}</td>
+                    <td className="pr-3">{c.language}</td>
+                    <td className="pr-3">
+                      <Badge variant={c.status === "connected" ? "default" : "secondary"}>
+                        {c.status}
+                      </Badge>
+                    </td>
+                    <td className="pr-3">
+                      {c.ai_outcome ?? "—"}
+                      {c.promise_amount
+                        ? ` · ₹${Number(c.promise_amount).toLocaleString("en-IN")} on ${c.promise_date}`
+                        : ""}
+                      {c.callback_at ? ` · ${c.callback_at}` : ""}
+                      {c.needs_human && (
+                        <Badge variant="outline" className="ml-1">
+                          needs a person
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="pr-3 whitespace-nowrap">
+                      {c.duration_seconds != null
+                        ? `${c.duration_seconds}s (${c.billed_minutes ?? 0} min billed)`
+                        : "—"}
+                    </td>
+                    <td className="max-w-md">{c.summary ?? c.failure_reason ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      {children}
+    </div>
+  );
+}
