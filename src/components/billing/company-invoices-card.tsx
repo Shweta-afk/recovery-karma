@@ -100,6 +100,7 @@ type Draft =
       chargedOn: string;
       amount: number;
       part: TopupPart;
+      extraCredit?: number;
     }
   | { kind: "setup"; lines: { description: string; amount: number }[]; chargedOn: string }
   | {
@@ -149,6 +150,8 @@ export function CompanyInvoicesCard({
   const [topupChargedOn, setTopupChargedOn] = useState<Record<string, string>>({});
   // Edited invoice amounts per recharge; unset = the suggested amount (recharge − taken back).
   const [topupAmount, setTopupAmount] = useState<Record<string, string>>({});
+  // Recharge invoices: free credit given on top, printed on the invoice as not charged.
+  const [topupExtra, setTopupExtra] = useState<Record<string, string>>({});
   const [topupPart, setTopupPart] = useState<Record<string, TopupPart>>({});
   const today = todayIstKey();
 
@@ -568,6 +571,15 @@ export function CompanyInvoicesCard({
                     const leftToInvoice = Math.round((t.amount - t.invoicedSoFar) * 100) / 100;
                     const amountText = topupAmount[t.ledgerId] ?? String(t.suggestedAmount);
                     const amount = Math.round(Number(amountText) * 100) / 100;
+                    // Prefilled with what the recharge holds beyond the paid amount; editable.
+                    const extraSuggested = Math.max(
+                      0,
+                      Math.round((t.amount - t.takenBack - (amount || 0)) * 100) / 100,
+                    );
+                    const extraText =
+                      topupExtra[t.ledgerId] ?? (extraSuggested > 0 ? String(extraSuggested) : "");
+                    const extraCredit =
+                      part === "recharge" ? Math.round((Number(extraText) || 0) * 100) / 100 : 0;
                     const dateProblem = !chargedOn
                       ? "Enter the recharge date"
                       : chargedOn > today
@@ -580,13 +592,16 @@ export function CompanyInvoicesCard({
                             ? t.invoicedSoFar > 0
                               ? `Only ${formatRupees(leftToInvoice)} is left to invoice`
                               : `Can't be more than the ${formatRupees(t.amount)} recharged`
-                            : null;
+                            : extraCredit < 0 || amount + extraCredit > t.amount + 0.005
+                              ? `Invoice + extra credit can't be more than the ${formatRupees(t.amount)} recharged`
+                              : null;
                     const draft: Draft = {
                       kind: "insights_topup",
                       walletLedgerId: t.ledgerId,
                       chargedOn,
                       amount,
                       part,
+                      ...(extraCredit > 0 ? { extraCredit } : {}),
                     };
                     return (
                       <li
@@ -665,6 +680,22 @@ export function CompanyInvoicesCard({
                               className="h-7 w-28 text-right text-xs"
                             />
                           </label>
+                          {part === "recharge" && (
+                            <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                              Extra credit given (free) ₹
+                              <Input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                placeholder="0"
+                                value={extraText}
+                                onChange={(e) =>
+                                  setTopupExtra((m) => ({ ...m, [t.ledgerId]: e.target.value }))
+                                }
+                                className="h-7 w-24 text-right text-xs"
+                              />
+                            </label>
+                          )}
                           {dateProblem && (
                             <span className="text-[11px] text-amber-600">{dateProblem}</span>
                           )}
@@ -684,7 +715,10 @@ export function CompanyInvoicesCard({
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  `Issue the Insights invoice for ${formatRupees(amount)} + GST?`,
+                                  `Issue the Insights invoice for ${formatRupees(amount)} + GST?` +
+                                    (extraCredit > 0
+                                      ? ` It will also show ${formatRupees(extraCredit)} extra credit given free.`
+                                      : ""),
                                 )
                               ) {
                                 void issue(draft);

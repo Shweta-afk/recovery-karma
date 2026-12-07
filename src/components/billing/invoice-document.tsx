@@ -204,6 +204,12 @@ export function InvoiceDocument({
                     ))}
                   </ul>
                 )}
+                {!credit && n === 0 && walletCredit && walletCredit.extra > 0 && (
+                  <span className="mt-1 block text-[11px] text-neutral-600">
+                    Plus {formatRupees(walletCredit.extra)} extra credit given by SamvadX — free,
+                    not charged
+                  </span>
+                )}
               </td>
               {invoice.sac && <td className="py-1.5 pr-2">{invoice.sac}</td>}
               <td className="py-1.5 pr-2 text-right">
@@ -237,15 +243,38 @@ export function InvoiceDocument({
       {/* Top-up invoices say outright what went into the wallet — GST is charged on top of it. */}
       {!credit && walletCredit && (
         <div className="relative mt-3 rounded border border-neutral-300 bg-neutral-50 px-3 py-2 print:bg-transparent">
-          <p className="flex justify-between font-semibold">
-            <span>Credited to your Insights wallet</span>
-            <span className="tabular-nums">{formatRupees(walletCredit.credited)}</span>
+          {walletCredit.extra > 0 && (
+            <>
+              <p className="flex justify-between">
+                <span>Wallet credit you paid for (this invoice)</span>
+                <span className="tabular-nums">{formatRupees(walletCredit.credited)}</span>
+              </p>
+              <p className="flex justify-between">
+                <span>Extra credit given by SamvadX — free, not charged</span>
+                <span className="tabular-nums">{formatRupees(walletCredit.extra)}</span>
+              </p>
+            </>
+          )}
+          <p
+            className={
+              "flex justify-between font-semibold" +
+              (walletCredit.extra > 0 ? " mt-1 border-t border-neutral-300 pt-1" : "")
+            }
+          >
+            <span>
+              {walletCredit.extra > 0
+                ? "Total credited to your Insights wallet"
+                : "Credited to your Insights wallet"}
+            </span>
+            <span className="tabular-nums">{formatRupees(walletCredit.totalCredited)}</span>
           </p>
           <p className="text-[11px] text-neutral-600">
             {chargedOn ? `Added on ${formatIsoDate(chargedOn)}. ` : ""}
             {walletCredit.gst > 0
               ? `GST of ${formatRupees(walletCredit.gst)} is charged on top and is not added to the wallet, so ${formatRupees(invoice.total)} is payable for a ${formatRupees(walletCredit.credited)} wallet credit.`
               : `${formatRupees(invoice.total)} is payable for this wallet credit.`}
+            {walletCredit.extra > 0 &&
+              ` The extra credit of ${formatRupees(walletCredit.extra)} is free: no amount or GST is charged for it.`}
           </p>
         </div>
       )}

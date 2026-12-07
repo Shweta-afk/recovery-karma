@@ -82,6 +82,17 @@ export function readProviderStatus(json: Row | null): string | null {
   const data = json.data as Row | undefined;
   const raw = data?.status ?? json.status;
   const code = raw === null || raw === undefined ? "" : String(raw);
+  // A "found" with nothing in it is a miss (2026-12-04): since 4 Nov Mobile → UAN answers
+  // data.status "1" with uan null on about half its lookups, which showed "Found" with nothing
+  // to show and charged the found price. Only UAN and Mobile → GST ever did this.
+  if (
+    code === "1" &&
+    data !== undefined &&
+    data !== null &&
+    typeof data === "object" &&
+    !hasData(data)
+  )
+    return "2";
   if (code === "1" || code === "2" || code === "3") return code;
 
   const sub = data?.status_code;

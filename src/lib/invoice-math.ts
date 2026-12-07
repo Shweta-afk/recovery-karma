@@ -25,6 +25,10 @@ export interface InvoiceLine {
    *  (the money the company paid for); "extra_credit" = credit SamvadX gave on top. One live
    *  invoice per part per top-up (migrations/20261126_invoice_topup_split.sql). */
   part?: TopupPart;
+  /** Recharge invoices only: free credit SamvadX added to the wallet on top of what the company
+   *  paid for (user, 2026-12-07: "mention the amount of the extra credit given"). Printed on the
+   *  invoice as not charged; never part of the taxable value. */
+  extraCredit?: number;
 }
 
 export type TopupPart = "recharge" | "extra_credit";
@@ -292,11 +296,24 @@ export function isBillOfSupply(invoice: Pick<InvoiceRecord, "supplier">): boolea
  * before this existed show it too. Null for every other kind of invoice.
  */
 export function walletCreditOf(
-  invoice: Pick<InvoiceRecord, "kind" | "taxable" | "total">,
-): { credited: number; gst: number } | null {
+  invoice: Pick<InvoiceRecord, "kind" | "taxable" | "total"> & {
+    lines?: InvoiceRecord["lines"];
+  },
+): { credited: number; gst: number; extra: number; totalCredited: number } | null {
   if (invoice.kind !== "insights_topup") return null;
-  const credited = Math.round(invoice.taxable * 100) / 100;
-  return { credited, gst: Math.round((invoice.total - invoice.taxable) * 100) / 100 };
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const credited = r2(invoice.taxable);
+  // Extra credit given free on top of a paid recharge (InvoiceLine.extraCredit). Not on the
+  // extra-credit invoice itself — that whole invoice IS the extra credit.
+  const raw =
+    topupPartOf(invoice.lines) === "recharge" ? Number(invoice.lines?.[0]?.extraCredit) : 0;
+  const extra = Number.isFinite(raw) && raw > 0 ? r2(raw) : 0;
+  return {
+    credited,
+    gst: r2(invoice.total - invoice.taxable),
+    extra,
+    totalCredited: r2(credited + extra),
+  };
 }
 
 export type InvoiceStatus = "unpaid" | "paid" | "cancelled";
@@ -393,6 +410,7 @@ export function toInvoiceRecord(r: {
               includes?: unknown;
               chargedOn?: unknown;
               part?: unknown;
+              extraCredit?: unknown;
             }[]
           ).map((l) => ({
             description: String(l.description),
@@ -402,6 +420,7 @@ export function toInvoiceRecord(r: {
             ...(Array.isArray(l.includes) ? { includes: l.includes.map(String) } : {}),
             ...(typeof l.chargedOn === "string" ? { chargedOn: l.chargedOn } : {}),
             ...(l.part === "extra_credit" ? { part: "extra_credit" as const } : {}),
+            ...(Number(l.extraCredit) > 0 ? { extraCredit: Number(l.extraCredit) } : {}),
           }))
         : [{ description: r.description, amount: Number(r.taxable_amount) }],
     sac: r.sac,

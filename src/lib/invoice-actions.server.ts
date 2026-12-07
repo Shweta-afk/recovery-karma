@@ -594,6 +594,9 @@ export const createInvoice = createServerFn({ method: "POST" })
           /** The amount to invoice, before GST — edited by the superadmin, e.g. after taking
            *  part of the recharge back. Never more than the recharge. Defaults to the recharge. */
           amount: amountSchema.optional(),
+          /** Recharge invoices only: free credit SamvadX added on top of what was paid, printed
+           *  on the invoice as not charged (InvoiceLine.extraCredit). */
+          extraCredit: z.number().min(0).max(10_000_000).optional(),
           /** When the wallet was recharged — prefilled from the top-up, editable. Defaults to the
            *  top-up's own date when left out. */
           chargedOn: chargedOnSchema.optional(),
@@ -706,9 +709,21 @@ export const createInvoice = createServerFn({ method: "POST" })
           { description: "Insights wallet — extra credit", amount: taxableAmount, chargedOn, part },
         ];
       } else {
+        const extraCredit = Math.round((data.extraCredit ?? 0) * 100) / 100;
+        // The paid part and the free part together are what went into the wallet.
+        if (extraCredit > 0 && taxableAmount + extraCredit > recharged + 0.005) {
+          throw new Error(
+            `The invoice (₹${taxableAmount.toFixed(2)}) and the extra credit (₹${extraCredit.toFixed(2)}) together can't be more than the ₹${recharged.toFixed(2)} recharged`,
+          );
+        }
         description = `Insights prepaid wallet top-up (recharged ${formatIsoDate(chargedOn)})`;
         lines = [
-          { description: "Insights prepaid wallet top-up", amount: taxableAmount, chargedOn },
+          {
+            description: "Insights prepaid wallet top-up",
+            amount: taxableAmount,
+            chargedOn,
+            ...(extraCredit > 0 ? { extraCredit } : {}),
+          },
         ];
       }
       sac = supplier.sacInsights;

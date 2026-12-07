@@ -191,13 +191,31 @@ describe("walletCreditOf", () => {
     expect(walletCreditOf({ kind: "insights_topup", taxable: 11000, total: 12980 })).toEqual({
       credited: 11000,
       gst: 1980,
+      extra: 0,
+      totalCredited: 11000,
     });
   });
   test("Bill of Supply top-up: no GST", () => {
     expect(walletCreditOf({ kind: "insights_topup", taxable: 5000, total: 5000 })).toEqual({
       credited: 5000,
       gst: 0,
+      extra: 0,
+      totalCredited: 5000,
     });
+  });
+  test("a paid recharge with extra credit given free: the extra is added, never taxed", () => {
+    const lines = [{ description: "Top-up", amount: 10000, extraCredit: 2000 }];
+    expect(walletCreditOf({ kind: "insights_topup", taxable: 10000, total: 11800, lines })).toEqual(
+      { credited: 10000, gst: 1800, extra: 2000, totalCredited: 12000 },
+    );
+  });
+  test("the extra-credit invoice itself does not count its extra twice", () => {
+    const lines = [
+      { description: "Extra", amount: 2000, part: "extra_credit" as const, extraCredit: 2000 },
+    ];
+    expect(
+      walletCreditOf({ kind: "insights_topup", taxable: 2000, total: 2360, lines })?.extra,
+    ).toBe(0);
   });
   test("setup and monthly invoices credit no wallet", () => {
     expect(walletCreditOf({ kind: "setup", taxable: 10000, total: 11800 })).toBeNull();
