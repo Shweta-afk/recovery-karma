@@ -337,6 +337,13 @@ function ActivityHistoryPage() {
     return counts;
   }, [events]);
 
+  // Show the list in pages: drawing thousands of rows at once made the page hang on open.
+  const PAGE_SIZE = 100;
+  const [shown, setShown] = useState(PAGE_SIZE);
+  useEffect(() => {
+    setShown(PAGE_SIZE);
+  }, [viewingAgentId, search, channel, result, day]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return events.filter((e) => {
@@ -626,7 +633,7 @@ function ActivityHistoryPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filtered.map((e) => {
+                  filtered.slice(0, shown).map((e) => {
                     const m = CHANNEL_META[e.channel];
                     return (
                       <TableRow key={e.id} className="hover:bg-muted/20 align-top">
@@ -723,6 +730,14 @@ function ActivityHistoryPage() {
                 )}
               </TableBody>
             </Table>
+            {filtered.length > shown && (
+              <div className="flex items-center justify-center gap-3 border-t py-3 text-xs text-muted-foreground">
+                <span>Showing {shown} of {filtered.length}</span>
+                <Button variant="outline" size="sm" onClick={() => setShown((n) => n + PAGE_SIZE)}>
+                  Show {Math.min(PAGE_SIZE, filtered.length - shown)} more
+                </Button>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
