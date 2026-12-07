@@ -883,9 +883,29 @@ export function calcStats(disps: DispositionRecord[]) {
  *
  * Returns how many rows were filled in.
  */
+/** Recording backfill (2026-12-08). Most old calls will never get a recording (63k of 72k rows
+ * on the live database had none), so every Activity History open used to ask the server about
+ * all of them — up to thousands of ids a time. Now only calls from the last 30 days are asked
+ * about, at most 200 per run, and a call is not asked again for 10 minutes. */
+const RECORDING_LOOKBACK_MS = 30 * 86400_000;
+const RECORDING_RETRY_MS = 10 * 60_000;
+const RECORDING_BATCH = 200;
+const recordingAskedAt = new Map<string, number>();
+
 export async function backfillRecordings(records: DispositionRecord[]): Promise<number> {
-  const pending = records.filter((r) => r.providerCallId && !r.recordingUrl);
+  const now = Date.now();
+  const pending = records
+    .filter(
+      (r) =>
+        r.providerCallId &&
+        !r.recordingUrl &&
+        now - Date.parse(r.time) <= RECORDING_LOOKBACK_MS &&
+        now - (recordingAskedAt.get(r.id) ?? 0) >= RECORDING_RETRY_MS,
+    )
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+    .slice(0, RECORDING_BATCH);
   if (!pending.length) return 0;
+  for (const r of pending) recordingAskedAt.set(r.id, now);
 
   const { fetchRecordings } = await import("@/lib/telephony/server");
   const { getAccessToken } = await import("@/lib/access-token");
