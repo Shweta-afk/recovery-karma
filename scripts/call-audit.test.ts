@@ -35,6 +35,7 @@ import {
   type FeedbackDebtor,
   type FeedbackInput,
   type PtpMark,
+  dateWiseDisposition,
 } from "../src/lib/portfolio-feedback";
 
 const call = (over: Partial<AuditCallRow>): AuditCallRow =>
@@ -730,22 +731,41 @@ describe("the file matches the company's sample", () => {
     );
     expect(byLoan.headers.length).toBe(byLoan.rows[0].length);
     expect(dated.headers.slice(3)).toEqual([
-      "09/11/2026 Code",
+      "09/11/2026 Disposition",
       "09/11/2026 Feedback",
-      "08/11/2026 Code",
+      "08/11/2026 Disposition",
       "08/11/2026 Feedback",
-      "07/11/2026 Code",
+      "07/11/2026 Disposition",
       "07/11/2026 Feedback",
     ]);
-    expect(dated.rows[0][3]).toBe("200 | 600");
+    expect(dated.rows[0][3]).toBe("PTP | Not Contacted");
     expect(dated.rows[0][4]).toBe("11:30 PTP - will pay | 14:30 Not Contacted");
     expect(dated.rows[0][5]).toBe("");
     expect(dated.rows[0][6]).toBe("");
-    expect(dated.rows[0][7]).toBe(300);
+    expect(dated.rows[0][7]).toBe("Call Back");
     expect(dated.rows[0][8]).toBe("11:30 Call Back - after 5");
-    expect(dated.rows[1][5]).toBe(100);
+    expect(dated.rows[1][5]).toBe("Payment");
     expect(String(dated.rows[1][6])).toContain("700");
     for (const r of dated.rows) expect(r.length).toBe(dated.headers.length);
+  });
+
+  test("date-wise disposition is words, and each not-contacted reason shows apart", () => {
+    expect(dateWiseDisposition({ outcome: "no_answer", outcome_reason: "Ringing" })).toBe(
+      "Ringing",
+    );
+    expect(dateWiseDisposition({ outcome: "no_answer", outcome_reason: "Busy" })).toBe("Busy");
+    expect(dateWiseDisposition({ outcome: "no_answer", outcome_reason: "Voicemail" })).toBe(
+      "Voicemail",
+    );
+    expect(dateWiseDisposition({ outcome: "no_answer", outcome_reason: null })).toBe(
+      "Not Contacted",
+    );
+    expect(dateWiseDisposition({ outcome: "voicemail", outcome_reason: null })).toBe("Voicemail");
+    expect(dateWiseDisposition({ outcome: "voicemail", outcome_reason: "Mailbox full" })).toBe(
+      "Voicemail - Mailbox full",
+    );
+    expect(dateWiseDisposition({ outcome: "promised", outcome_reason: "x" })).toBe("PTP");
+    expect(dateWiseDisposition({ outcome: "paid" })).toBe("Paid");
   });
 
   const generationFile = (calls: AuditCallRow[], earlierPtps?: PtpMark[]) =>

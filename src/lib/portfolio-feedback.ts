@@ -13,7 +13,6 @@
 import type { XlsxSheet } from "./xlsx-export";
 import { formatDidUsed } from "./telephony/did-rules";
 import {
-  DISPOSITION_CODE,
   DISPOSITION_RANK,
   dispositionLabel,
   fmtSeconds,
@@ -484,22 +483,34 @@ export function buildFeedbackSheets(input: FeedbackInput, todayIst: string): Xls
 interface FeedbackEntry {
   debtorId: string;
   at: string;
-  /** The disposition's number; null for events that have none, like a message. */
-  code: number | null;
+  /** The disposition in words; null for events that have none, like a message. */
+  disposition: string | null;
   text: string;
 }
 
 /** Non-call events that correspond to a disposition. */
-const EVENT_CODE: Record<string, number> = {
-  Payment: DISPOSITION_CODE.paid,
-  "Settlement Request": DISPOSITION_CODE.settlement,
-  Dispute: DISPOSITION_CODE.dispute,
-};
+const EVENT_DISPOSITION = new Set(["Payment", "Settlement Request", "Dispute"]);
 
-/** One code stays a real number in Excel; several on one day read "200 | 600". */
-function codeCell(items: FeedbackEntry[]): string | number {
-  const codes = items.map((e) => e.code).filter((c): c is number => c !== null);
-  return codes.length === 1 ? codes[0] : codes.join(" | ");
+/** A call's disposition for the Date-wise sheet, in words (user, 2026-12-07: "instead of code
+ *  write the feedback", and voicemail, ringing, busy… shown apart — not all "Not Contacted"/600).
+ *  A not-contacted call shows its reason (Ringing, Busy, Switched Off, Voicemail…). */
+export function dateWiseDisposition(c: {
+  outcome: string;
+  outcome_reason?: string | null;
+}): string {
+  const reason = c.outcome_reason?.trim();
+  if (c.outcome === "no_answer") return reason || "Not Contacted";
+  if (c.outcome === "voicemail") return reason ? `Voicemail - ${reason}` : "Voicemail";
+  if (c.outcome === "wrong_number") return "Wrong Number";
+  return dispositionLabel(c.outcome);
+}
+
+/** The day's dispositions in order, "PTP | Ringing" when there were several. */
+function dispositionCell(items: FeedbackEntry[]): string {
+  return items
+    .map((e) => e.disposition)
+    .filter((d): d is string => !!d)
+    .join(" | ");
 }
 
 function firstPtpOfLoans(input: FeedbackInput): Map<string, PtpMark> {
@@ -509,7 +520,7 @@ function firstPtpOfLoans(input: FeedbackInput): Map<string, PtpMark> {
   );
 }
 
-/** One row per loan and two columns per date that has any feedback (its code, then the feedback),
+/** One row per loan and two columns per date that has any feedback (the disposition in words, then the feedback),
  *  newest date first. */
 function dateWiseSheet(loans: FeedbackDebtor[], entries: FeedbackEntry[]): XlsxSheet {
   const byLoanDay = new Map<string, FeedbackEntry[]>();
@@ -531,7 +542,7 @@ function dateWiseSheet(loans: FeedbackDebtor[], entries: FeedbackEntry[]): XlsxS
       "Loan Account Number",
       "Customer Name",
       "Customer Mobile Number",
-      ...columns.flatMap((day) => [`${dmy(day)} Code`, `${dmy(day)} Feedback`]),
+      ...columns.flatMap((day) => [`${dmy(day)} Disposition`, `${dmy(day)} Feedback`]),
     ],
     rows: loans.map((l) => [
       l.loan_reference ?? "",
@@ -540,7 +551,7 @@ function dateWiseSheet(loans: FeedbackDebtor[], entries: FeedbackEntry[]): XlsxS
       ...columns.flatMap((day) => {
         const items = byLoanDay.get(`${l.id}|${day}`) ?? [];
         return [
-          codeCell(items),
+          dispositionCell(items),
           clampCell(items.map((e) => `${ist(e.at).slice(11, 16)} ${e.text}`).join(" | ")),
         ];
       }),
@@ -575,7 +586,7 @@ function ccReportSheet(
     entries.push({
       debtorId: c.debtor_id,
       at: c.created_at,
-      code: DISPOSITION_CODE[c.outcome] ?? null,
+      disposition: dateWiseDisposition(c),
       text: callFeedbackText(c),
     });
     const generated = c.outcome === "promised" ? firstPtps.get(c.debtor_id) : undefined;
@@ -623,7 +634,7 @@ function ccReportSheet(
     entries.push({
       debtorId,
       at,
-      code: EVENT_CODE[type] ?? null,
+      disposition: EVENT_DISPOSITION.has(type) ? type : null,
       text: [type, disposition, sub, remarks, amount].filter((v) => v !== "").join(" - "),
     });
     lines.push({

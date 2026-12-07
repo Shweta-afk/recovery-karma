@@ -1343,9 +1343,11 @@ Admin → Users, not counted against agent/manager seats.
   Auditors have no Portfolio Overview, so they can't reach closed portfolios' files any more.
 - **Feedback File wording (user, 2026-11-10).** Generation Date/Amount = the loan's FIRST PTP: the
   PTP date moves when a promise is renewed, the generation date never does, whatever period the
-  file covers (`firstPtpBy`, `earlierPtps`). Date-wise Feedback has a Code and a Feedback column per
-  date; Code is a number (`DISPOSITION_CODE`, from the company's call export: Paid 100, PTP 200,
-  Call Back 300, Settlement 400, Dispute 500, Not Contacted 600, RTP 700; Partially Paid shares 100). The per-event sheet is named **CC Report**.
+  file covers (`firstPtpBy`, `earlierPtps`). Date-wise Feedback has a Disposition and a Feedback column per
+  date. **Disposition is words since 2026-12-07** (user: "instead of code write the feedback"; was a number):
+  `dateWiseDisposition` — PTP, Paid, Call Back…, and a not-contacted call shows its reason (Ringing,
+  Busy, Switched Off, Voicemail…), not one lumped "Not Contacted". `DISPOSITION_CODE` (the old numbers, from the company's call export: Paid 100, PTP 200,
+  Call Back 300, Settlement 400, Dispute 500, Not Contacted 600, RTP 700; Partially Paid shares 100) is no longer used by the file. The per-event sheet is named **CC Report**.
 - **Disconnected By** (`telephony_calls.ended_by`, `20261110_ledger_ended_by.sql`): SkyCRM's events
   don't say who hung up, so SamvadX records it. An End press = agent (`providerHangup`,
   `markAgentEndedCall` for the browser phone's own button); a final `completed` event with no End
