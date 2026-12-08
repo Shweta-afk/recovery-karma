@@ -296,6 +296,18 @@ export function CallQueueContent({
   // whenever the outcome itself changes, since a reason from a different outcome's list would
   // silently match nothing.
   const [reasonFilter, setReasonFilter] = useState<string | "all">("all");
+  // Leaving the No Answer pill drops a reason picked from its reason pills, so another status
+  // isn't silently narrowed to "last outcome No Answer".
+  const prevQueueFilter = useRef(queueFilter);
+  useEffect(() => {
+    if (prevQueueFilter.current === "no_answer" && queueFilter !== "no_answer") {
+      if (dispositionFilter === "no_answer") {
+        setDispositionFilter("all");
+        setReasonFilter("all");
+      }
+    }
+    prevQueueFilter.current = queueFilter;
+  }, [queueFilter, dispositionFilter]);
   const [dispositionDropOpen, setDispositionDropOpen] = useState(false);
   const [expandedDispositionOutcome, setExpandedDispositionOutcome] = useState<CallOutcome | null>(
     null,
@@ -2046,6 +2058,52 @@ export function CallQueueContent({
             </Button>
           </div>
         </div>
+
+        {/* No Answer split by reason (user, 2026-12-08): the reasons agents pick — Ringing, Busy,
+            Switched Off, Does Not Exist… — as their own pills, so a list can be worked by
+            reason. Same filter as the Disposition dropdown's No Answer reasons (the latest
+            outcome logged by this queue's agent). */}
+        {queueFilter === "no_answer" && (
+          <div className="mt-2 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+            <span className="flex-shrink-0 text-[11px] text-muted-foreground">Reason:</span>
+            {[
+              { reason: "all", count: null as number | null },
+              ...(OUTCOME_REASONS.no_answer ?? [])
+                .map((reason) => ({ reason, count: ownReasonCount("no_answer", reason) }))
+                .filter((r) => r.count > 0)
+                .sort((a, b) => (b.count ?? 0) - (a.count ?? 0)),
+            ].map(({ reason, count }) => {
+              const active =
+                reason === "all"
+                  ? reasonFilter === "all"
+                  : dispositionFilter === "no_answer" && reasonFilter === reason;
+              return (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => {
+                    if (reason === "all") {
+                      setDispositionFilter("all");
+                      setReasonFilter("all");
+                    } else {
+                      setDispositionFilter("no_answer");
+                      setReasonFilter(reason);
+                    }
+                  }}
+                  className={cn(
+                    "inline-flex flex-shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all duration-150",
+                    active
+                      ? "bg-foreground text-background border-foreground"
+                      : "bg-muted/40 border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+                  )}
+                >
+                  {reason === "all" ? "All reasons" : reason}
+                  {count !== null && <span className="opacity-60">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <Card className="animate-in fade-in duration-400">
           <CardContent className="p-0">
