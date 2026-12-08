@@ -163,6 +163,11 @@ rule). Column + sort (`sort: 'intensity'`) + band filter (`p.intensity`, `INTENS
 debtor-page-store.ts) in `debtor_list` (`migrations/20261125_debtor_list_call_intensity.sql`,
 live). Sorting by it on a 9,274-account agent took ~1.7 s under RLS.
 
+**Default list order (user, 2026-12-08):** with no sort chosen, `debtor_list` lists portfolios
+oldest upload first and, inside one, the NEWEST upload first (`d.created_at DESC`,
+`migrations/20261208_debtor_list_newest_upload_first.sql`, live) — accounts merged into an
+existing portfolio used to sit on the last pages and looked missing (Nita, DEC TVS BK, 7 Dec).
+
 **If asked to wire another page/table, match this pattern** — it's a deliberate, established
 convention across the whole app, not an oversight. Don't introduce `useQuery` for it.
 
