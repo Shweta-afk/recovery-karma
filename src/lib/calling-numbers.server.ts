@@ -8,7 +8,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { didUsage, loadCompanyDids, loadTrunk, type CompanyDid } from "./telephony/guard.server";
-import { capLevel, portfolioNumberChoices, type CapLevel } from "./telephony/did-rules";
+import {
+  capLevel,
+  isFreshToday,
+  isManualDialNumber,
+  portfolioNumberChoices,
+  type CapLevel,
+} from "./telephony/did-rules";
 
 // telephony_dids / portfolio_dids aren't in database.types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -117,7 +123,12 @@ export const getMyManualNumbers = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     const dids = await companyNumbers(caller.clientId);
-    const manual = dids.filter((d) => d.manual);
+    const now = new Date();
+    // Today's fresh number (daily rotation, 2026-12-08) first, then the numbers kept for Manual
+    // Dial. The rest of the daily set makes no calls today and isn't offered.
+    const manual = dids
+      .filter((d) => isManualDialNumber(d, now))
+      .sort((a, b) => Number(isFreshToday(b, now)) - Number(isFreshToday(a, now)));
     // Today's calls per number, so the picker can show green / yellow / red (2026-11-21). A
     // failure leaves the counts out rather than hiding the numbers.
     const [usage, trunk] = await Promise.all([
@@ -131,7 +142,7 @@ export const getMyManualNumbers = createServerFn({ method: "POST" })
         const cap = d.daily_cap ?? trunk.defaultDidDailyCap;
         return {
           number: d.number,
-          label: null as string | null,
+          label: (isFreshToday(d, now) ? "Fresh number today" : null) as string | null,
           usedToday,
           cap,
           level: capLevel(usedToday, cap) as CapLevel,
@@ -143,7 +154,10 @@ export const getMyManualNumbers = createServerFn({ method: "POST" })
 // ─── Admin: which numbers are for Manual Dial ──────────────────────────────────
 
 export interface CompanyCallingNumbers {
+  /** Regular numbers (the daily-rotation set is summarised in `daily`). */
   numbers: Array<CallingNumber & { portfolios: Array<{ id: string; name: string }> }>;
+  /** The company's daily fresh-number set (2026-12-08); null when it has none. */
+  daily: { size: number; today: string | null; todayCalls: number } | null;
 }
 
 export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
@@ -151,8 +165,20 @@ export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<CompanyCallingNumbers> => {
     const caller = await requireCaller(data.accessToken);
     if (caller.role !== "admin") throw new Error("Only an admin can see the company's numbers.");
-    const dids = await companyNumbers(caller.clientId);
-    if (!dids.length) return { numbers: [] };
+    const all = await companyNumbers(caller.clientId);
+    if (!all.length) return { numbers: [], daily: null };
+    const rotation = all.filter((d) => d.rotation);
+    const dids = all.filter((d) => !d.rotation);
+    const nowFor = new Date();
+    const fresh = rotation.find((d) => isFreshToday(d, nowFor)) ?? null;
+    const daily = rotation.length
+      ? {
+          size: rotation.length,
+          today: fresh?.number ?? null,
+          todayCalls: fresh ? ((await usageToday([fresh])).get(fresh.id) ?? 0) : 0,
+        }
+      : null;
+    if (!dids.length) return { numbers: [], daily };
     const [used, links] = await Promise.all([
       usageToday(dids),
       db()
@@ -176,6 +202,7 @@ export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
         ...toCallingNumber(d, used, now),
         portfolios: byDid.get(d.id) ?? [],
       })),
+      daily,
     };
   });
 
@@ -194,7 +221,10 @@ export const setManualNumbers = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     if (caller.role !== "admin") throw new Error("Only an admin can choose Manual Dial numbers.");
-    const owned = new Set((await companyNumbers(caller.clientId)).map((d) => d.id));
+    // Daily-rotation numbers are SamvadX's to schedule, never marked by hand.
+    const owned = new Set(
+      (await companyNumbers(caller.clientId)).filter((d) => !d.rotation).map((d) => d.id),
+    );
     const ids = data.ids.filter((id) => owned.has(id));
     if (!ids.length) throw new Error("Those numbers don't belong to your company.");
     const { error } = await db()

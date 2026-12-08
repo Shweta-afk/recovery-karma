@@ -489,6 +489,19 @@ Who decides what (user, 2026-11-20):
   `answered_at` alone, which SkyCRM never sends, so every number showed 0% until
   `20261121_did_usage_answered_from_status.sql` (live).
 
+**Daily fresh number (user, 2026-12-08).** On top of its regular numbers, a company may hold its
+own set of ~10 **daily-rotation** numbers (`telephony_dids.rotation`, set by a superadmin with
+"Daily fresh set" on Numbers & Lines; `migrations/20261208_daily_rotation_numbers.sql`, live).
+Each day ONE of them is the company's fresh number, used by **Manual Dial only**, alongside the
+admin's Manual Dial numbers; the rest make no outgoing calls that day, and none is ever on a
+portfolio. They stay with the company, so inbound callbacks reach it. `rotation_active_on` = the
+IST day it was last fresh. The job `telephony/daily-number.server.ts` (every minute 07:30–20:00
+IST, started in `server.ts`) keeps or picks today's number — longest-rested first, skipping rested
+numbers and ones whose pick-ups say spam (`didHealth` "rest") — and notifies the admins. Rules
+`pickRotationNumber` / `isManualDialNumber` (did-rules.ts, tested in `scripts/daily-rotation.test.ts`).
+The 109 unused numbers (prefixes 3734–3899) were added 2026-12-08 labelled "Fresh pool (added
+2026-12-08)"; Axiotta's set = 3734–3759 (10 numbers).
+
 Older rules from 2026-10-26 still hold: one owner per number, the DIALLED number decides an
 inbound call's company (`recordInbound`), a number taken back rests `did_cooling_days` (history:
 `telephony_did_assignments`), daily caps per IST day, `channel_reserved` + `channel_limit` per

@@ -425,7 +425,7 @@ function CompaniesCard({ data }: { data: NumbersOverview }) {
 
 // ─── Numbers ────────────────────────────────────────────────────────────────────
 
-type StatusFilter = "all" | "free" | DidStatus | "attention";
+type StatusFilter = "all" | "free" | DidStatus | "attention" | "rotation";
 
 function NumbersCard({
   data,
@@ -456,6 +456,7 @@ function NumbersCard({
       if (statusFilter === "all") return true;
       if (statusFilter === "free") return n.assignable;
       if (statusFilter === "attention") return n.health === "rest" || n.health === "watch";
+      if (statusFilter === "rotation") return n.rotation;
       return n.status === statusFilter;
     });
   }, [data.numbers, statusFilter, companyFilter, search]);
@@ -531,6 +532,8 @@ function NumbersCard({
                       "Company",
                       "Prefix",
                       "Manual Dial",
+                      "Daily fresh-number set",
+                      "Last fresh day",
                       "Portfolios using it",
                       "Used for",
                       "Vendor queue",
@@ -548,6 +551,8 @@ function NumbersCard({
                       n.clientName ?? "",
                       n.prefix ?? "",
                       n.manual ? "Yes" : "",
+                      n.rotation ? (n.freshToday ? "Yes (fresh today)" : "Yes") : "",
+                      n.rotationActiveOn ?? "",
                       n.portfolios,
                       n.use,
                       n.vendorQueue ?? "",
@@ -575,6 +580,7 @@ function NumbersCard({
               <SelectItem value="assigned">With a company</SelectItem>
               <SelectItem value="cooling">Resting after release</SelectItem>
               <SelectItem value="attention">Pick-ups dropping</SelectItem>
+              <SelectItem value="rotation">Daily fresh-number sets</SelectItem>
               <SelectItem value="blocked">Blocked</SelectItem>
               <SelectItem value="retired">Retired</SelectItem>
             </SelectContent>
@@ -632,6 +638,25 @@ function NumbersCard({
               onClick={() => setEditing(true)}
             >
               Edit…
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={busy}
+              title="One of these is the company's fresh Manual Dial number each day; the rest make no calls that day"
+              onClick={() => act({ action: "rotation_on" }, "Daily fresh number set:")}
+            >
+              Daily fresh set
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={busy}
+              onClick={() => act({ action: "rotation_off" }, "Back to regular:")}
+            >
+              Remove from daily set
             </Button>
             <Button
               size="sm"
@@ -781,7 +806,16 @@ function NumbersCard({
                   </td>
                   <td className="py-2 pr-3">
                     {n.clientName ?? <span className="text-muted-foreground">—</span>}
-                    {n.clientId && (n.manual || n.portfolios > 0) && (
+                    {n.clientId && n.rotation && (
+                      <div
+                        className={`text-[11px] ${n.freshToday ? "font-medium text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}`}
+                      >
+                        {n.freshToday
+                          ? "Daily set · fresh number today"
+                          : `Daily set · ${n.rotationActiveOn ? `last fresh ${fmtDate(n.rotationActiveOn)}` : "not used yet"}`}
+                      </div>
+                    )}
+                    {n.clientId && !n.rotation && (n.manual || n.portfolios > 0) && (
                       <div className="text-[11px] text-muted-foreground">
                         {n.manual
                           ? "Manual Dial"

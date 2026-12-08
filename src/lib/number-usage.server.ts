@@ -188,7 +188,8 @@ export const getNumberUsage = createServerFn({ method: "POST" })
       numbers: dids.map((d) => ({
         id: d.id,
         number: d.number,
-        manual: d.manual,
+        // Daily-rotation numbers only ever make Manual Dial calls.
+        manual: d.manual || d.rotation,
         dailyCap: d.daily_cap,
         resting: !!d.resting_until && new Date(d.resting_until) > now,
       })),

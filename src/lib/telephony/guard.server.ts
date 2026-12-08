@@ -235,25 +235,38 @@ export async function channelsFor(
 
 // ─── Caller number (DID) per call ──────────────────────────────────────────────
 
-export type CompanyDid = DidRow & { prefix: string | null; manual: boolean };
+export type CompanyDid = DidRow & {
+  prefix: string | null;
+  manual: boolean;
+  rotation: boolean;
+  rotation_active_on: string | null;
+};
 
 /** The company's numbers, or [] when the inventory table doesn't exist yet. Before
- *  20261120_calling_numbers_prefix_manual_portfolio.sql: no prefix, nothing marked manual. */
+ *  20261120_calling_numbers_prefix_manual_portfolio.sql: no prefix, nothing marked manual; before
+ *  20261208_daily_rotation_numbers.sql: no daily-rotation numbers. */
 export async function loadCompanyDids(clientId: string): Promise<CompanyDid[]> {
   const base =
     "id, number, status, use, client_id, portfolio_id, vendor_queue, daily_cap, resting_until, cooling_until";
   const read = (cols: string) =>
     db().from("telephony_dids").select(cols).eq("client_id", clientId).eq("status", "assigned");
-  let { data, error } = await read(`${base}, prefix, manual`);
+  let { data, error } = await read(`${base}, prefix, manual, rotation, rotation_active_on`);
+  if (error && isMissingObject(error)) ({ data, error } = await read(`${base}, prefix, manual`));
   if (error && isMissingObject(error)) ({ data, error } = await read(base));
   if (error) {
     if (!isMissingObject(error))
       throw new Error("Could not load your company's calling numbers — call not placed.");
     return [];
   }
-  return ((data ?? []) as Array<DidRow & { prefix?: string | null; manual?: boolean }>).map(
-    (d) => ({ ...d, prefix: d.prefix ?? null, manual: !!d.manual }),
-  );
+  return (
+    (data ?? []) as Array<DidRow & { prefix?: string | null; manual?: boolean; rotation?: boolean }>
+  ).map((d) => ({
+    ...d,
+    prefix: d.prefix ?? null,
+    manual: !!d.manual,
+    rotation: !!d.rotation,
+    rotation_active_on: d.rotation_active_on ?? null,
+  }));
 }
 
 /** The numbers a manager picked for a portfolio (portfolio_dids); empty when none or the table is

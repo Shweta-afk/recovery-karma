@@ -16,6 +16,10 @@ export interface DidRow {
   daily_cap: number | null;
   resting_until: string | null;
   cooling_until: string | null;
+  /** One of the company's daily-rotation numbers (20261208_daily_rotation_numbers.sql). */
+  rotation?: boolean;
+  /** IST day ("YYYY-MM-DD") it was last the company's fresh number. */
+  rotation_active_on?: string | null;
 }
 
 /** Last 10 digits, so 0-, 91- and +91-prefixed forms of one number are the same number. Returns
@@ -69,6 +73,77 @@ export function istDayStart(now: Date): Date {
   return new Date(local.getTime() - IST);
 }
 
+/** The IST day of `now` as "YYYY-MM-DD" (shifting by +05:30 first, so it is never the UTC day). */
+export function istDayKeyOf(now: Date): string {
+  return new Date(istDayStart(now).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+function isAwake(d: Pick<DidRow, "resting_until">, now: Date): boolean {
+  return !d.resting_until || new Date(d.resting_until) <= now;
+}
+
+/** A daily-rotation number that is the company's fresh number today (and not rested). */
+export function isFreshToday(
+  d: Pick<DidRow, "rotation" | "rotation_active_on" | "resting_until">,
+  now: Date,
+): boolean {
+  return !!d.rotation && d.rotation_active_on === istDayKeyOf(now) && isAwake(d, now);
+}
+
+/** Numbers Manual Dial may use: the ones the admin kept for it, plus today's fresh number. The
+ *  other daily-rotation numbers are used for no outgoing call that day. */
+export function isManualDialNumber(
+  d: Pick<DidRow, "rotation" | "rotation_active_on" | "resting_until"> & { manual?: boolean },
+  now: Date,
+): boolean {
+  return d.rotation ? isFreshToday(d, now) : !!d.manual;
+}
+
+export type RotationPick =
+  | { did: DidRow; reason: "already_today" | "picked" }
+  | { did: null; reason: "no_rotation_numbers" | "none_ready" };
+
+/**
+ * Today's fresh number from a company's daily set (user, 2026-12-08). Keeps today's number if one
+ * is already in use; otherwise the one that has rested longest (never used first, then the oldest
+ * day, ties to the lowest number). Skips numbers that are rested, have no prefix (when the
+ * provider needs one) or whose pick-ups say they've been marked as spam (`health` "rest").
+ */
+export function pickRotationNumber(args: {
+  dids: DidRow[];
+  clientId: string;
+  health: ReadonlyMap<string, DidHealth>;
+  requirePrefix: boolean;
+  now: Date;
+}): RotationPick {
+  const set = args.dids.filter(
+    (d) =>
+      d.rotation &&
+      d.status === "assigned" &&
+      d.client_id === args.clientId &&
+      d.use !== "inbound" &&
+      (!args.requirePrefix || !!(d as { prefix?: string | null }).prefix),
+  );
+  if (!set.length) return { did: null, reason: "no_rotation_numbers" };
+  const current = set.find((d) => isFreshToday(d, args.now));
+  if (current) return { did: current, reason: "already_today" };
+  const today = istDayKeyOf(args.now);
+  const ready = set.filter(
+    (d) =>
+      isAwake(d, args.now) &&
+      args.health.get(d.id) !== "rest" &&
+      // A number rested by hand today keeps today's date; it isn't picked again today.
+      d.rotation_active_on !== today,
+  );
+  if (!ready.length) return { did: null, reason: "none_ready" };
+  const best = [...ready].sort((a, b) => {
+    const da = a.rotation_active_on ?? "";
+    const db = b.rotation_active_on ?? "";
+    return da === db ? a.number.localeCompare(b.number) : da < db ? -1 : 1;
+  })[0];
+  return { did: best, reason: "picked" };
+}
+
 /** Which kind of call is asking for a number. "manual" = the Manual Dial dock; "queue" = any call
  *  on a portfolio's account from the Call Queue (click-to-call, Progressive, Productive Dial). */
 export type CallKind = "manual" | "queue";
@@ -117,12 +192,12 @@ export function pickCallerNumber(args: {
 
   let allowed: typeof owned;
   if (args.kind === "manual") {
-    allowed = owned.filter((d) => d.manual);
+    allowed = owned.filter((d) => isManualDialNumber(d, args.now));
     if (!allowed.length) return { ok: false, reason: "no_manual_numbers" };
   } else {
     if (!args.portfolioId) return { ok: false, reason: "no_portfolio" };
     const chosen = args.portfolioNumberIds ?? new Set<string>();
-    allowed = owned.filter((d) => !d.manual && chosen.has(d.id));
+    allowed = owned.filter((d) => !d.manual && !d.rotation && chosen.has(d.id));
     if (!allowed.length) return { ok: false, reason: "no_portfolio_numbers" };
   }
   if (args.requirePrefix) {
@@ -160,9 +235,11 @@ export function capLevel(usedToday: number, cap: number): CapLevel {
 }
 
 /** Numbers a manager may put on a portfolio: the company's outbound-capable ones that the admin
- *  hasn't kept for Manual Dial. */
+ *  hasn't kept for Manual Dial and that aren't in the daily-rotation set. */
 export function portfolioNumberChoices<T extends DidRow & { manual?: boolean }>(dids: T[]): T[] {
-  return dids.filter((d) => d.status === "assigned" && d.use !== "inbound" && !d.manual);
+  return dids.filter(
+    (d) => d.status === "assigned" && d.use !== "inbound" && !d.manual && !d.rotation,
+  );
 }
 
 export function didPickMessage(reason: NumberRefusal): string {
