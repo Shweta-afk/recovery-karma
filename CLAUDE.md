@@ -662,6 +662,12 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   engine.ts; `endReason: "list_done"`), and the browser (`tickOutcome`, dialer/tick-outcome.ts,
   tested in `scripts/dialer-tick-outcome.test.ts`) shows "everyone in this list has been called
   today" or, after 3 replies with no run, "SamvadX restarted — press Productive Dial again".
+- **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
+  silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
+  ended those legs, counted them as pending, and stopped for good once pending reached free agents
+  × lines (Aditi and Akil, 8 Dec: stopped after 34 and 41 calls). Each tick now ends this run's
+  agent-less legs whose ledger row is no longer open (`legsClosedInLedger`, predictive-rules.ts,
+  15 s grace; tested in `scripts/predictive-ledger-closed.test.ts`).
 - **"Waiting for you" (2026-11-21).** A predictive ledger row with any vendor event and no
   `agent_handle` = the borrower picked up and waits in SkyCRM's queue (SkyCRM sends nothing while
   a phone rings) → `CallRecord.waitingSince`, listed in the Productive Dial box. **Take now** =

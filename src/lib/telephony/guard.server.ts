@@ -649,6 +649,8 @@ export async function openPredictiveCalls(
   silentRefIds: string[];
   endedConnectedRefIds: string[];
   queuedRefIds: string[];
+  /** Ledger rows still open after this read's closures (ref_id = the run's leg id). */
+  openRefIds: string[];
 }> {
   const since = new Date(Date.now() - STALE_CALL_MINUTES * 60_000).toISOString();
   const { data, error } = await db()
@@ -670,6 +672,7 @@ export async function openPredictiveCalls(
       silentRefIds: [],
       endedConnectedRefIds: [],
       queuedRefIds: [],
+      openRefIds: [],
     };
   }
   const all = (data ?? []) as (OpenPredictiveRow & { ref_id: string | null })[];
@@ -714,6 +717,10 @@ export async function openPredictiveCalls(
     silentRefIds: silent.map((r) => r.ref_id ?? "").filter(Boolean),
     endedConnectedRefIds: stuck.map((r) => r.ref_id ?? "").filter(Boolean),
     queuedRefIds: queued.map((r) => r.ref_id ?? "").filter(Boolean),
+    openRefIds: rows
+      .filter((r) => !silent.includes(r))
+      .map((r) => r.ref_id ?? "")
+      .filter(Boolean),
   };
 }
 

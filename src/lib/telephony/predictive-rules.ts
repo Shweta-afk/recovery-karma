@@ -283,3 +283,33 @@ export function predictiveAgentFromEvent(args: {
   if (args.alreadyAssigned || !args.agentHandle) return null;
   return args.status === "connected" ? args.agentHandle : null;
 }
+
+/** A leg younger than this may not have its ledger row yet (the row is written while the tick
+ *  that opened the leg is still placing calls), so it is never judged closed. */
+export const LEDGER_CLOSED_GRACE_MS = 15_000;
+
+/**
+ * This run's borrower legs that never reached an agent and whose ledger row is no longer open.
+ * Another run's tick closes EVERY silent call of the company (openPredictiveCalls), and a
+ * no-answer can also end a row without reaching this run; the leg then stayed "dialing" in this
+ * run for good, counted as pending, and once pending reached free agents × lines per agent the
+ * run never dialled again (2026-12-08: ext 8601 and 8603 dialling at once stopped after 34 and
+ * 41 calls). `noAnswer` = still ringing as far as the run knew; `abandoned` = answered and
+ * waiting in the vendor's queue with nobody named.
+ */
+export function legsClosedInLedger(
+  legs: CallRecord[],
+  openRefIds: ReadonlySet<string>,
+  nowMs: number,
+): { noAnswer: string[]; abandoned: string[] } {
+  const noAnswer: string[] = [];
+  const abandoned: string[] = [];
+  for (const l of legs) {
+    if (!l.vendorRouted || l.agentHandle || isTerminal(l.state)) continue;
+    if (openRefIds.has(l.id)) continue;
+    if (nowMs - l.queuedAt < LEDGER_CLOSED_GRACE_MS) continue;
+    if (l.state === "connected" || l.state === "wrapup") abandoned.push(l.id);
+    else noAnswer.push(l.id);
+  }
+  return { noAnswer, abandoned };
+}

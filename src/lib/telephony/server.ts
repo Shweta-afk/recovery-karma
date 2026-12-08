@@ -50,6 +50,7 @@ import {
   pendingLegs,
   predictiveBatchSize,
   predictiveMode,
+  legsClosedInLedger,
   requestExtension,
   runsSharingAgents,
 } from "./predictive-rules";
@@ -739,6 +740,13 @@ async function predictiveDial(
   };
   if (open.silentRefIds.length) endLegs(open.silentRefIds, "no_answer");
   if (open.endedConnectedRefIds.length) endLegs(open.endedConnectedRefIds, "completed");
+  // Legs whose ledger row was closed somewhere else (another run's tick, a no-answer event): end
+  // them here too, or they count as pending for good and the run stops dialling (2026-12-08).
+  if (open.ok) {
+    const gone = legsClosedInLedger(run.legs, new Set(open.openRefIds), Date.now());
+    if (gone.noAnswer.length) endLegs(gone.noAnswer, "no_answer");
+    if (gone.abandoned.length) endLegs(gone.abandoned, "completed");
+  }
   // Borrowers who picked up and wait in SkyCRM's queue: shown to the agent as "Waiting for you".
   if (open.queuedRefIds.length) {
     const queued = new Set(open.queuedRefIds);
