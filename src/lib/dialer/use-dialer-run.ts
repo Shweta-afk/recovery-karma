@@ -14,6 +14,8 @@ import type { DialTarget, DialerRun } from "@/lib/dialer/engine";
 import { createSimProvider, type SimProvider } from "@/lib/telephony/sim-provider";
 import type { CallRecord, TelephonyEvent } from "@/lib/telephony/types";
 import { toLiveEntries } from "./live-adapter";
+import { toast } from "sonner";
+import { tickOutcome, LIST_DONE_MESSAGE, RUN_LOST_MESSAGE } from "./tick-outcome";
 import { getAccessToken } from "@/lib/access-token";
 import { phoneIdleSeconds, waitForPhone } from "@/lib/telephony/phone-status";
 import type { LiveCallEntry } from "@/routes/dashboard.call-queue";
@@ -160,6 +162,7 @@ export function useDialerRun(): UseDialerRun {
         // overlapping ticks dialled the same borrower again (2026-11-21).
         let ticking = false;
         let tickStartedAt = 0;
+        let misses = 0;
         const timer = setInterval(async () => {
           // A newer run replaced this one: stop ticking, and never let this run's end switch
           // off the browser phone's auto-answer for the newer run.
@@ -184,8 +187,28 @@ export function useDialerRun(): UseDialerRun {
               },
             });
             if (runIdRef.current !== runId) return;
+            const outcome = tickOutcome(ticked, misses);
+            if (outcome.kind === "missing") {
+              misses = outcome.misses;
+              return;
+            }
+            misses = 0;
+            if (outcome.kind === "lost") {
+              // The server no longer has this run (a restart wipes runs held in memory): say so
+              // instead of looking like a dialler that is still running (2026-12-08).
+              clearInterval(timer);
+              announceRun(false);
+              if (runRef.current) runRef.current = engine.stopDialerRun(runRef.current);
+              toast.error(RUN_LOST_MESSAGE, { duration: 30_000 });
+              render();
+              return;
+            }
             if (ticked) runRef.current = ticked;
-            if (ticked && !ticked.running) announceRun(false);
+            if (outcome.kind !== "running") {
+              clearInterval(timer);
+              announceRun(false);
+              if (outcome.kind === "list_done") toast.info(LIST_DONE_MESSAGE, { duration: 30_000 });
+            }
             render();
           } finally {
             ticking = false;

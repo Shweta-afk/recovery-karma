@@ -217,6 +217,9 @@ export interface DialerRun {
   paused?: boolean;
   /** Borrowers left out at start because they were already called today (any call). */
   skippedCalledToday?: number;
+  /** Why the run ended by itself: "list_done" = every borrower in its list has been rung and no
+   *  call is still open (2026-12-08: runs used to sit silently "running" with nothing to dial). */
+  endReason?: "list_done";
   /** Active + recently-ended legs (caller may prune terminals) */
   legs: CallRecord[];
   stats: DialerRunStats;
@@ -334,4 +337,12 @@ export function stopDialerRun(run: DialerRun, now = Date.now()): DialerRun {
     isTerminal(leg.state) ? leg : { ...leg, state: "abandoned" as const, endedAt: now },
   );
   return { ...run, running: false, legs, stats: recomputeStats(legs) };
+}
+
+/** Every borrower in the list has been rung and none of the run's calls is still open: nothing
+ *  is left for this run to do. Targets left out before the run started are not in `targets`. */
+export function listDone(run: DialerRun, targets: { id: string }[]): boolean {
+  if (run.legs.some((l) => !isTerminal(l.state))) return false;
+  const rung = new Set(run.legs.map((l) => l.debtorId));
+  return targets.every((t) => rung.has(t.id));
 }

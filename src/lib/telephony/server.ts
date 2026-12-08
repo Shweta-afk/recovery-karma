@@ -1163,6 +1163,17 @@ async function topUpRun(
   if (latest && !latest.running && run.running) return;
   // Paused or resumed while this round was dialling: keep what the agent chose.
   if (latest) run = { ...run, paused: latest.paused };
+  // Productive Dial with nobody left to ring: end the run and say so (2026-12-08). It used to
+  // keep "running" with nothing to dial, and agents took it for stuck after 10–11 calls.
+  if (run.settings.dialerMode === "predictive" && !run.paused && engine.listDone(run, targets)) {
+    await endPredictiveSession(data.runId);
+    run = { ...engine.stopDialerRun(run), endReason: "list_done" };
+    await persistLoggableLegs(run);
+    loggedLegs.delete(data.runId);
+    runTargets.delete(data.runId);
+    saveRun(run);
+    return;
+  }
   await persistLoggableLegs(run);
   saveRun(run);
 }

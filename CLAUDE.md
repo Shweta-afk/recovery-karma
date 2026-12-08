@@ -655,6 +655,13 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   Axiotta's `predictive_queue` was cleared (was 3101) the same day at the user's request —
   Productive Dial falls back to click-to-call until it is set again. (Set back to 3101 later
   that day for testing.)
+- **A run says why it stopped (2026-12-08).** RBL's runs "stuck after 10–11 dials" twice: once a
+  push to `main` restarted the server (runs live in memory) and the browser kept looking busy;
+  once the list simply ran out (people called today are skipped). Now `topUpRun` ends a
+  Productive Dial run whose every borrower has been rung with no call open (`listDone`,
+  engine.ts; `endReason: "list_done"`), and the browser (`tickOutcome`, dialer/tick-outcome.ts,
+  tested in `scripts/dialer-tick-outcome.test.ts`) shows "everyone in this list has been called
+  today" or, after 3 replies with no run, "SamvadX restarted — press Productive Dial again".
 - **"Waiting for you" (2026-11-21).** A predictive ledger row with any vendor event and no
   `agent_handle` = the borrower picked up and waits in SkyCRM's queue (SkyCRM sends nothing while
   a phone rings) → `CallRecord.waitingSince`, listed in the Productive Dial box. **Take now** =
