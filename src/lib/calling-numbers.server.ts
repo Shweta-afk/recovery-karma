@@ -11,7 +11,6 @@ import { didUsage, loadCompanyDids, loadTrunk, type CompanyDid } from "./telepho
 import {
   capLevel,
   isFreshToday,
-  isManualDialNumber,
   portfolioNumberChoices,
   type CapLevel,
 } from "./telephony/did-rules";
@@ -124,30 +123,34 @@ export const getMyManualNumbers = createServerFn({ method: "POST" })
     const caller = await requireCaller(data.accessToken);
     const dids = await companyNumbers(caller.clientId);
     const now = new Date();
-    // Today's fresh number (daily rotation, 2026-12-08) first, then the numbers kept for Manual
-    // Dial. The rest of the daily set makes no calls today and isn't offered.
-    const manual = dids
-      .filter((d) => isManualDialNumber(d, now))
-      .sort((a, b) => Number(isFreshToday(b, now)) - Number(isFreshToday(a, now)));
+    // The numbers kept for Manual Dial. Today's fresh number (daily set, 2026-12-08) comes back
+    // on its own as `fresh`: the agent must choose it for a call, so it is never in this list
+    // and never picked by "Any (rotates)". The rest of the daily set isn't offered at all.
+    const manual = dids.filter((d) => d.manual && !d.rotation);
+    const freshDid = dids.find((d) => isFreshToday(d, now)) ?? null;
     // Today's calls per number, so the picker can show green / yellow / red (2026-11-21). A
     // failure leaves the counts out rather than hiding the numbers.
     const [usage, trunk] = await Promise.all([
-      didUsage(manual.map((d) => d.id)).catch(() => new Map()),
+      didUsage([...manual, ...(freshDid ? [freshDid] : [])].map((d) => d.id)).catch(
+        () => new Map(),
+      ),
       loadTrunk().catch(() => ({ defaultDidDailyCap: 150 })),
     ]);
+    const describe = (d: CompanyDid) => {
+      const usedToday: number = usage.get(d.id)?.callsToday ?? 0;
+      const cap = d.daily_cap ?? trunk.defaultDidDailyCap;
+      return {
+        number: d.number,
+        label: null as string | null,
+        usedToday,
+        cap,
+        level: capLevel(usedToday, cap) as CapLevel,
+      };
+    };
     return {
       companyHasNumbers: dids.length > 0,
-      numbers: manual.map((d) => {
-        const usedToday: number = usage.get(d.id)?.callsToday ?? 0;
-        const cap = d.daily_cap ?? trunk.defaultDidDailyCap;
-        return {
-          number: d.number,
-          label: (isFreshToday(d, now) ? "Fresh number today" : null) as string | null,
-          usedToday,
-          cap,
-          level: capLevel(usedToday, cap) as CapLevel,
-        };
-      }),
+      numbers: manual.map(describe),
+      fresh: freshDid ? describe(freshDid) : null,
     };
   });
 

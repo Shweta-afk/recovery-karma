@@ -492,8 +492,10 @@ Who decides what (user, 2026-11-20):
 **Daily fresh number (user, 2026-12-08).** On top of its regular numbers, a company may hold its
 own set of ~10 **daily-rotation** numbers (`telephony_dids.rotation`, set by a superadmin with
 "Daily fresh set" on Numbers & Lines; `migrations/20261208_daily_rotation_numbers.sql`, live).
-Each day ONE of them is the company's fresh number, used by **Manual Dial only**, alongside the
-admin's Manual Dial numbers; the rest make no outgoing calls that day, and none is ever on a
+Each day ONE of them is the company's fresh number, used by **Manual Dial only and only when the
+agent ticks "Use today's fresh number"** for that call (user, 2026-12-08: never in the "Call from"
+list, never picked by "Any (rotates)"; the tick clears after each dial); the rest make no
+outgoing calls that day, and none is ever on a
 portfolio. They stay with the company, so inbound callbacks reach it. `rotation_active_on` = the
 IST day it was last fresh. The job `telephony/daily-number.server.ts` (every minute 07:30–20:00
 IST, started in `server.ts`) keeps or picks today's number — longest-rested first, skipping rested

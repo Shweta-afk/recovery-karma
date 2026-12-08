@@ -90,15 +90,6 @@ export function isFreshToday(
   return !!d.rotation && d.rotation_active_on === istDayKeyOf(now) && isAwake(d, now);
 }
 
-/** Numbers Manual Dial may use: the ones the admin kept for it, plus today's fresh number. The
- *  other daily-rotation numbers are used for no outgoing call that day. */
-export function isManualDialNumber(
-  d: Pick<DidRow, "rotation" | "rotation_active_on" | "resting_until"> & { manual?: boolean },
-  now: Date,
-): boolean {
-  return d.rotation ? isFreshToday(d, now) : !!d.manual;
-}
-
 export type RotationPick =
   | { did: DidRow; reason: "already_today" | "picked" }
   | { did: null; reason: "no_rotation_numbers" | "none_ready" };
@@ -192,7 +183,14 @@ export function pickCallerNumber(args: {
 
   let allowed: typeof owned;
   if (args.kind === "manual") {
-    allowed = owned.filter((d) => isManualDialNumber(d, args.now));
+    // Today's fresh number only when the agent asks for it (user, 2026-12-08: a separate choice,
+    // never picked by rotation or by default).
+    if (args.requestedId) {
+      const fresh = owned.find((d) => d.id === args.requestedId && isFreshToday(d, args.now));
+      if (fresh && (!args.requirePrefix || fresh.prefix))
+        return { ok: true, did: fresh, reason: "requested" };
+    }
+    allowed = owned.filter((d) => d.manual && !d.rotation);
     if (!allowed.length) return { ok: false, reason: "no_manual_numbers" };
   } else {
     if (!args.portfolioId) return { ok: false, reason: "no_portfolio" };

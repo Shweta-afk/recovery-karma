@@ -163,8 +163,9 @@ export function CompanyCallingNumbersCard() {
             </div>
             <p className="mt-0.5 text-muted-foreground">
               Your company has {data.daily.size} daily numbers kept by SamvadX. Each morning one of
-              them becomes a fresh number for Manual Dial, used alongside the numbers below; the
-              others rest. Borrowers who call any of them back still reach your company.
+              them becomes a fresh number that agents can choose for a call on Manual Dial
+              (&quot;Use today&apos;s fresh number&quot;); it is never used unless they choose it.
+              The others rest. Borrowers who call any of them back still reach your company.
             </p>
           </div>
         )}

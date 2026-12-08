@@ -137,7 +137,7 @@ async function tellAdmins(clientId: string, number: string): Promise<void> {
         client_id: clientId,
         to_agent_id: id,
         from_name: "SamvadX",
-        message: `Today's fresh calling number is ${shown(number)}. Manual Dial uses it today alongside your Manual Dial numbers.`,
+        message: `Today's fresh calling number is ${shown(number)}. Agents can choose it for a call on Manual Dial ("Use today's fresh number").`,
       })),
     );
   if (insErr) throw insErr;

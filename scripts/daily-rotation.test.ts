@@ -121,22 +121,33 @@ describe("Manual Dial and portfolios with rotation numbers", () => {
     now: NOW,
   });
 
-  test("Manual Dial uses today's fresh number, never the resting ones", () => {
+  test("the fresh number is used when the agent asks for it, never a resting one", () => {
+    const kept = did({ manual: true });
     const fresh = did({ rotation: true, rotation_active_on: "2026-12-08" });
     const idle = did({ rotation: true, rotation_active_on: "2026-12-07" });
-    const r = pickCallerNumber({ ...callArgs([idle, fresh], "manual"), requestedId: idle.id });
-    expect(r.ok && r.did?.id).toBe(fresh.id);
+    const asked = pickCallerNumber({
+      ...callArgs([kept, idle, fresh], "manual"),
+      requestedId: fresh.id,
+    });
+    expect(asked.ok && asked.did?.id).toBe(fresh.id);
+    const askedIdle = pickCallerNumber({
+      ...callArgs([kept, idle, fresh], "manual"),
+      requestedId: idle.id,
+    });
+    expect(askedIdle.ok && askedIdle.did?.id).toBe(kept.id);
     expect(isFreshToday(fresh, NOW)).toBe(true);
     expect(isFreshToday(idle, NOW)).toBe(false);
   });
 
-  test("fresh number joins the kept Manual Dial numbers", () => {
+  test("not asked for → never picked, even with the fewest calls today", () => {
     const kept = did({ manual: true });
     const fresh = did({ rotation: true, rotation_active_on: "2026-12-08" });
-    usedToday.set(kept.id, 5);
+    usedToday.set(kept.id, 140);
     const r = pickCallerNumber(callArgs([kept, fresh], "manual"));
-    expect(r.ok && r.did?.id).toBe(fresh.id);
+    expect(r.ok && r.did?.id).toBe(kept.id);
     usedToday.clear();
+    const only = pickCallerNumber(callArgs([fresh], "manual"));
+    expect(only.ok).toBe(false);
   });
 
   test("no fresh number today and nothing kept → Manual Dial refused", () => {

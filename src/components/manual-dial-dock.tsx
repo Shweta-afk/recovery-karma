@@ -96,8 +96,18 @@ export function ManualDialDock() {
       cap: number;
       level: "green" | "yellow" | "red";
     }>;
+    /** Today's fresh number (daily set). Used only when the agent ticks it for a call. */
+    fresh?: {
+      number: string;
+      usedToday: number;
+      cap: number;
+      level: "green" | "yellow" | "red";
+    } | null;
   } | null>(null);
   const [callerId, setCallerId] = useState<string>("auto");
+  // Ticked per call: the fresh number is a deliberate choice, cleared after each dial.
+  const [useFresh, setUseFresh] = useState(false);
+  const freshNumber = manualNumbers?.fresh ?? null;
 
   // Flips when a call starts/ends, so the counts reload after each call.
   const numbersReloadKey = activeCall ? 1 : 0;
@@ -121,7 +131,8 @@ export function ManualDialDock() {
       clearInterval(t);
     };
   }, [open, numbersReloadKey]);
-  const noManualNumbers = !!manualNumbers?.companyHasNumbers && manualNumbers.numbers.length === 0;
+  const noManualNumbers =
+    !!manualNumbers?.companyHasNumbers && manualNumbers.numbers.length === 0 && !useFresh;
 
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const navigate = useNavigate();
@@ -245,7 +256,13 @@ export function ManualDialDock() {
       elapsed: 0,
     });
     singleCall.dial(debtor, {
-      callerId: phone || callerId === "auto" ? undefined : callerId,
+      callerId: phone
+        ? undefined
+        : useFresh && freshNumber
+          ? freshNumber.number
+          : callerId === "auto"
+            ? undefined
+            : callerId,
       manual: true,
     });
     if (account && onAgentSide && !pathname.startsWith("/dashboard/call-queue")) {
@@ -261,6 +278,7 @@ export function ManualDialDock() {
     setLoanId("");
     setNumber("");
     setName("");
+    setUseFresh(false);
   };
 
   dialRef.current = dial;
@@ -415,7 +433,7 @@ export function ManualDialDock() {
           {manualNumbers?.companyHasNumbers && manualNumbers.numbers.length > 0 && (
             <div>
               <label className="text-[10px] font-medium text-muted-foreground">Call from</label>
-              <Select value={callerId} onValueChange={setCallerId}>
+              <Select value={callerId} onValueChange={setCallerId} disabled={useFresh}>
                 <SelectTrigger className="h-8 text-sm">
                   <SelectValue placeholder="Any Manual Dial number" />
                 </SelectTrigger>
@@ -439,7 +457,35 @@ export function ManualDialDock() {
               </Select>
             </div>
           )}
+          {freshNumber && (
+            <label
+              className={cn(
+                "flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 text-xs",
+                useFresh
+                  ? "border-emerald-500 bg-emerald-500/10"
+                  : "border-emerald-500/40 bg-emerald-500/5",
+              )}
+            >
+              <input
+                type="checkbox"
+                className="mt-0.5 h-3.5 w-3.5 accent-emerald-600"
+                checked={useFresh}
+                onChange={(e) => setUseFresh(e.target.checked)}
+              />
+              <span className="min-w-0">
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                  Use today&apos;s fresh number
+                </span>
+                <span className="ml-1.5 font-mono">{formatNumber(freshNumber.number)}</span>
+                <span className="block text-[10px] text-muted-foreground">
+                  A clean number for this call only · {freshNumber.usedToday}/{freshNumber.cap}{" "}
+                  today
+                </span>
+              </span>
+            </label>
+          )}
           {(() => {
+            if (useFresh) return null;
             const picked = manualNumbers?.numbers.find((n) => n.number === callerId);
             return picked && picked.level === "red" ? (
               <p className="text-[11px] text-red-600 dark:text-red-400">
