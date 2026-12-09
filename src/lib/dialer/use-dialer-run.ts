@@ -38,6 +38,8 @@ export interface StartArgs {
   agentNumbers?: string[];
   /** DID shown to the debtor; must be a caller ID assigned to the provider account. */
   callerId?: string;
+  /** Productive Dial: start of the current round (dial-rounds.ts). */
+  roundSince?: string;
   mode?: "local" | "server";
 }
 
@@ -116,6 +118,7 @@ export function useDialerRun(): UseDialerRun {
       agentsAvailable,
       agentNumbers = [],
       callerId,
+      roundSince,
       mode = "server",
     }: StartArgs) => {
       clearTimer();
@@ -150,6 +153,7 @@ export function useDialerRun(): UseDialerRun {
               agentsAvailable: lines,
               agentNumbers,
               callerId,
+              roundSince,
             },
           });
         } catch (err) {
@@ -254,6 +258,7 @@ export function useDialerRun(): UseDialerRun {
       agentsAvailable,
       agentNumbers = [],
       callerId,
+      roundSince,
       mode = "server",
     }: StartArgs) => {
       // Start can take 10+ s (waiting for the phone, then each call placed in turn). A second
@@ -262,7 +267,15 @@ export function useDialerRun(): UseDialerRun {
       if (startingRef.current) return;
       startingRef.current = true;
       try {
-        await startRun({ settings, targets, agentsAvailable, agentNumbers, callerId, mode });
+        await startRun({
+          settings,
+          targets,
+          agentsAvailable,
+          agentNumbers,
+          callerId,
+          roundSince,
+          mode,
+        });
       } finally {
         startingRef.current = false;
       }

@@ -1,5 +1,6 @@
 // Server-side call guard: every provider dial goes through prepareCall (single calls) or
 // planDialerCapacity + prepareCall (dialer legs). Rules themselves are in guard-rules.ts.
+import { skipSince } from "../dialer/dial-rounds";
 import { getSupabaseAdmin } from "@/lib/supabase-admin.server";
 import {
   GLOBAL_CHANNEL_LIMIT,
@@ -779,9 +780,11 @@ export async function predictiveQueueForPortfolios(
 export async function debtorsCalledToday(
   clientId: string,
   debtorIds: string[],
+  /** Start of the agent's current Productive Dial round (dial-rounds.ts); midnight IST if unset. */
+  roundSince?: string,
 ): Promise<Set<string>> {
   const ist = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-  const since = new Date(`${ist}T00:00:00+05:30`).toISOString();
+  const since = skipSince(roundSince, new Date(`${ist}T00:00:00+05:30`).toISOString(), Date.now());
   const ids = [...new Set(debtorIds.filter(Boolean))];
   const called = new Set<string>();
   for (let i = 0; i < ids.length; i += 150) {

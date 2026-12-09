@@ -26,6 +26,6 @@ export function tickOutcome(ticked: DialerRun | null | undefined, misses: number
 }
 
 export const LIST_DONE_MESSAGE =
-  "Productive Dial finished: everyone in this list has been called today. Pick another filter or portfolio and start again.";
+  "Productive Dial finished this round: everyone in this list has been called. Press Productive Dial again to start the next round, or pick another filter or portfolio.";
 export const RUN_LOST_MESSAGE =
-  "Productive Dial stopped because SamvadX restarted. Press Productive Dial again to carry on — people already called today are skipped.";
+  "Productive Dial stopped because SamvadX restarted. Press Productive Dial again to carry on — people already called in this round are skipped.";

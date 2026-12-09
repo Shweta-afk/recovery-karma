@@ -1,4 +1,11 @@
 import { paidDateProblem } from "@/lib/paid-date";
+import {
+  currentRound,
+  isRoundDone,
+  nextRound,
+  roundStorageKey,
+  type DialRound,
+} from "@/lib/dialer/dial-rounds";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
@@ -550,8 +557,20 @@ export function CallQueueContent({
       return;
     }
     setActiveDialMode("predictive");
-    try {
-      await dialer.start({
+    // Rounds (dial-rounds.ts): borrowers already rung in this round are skipped; once everyone
+    // has been rung, the agent may start the next round, which rings them all again.
+    const today = todayIstKey();
+    const roundKey = roundStorageKey(agentKey, activePortfolioFilter);
+    const readRound = () => {
+      try {
+        return currentRound(JSON.parse(localStorage.getItem(roundKey) ?? "null"), today);
+      } catch {
+        return null;
+      }
+    };
+    let round = readRound();
+    const startWith = (r: DialRound | null) =>
+      dialer.start({
         // This button is Productive Dial whatever mode the portfolio was saved with.
         settings: { ...dialerSettings, dialerMode: "predictive" },
         targets: target.map((d) => ({
@@ -563,14 +582,33 @@ export function CallQueueContent({
         })),
         agentNumbers,
         callerId: manualDialCallerId,
+        roundSince: r?.since,
       });
+    try {
+      try {
+        await startWith(round);
+      } catch (e) {
+        if (!isRoundDone(e)) throw e;
+        const n = round?.n ?? 1;
+        const ok = window.confirm(
+          `Everyone in this list has been called in round ${n} today.\n\nStart round ${n + 1}? Productive Dial will call them all again from the top.`,
+        );
+        if (!ok) {
+          setActiveDialMode(null);
+          return;
+        }
+        round = nextRound(round, today, new Date().toISOString());
+        localStorage.setItem(roundKey, JSON.stringify(round));
+        await startWith(round);
+      }
     } catch (e) {
       setActiveDialMode(null);
       toast.error(errorText(e, "Failed to start the dialer"));
       return;
     }
+    const roundNo = round?.n ?? 1;
     toast.success(
-      `Productive Dial started on the ${activeFilter && queueFilter !== "all" ? `"${activeFilter.label}"` : "full"} queue. Borrowers already called today are left out.`,
+      `Productive Dial round ${roundNo} started on the ${activeFilter && queueFilter !== "all" ? `"${activeFilter.label}"` : "full"} queue. Borrowers already called in this round are left out.`,
     );
     // No demo "AI Bot transfer" here any more (removed 2026-11-21): 6 s after Start it opened a
     // fake call screen for a borrower from the list, and while that screen was open the real

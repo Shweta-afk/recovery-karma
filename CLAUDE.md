@@ -662,6 +662,13 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   engine.ts; `endReason: "list_done"`), and the browser (`tickOutcome`, dialer/tick-outcome.ts,
   tested in `scripts/dialer-tick-outcome.test.ts`) shows "everyone in this list has been called
   today" or, after 3 replies with no run, "SamvadX restarted — press Productive Dial again".
+- **Rounds (user, 2026-12-09).** Productive Dial skips borrowers rung in the agent's CURRENT ROUND,
+  not just "today": stop/start carries on where it was; when nobody is left the server refuses with
+  `ROUND_DONE_MESSAGE` and Call Queue asks to start round N+1, which rings everyone again. The round
+  (day, number, start time) lives in the browser per agent + portfolio filter
+  (`roundStorageKey`, `dial-rounds.ts`, tested in `scripts/dial-rounds.test.ts`); the server clamps
+  `roundSince` to today (`skipSince`). Round 1 = from midnight IST, the old rule. Manager queue
+  Productive Dial has no rounds yet (always round 1).
 - **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
   silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
   ended those legs, counted them as pending, and stopped for good once pending reached free agents

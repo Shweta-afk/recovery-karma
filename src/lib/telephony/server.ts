@@ -12,6 +12,7 @@
 // across requests in a single dev/Node process but NOT across serverless instances, and
 // there is no always-on loop yet — the client polls tickDialerRun while a manager watches.
 // A browser-independent background loop needs a worker/cron, which is the SIP-time step.
+import { ROUND_DONE_MESSAGE } from "../dialer/dial-rounds";
 import { createServerFn } from "@tanstack/react-start";
 // Type-only import — erased at compile time, so this server module never pulls the
 // supabase client (portfolio-store's runtime dep) into scope.
@@ -910,6 +911,8 @@ export const startDialerRun = createServerFn({ method: "POST" })
       agentNumbers?: string[];
       /** DID shown to the debtor. Must be a caller ID assigned to the provider account. */
       callerId?: string;
+      /** Productive Dial: start of the agent's current round (dial-rounds.ts). */
+      roundSince?: string;
     }) => d,
   )
   .handler(async ({ data }) => {
@@ -938,6 +941,7 @@ export const startDialerRun = createServerFn({ method: "POST" })
       const called = await debtorsCalledToday(
         caller.clientId,
         targets.map((t) => t.id),
+        typeof data.roundSince === "string" ? data.roundSince : undefined,
       );
       if (called.size) {
         skippedTargets.set(data.runId, called);
@@ -946,9 +950,7 @@ export const startDialerRun = createServerFn({ method: "POST" })
         skippedCalledToday = before - targets.length;
       }
       if (!targets.length) {
-        throw new Error(
-          "Everyone in this list has already been called today. Pick another filter or portfolio.",
-        );
+        throw new Error(ROUND_DONE_MESSAGE);
       }
     }
 
