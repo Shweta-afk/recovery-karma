@@ -734,6 +734,26 @@ the code comments, not just the variable names, when working in `dashboard.call-
 
 ---
 
+## AI calling agent — pilot (user, 2026-12-07)
+
+Two tracks: **Sarvam Voice Agents** for the pilot (₹3.50/min, Hindi/English/Marathi, hands over to
+a human), and our own model built alongside it. Superadmin → **AI Calls (pilot)**
+(`superadmin.ai-calls.tsx`, actions `ai-call-actions.server.ts`) places test calls; server
+`ai-agent/sarvam.server.ts`, pure rules `ai-agent/sarvam-rules.ts` (tested in
+`scripts/sarvam-ai-call.test.ts`). Results arrive at `/api/ai-agent/webhook`; each call's URL
+carries its own HMAC token, and the endpoint returns 503 without `SARVAM_WEBHOOK_SECRET`. Results
+are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, **NOT LIVE**; also added
+to `erase_company_data`). Agent instructions and the vendor console setup are in
+`docs/AI_AGENT_INSTRUCTIONS.md`.
+
+- **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
+  do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
+  use "on behalf of any third party" until they give written permission.
+- AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never
+  a payment.
+- Never name the vendor on company screens.
+- Never train our own model on Sarvam's transcripts (their terms forbid it).
+
 ## What's real vs. aspirational
 
 **AI call scoring is NOT an LLM call.** `debtors.ai_score` is a deterministic formula —
