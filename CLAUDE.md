@@ -1737,6 +1737,8 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   `company_recording_bytes`), calling numbers (non-rotation `telephony_dids`) and daily fresh
   numbers (`rotation`). Quantities start from today's counts (`loadCallingCounts`), prices from
   `client_price_lists.calling_prices` (price list card → Calling); both editable per invoice.
+  Prints a **billing period** (from–to, default the whole month, editable; `periodFrom`/`periodTo`
+  on each line, `billingPeriodOf`). Line quantities may have 2 decimals (storage GB).
   Rules `callingInvoiceLines` (invoice-math.ts, tested in `scripts/calling-invoice.test.ts`).
   Migration `20261212_calling_invoices.sql`.
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`

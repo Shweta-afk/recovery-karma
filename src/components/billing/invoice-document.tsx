@@ -9,6 +9,7 @@ import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   amountInWords,
+  billingPeriodOf,
   formatIsoDate,
   isBillOfSupply,
   walletCreditOf,
@@ -76,6 +77,7 @@ export function InvoiceDocument({
   // No supplier GSTIN → a Bill of Supply: no GST is charged, so no tax rows or reverse charge.
   const billOfSupply = isBillOfSupply(invoice);
   const chargedOn = invoice.lines.find((l) => l.chargedOn)?.chargedOn;
+  const period = billingPeriodOf(invoice.lines);
   const walletCredit = walletCreditOf(invoice);
   const cancelled = invoice.status === "cancelled";
   // Printed on the company letterhead only when the invoice was ISSUED with it on (the setting
@@ -142,6 +144,12 @@ export function InvoiceDocument({
                   : "Setup fee charged on"}
               </span>{" "}
               {formatIsoDate(chargedOn)}
+            </p>
+          )}
+          {!credit && period && (
+            <p>
+              <span className="text-neutral-500">Billing period</span> {formatIsoDate(period.from)}{" "}
+              to {formatIsoDate(period.to)}
             </p>
           )}
           {credit ? (

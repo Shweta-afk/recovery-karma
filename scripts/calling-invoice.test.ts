@@ -3,7 +3,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   EMPTY_PRICE_LIST,
+  billingPeriodOf,
+  billingPeriodProblem,
   bytesToGb,
+  monthRange,
   callingInvoiceLines,
   invoiceDisclaimer,
   priceListChanges,
@@ -29,11 +32,11 @@ describe("callingInvoiceLines", () => {
       freshNumbers: 10,
     });
     expect(lines.map((l) => [l.description, l.quantity, l.rate, l.amount])).toEqual([
-      ["Agent seats — November 2026", 18, 500, 9000],
-      ["Admin & manager seats — November 2026", 3, 300, 900],
-      ["Call recording storage — November 2026", 12.5, 20, 250],
-      ["Calling numbers (DIDs) — November 2026", 20, 250, 5000],
-      ["Daily fresh numbers — November 2026", 10, 400, 4000],
+      ["Agent seats — 01 Nov 2026 to 30 Nov 2026", 18, 500, 9000],
+      ["Admin & manager seats — 01 Nov 2026 to 30 Nov 2026", 3, 300, 900],
+      ["Call recording storage — 01 Nov 2026 to 30 Nov 2026", 12.5, 20, 250],
+      ["Calling numbers (DIDs) — 01 Nov 2026 to 30 Nov 2026", 20, 250, 5000],
+      ["Daily fresh numbers — 01 Nov 2026 to 30 Nov 2026", 10, 400, 4000],
     ]);
     expect(sumLines(lines)).toBe(19150);
   });
@@ -78,5 +81,27 @@ test("a calling price change is listed for the contract update", () => {
 });
 
 test("calling invoices carry their own terms", () => {
-  expect(invoiceDisclaimer("calling", "X")[0]).toMatch(/^Calling charges are for the month/);
+  expect(invoiceDisclaimer("calling", "X")[0]).toMatch(/^Calling charges are for the billing period/);
+});
+
+describe("billing period", () => {
+  test("defaults to the whole month and is kept on every line", () => {
+    expect(monthRange("2026-11")).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(monthRange("2028-02")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
+    const lines = callingInvoiceLines(
+      prices,
+      "2026-11",
+      { agents: 2, staff: 0, storageGb: 0, numbers: 0, freshNumbers: 0 },
+      { from: "2026-11-15", to: "2026-11-30" },
+    );
+    expect(lines[0].description).toBe("Agent seats — 15 Nov 2026 to 30 Nov 2026");
+    expect(billingPeriodOf(lines)).toEqual({ from: "2026-11-15", to: "2026-11-30" });
+    expect(billingPeriodOf([{ description: "x", amount: 1 }])).toBeNull();
+  });
+  test("start after end, or over a year, is refused", () => {
+    expect(billingPeriodProblem("2026-11-01", "2026-11-30")).toBeNull();
+    expect(billingPeriodProblem("2026-11-30", "2026-11-01")).toMatch(/after its end/);
+    expect(billingPeriodProblem("2026-01-01", "2027-06-01")).toMatch(/longer than a year/);
+    expect(billingPeriodProblem("", "2026-11-01")).toMatch(/both dates/);
+  });
 });
