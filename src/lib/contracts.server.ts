@@ -24,7 +24,7 @@ import {
   letterheadLine,
   templateValueMap,
 } from "./contract-template";
-import type { InvoiceParty } from "./invoice-math";
+import { EMPTY_PRICE_LIST, type InvoiceParty } from "./invoice-math";
 import { loadPriceList } from "./price-list.server";
 import {
   CONTRACTS_VISIBLE_TO_COMPANIES,
@@ -1296,7 +1296,7 @@ export const publishMasterAgreement = createServerFn({ method: "POST" })
         supplierLegalName: "",
         effectiveDate: "",
         today: "",
-        prices: { setupLines: [], monthlyLines: [], perSeatFee: 0, paymentTermsDays: null },
+        prices: EMPTY_PRICE_LIST,
         paymentTermsDays: 0,
         agentSeatLimit: null,
         managerSeatLimit: null,

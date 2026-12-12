@@ -1731,6 +1731,14 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   prints it under the line and in the wallet box as free / not charged, with the total credited
   (`walletCreditOf().extra/totalCredited`). Never part of taxable value or GST. Invoice + extra ≤
   the recharge (server-checked). Invoices issued before this show no extra.
+- **Calling invoice (user, 2026-12-12)**: kind `calling`, one live per company per month
+  (`invoices_calling_once`), Superadmin → Invoices → **Calls** tab. Lines = quantity × monthly
+  price for agent seats, admin + manager seats, call-recording storage (GB kept now, SQL
+  `company_recording_bytes`), calling numbers (non-rotation `telephony_dids`) and daily fresh
+  numbers (`rotation`). Quantities start from today's counts (`loadCallingCounts`), prices from
+  `client_price_lists.calling_prices` (price list card → Calling); both editable per invoice.
+  Rules `callingInvoiceLines` (invoice-math.ts, tested in `scripts/calling-invoice.test.ts`).
+  Migration `20261212_calling_invoices.sql`.
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`
   (`period_month`; partial unique index `invoices_monthly_once` = one live invoice per company per
   month). Due date uses the company's terms, else the supplier's.

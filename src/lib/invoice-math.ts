@@ -5,7 +5,7 @@
 // Every amount is in rupees with paise, rounded half-up to 2 decimals at each step the way the
 // invoice prints it, so the stored total always equals the sum of the printed lines.
 
-export type InvoiceKind = "insights_topup" | "setup" | "monthly";
+export type InvoiceKind = "insights_topup" | "setup" | "monthly" | "calling";
 
 /** One charged row on an invoice. Amounts are before GST. `quantity` × `rate` = `amount` when
  *  a line is priced per unit (e.g. 18 agent seats × ₹500); otherwise quantity prints as 1. */
@@ -84,6 +84,7 @@ export const INVOICE_KIND_LABEL: Record<InvoiceKind, string> = {
   insights_topup: "Insights wallet top-up",
   setup: "Setup fee",
   monthly: "Monthly fee",
+  calling: "Calling services",
 };
 
 export const GST_RATE = 18;
@@ -476,16 +477,21 @@ export function invoiceDisclaimer(kind: InvoiceKind, supplierName: string): stri
           // Insights agreement 2.2; MSA 10.2
           "Each lookup is charged to the prepaid balance, including lookups that return no result. Prepaid balance is non-refundable; unused balance carries forward until the service ends.",
         ]
-      : kind === "monthly"
+      : kind === "calling"
         ? [
-            // Restates nothing beyond what the invoice itself says — no MSA clause is cited
-            // for monthly fees until the signed MSA's fee schedule is confirmed.
-            "Monthly charges are for the month stated on this invoice, at the prices agreed in the client's commercial schedule.",
+            "Calling charges are for the month stated on this invoice: seats, calling numbers and daily fresh numbers held by the client in that month, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
+            "Calls must be made within the permitted calling hours and in line with applicable law and RBI guidance on recovery calls; the client is responsible for how its users use the calling service.",
           ]
-        : [
-            // MSA 10.1
-            "Setup fees are non-refundable once the service has commenced.",
-          ];
+        : kind === "monthly"
+          ? [
+              // Restates nothing beyond what the invoice itself says — no MSA clause is cited
+              // for monthly fees until the signed MSA's fee schedule is confirmed.
+              "Monthly charges are for the month stated on this invoice, at the prices agreed in the client's commercial schedule.",
+            ]
+          : [
+              // MSA 10.1
+              "Setup fees are non-refundable once the service has commenced.",
+            ];
   return [
     ...specific,
     ...common,
@@ -503,6 +509,47 @@ export interface PriceList {
   perSeatFee: number;
   /** null = the supplier default from billing_profile. */
   paymentTermsDays: number | null;
+  /** Prices for the monthly calling invoice (user, 2026-12-12). */
+  calling: CallingPrices;
+}
+
+/** Monthly calling prices, before GST. 0 = not charged (the line is left off the invoice). */
+export interface CallingPrices {
+  /** Per agent per month. */
+  agentSeat: number;
+  /** Per admin or manager per month. */
+  staffSeat: number;
+  /** Per GB of call recordings kept, per month. */
+  storagePerGb: number;
+  /** Per calling number (DID) held, per month. */
+  perNumber: number;
+  /** Per daily fresh (rotation) number held, per month. */
+  perFreshNumber: number;
+}
+
+export const EMPTY_CALLING_PRICES: CallingPrices = {
+  agentSeat: 0,
+  staffSeat: 0,
+  storagePerGb: 0,
+  perNumber: 0,
+  perFreshNumber: 0,
+};
+
+/** Reads stored calling prices (client_price_lists.calling_prices jsonb); anything missing or
+ *  not a non-negative number reads as 0. */
+export function toCallingPrices(v: unknown): CallingPrices {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const n = (k: keyof CallingPrices) => {
+    const x = Number(o[k]);
+    return Number.isFinite(x) && x > 0 ? round2(x) : 0;
+  };
+  return {
+    agentSeat: n("agentSeat"),
+    staffSeat: n("staffSeat"),
+    storagePerGb: n("storagePerGb"),
+    perNumber: n("perNumber"),
+    perFreshNumber: n("perFreshNumber"),
+  };
 }
 
 export const EMPTY_PRICE_LIST: PriceList = {
@@ -510,7 +557,70 @@ export const EMPTY_PRICE_LIST: PriceList = {
   monthlyLines: [],
   perSeatFee: 0,
   paymentTermsDays: null,
+  calling: EMPTY_CALLING_PRICES,
 };
+
+/** What a company holds, counted for its calling invoice. Each is editable on the form. */
+export interface CallingCounts {
+  agents: number;
+  /** Admins + managers. */
+  staff: number;
+  /** Call recordings kept, in GB (2 decimals). */
+  storageGb: number;
+  /** Calling numbers held, not counting the daily fresh set. */
+  numbers: number;
+  /** Daily fresh (rotation) numbers held. */
+  freshNumbers: number;
+}
+
+export const CALLING_ITEMS: {
+  key: keyof CallingCounts;
+  price: keyof CallingPrices;
+  label: string;
+  unit: string;
+}[] = [
+  { key: "agents", price: "agentSeat", label: "Agent seats", unit: "agent" },
+  { key: "staff", price: "staffSeat", label: "Admin & manager seats", unit: "user" },
+  { key: "storageGb", price: "storagePerGb", label: "Call recording storage", unit: "GB" },
+  { key: "numbers", price: "perNumber", label: "Calling numbers (DIDs)", unit: "number" },
+  {
+    key: "freshNumbers",
+    price: "perFreshNumber",
+    label: "Daily fresh numbers",
+    unit: "number",
+  },
+];
+
+/** Bytes → GB (1 GB = 1024³ bytes), rounded UP to 2 decimals so a few MB never bills as 0. */
+export function bytesToGb(bytes: number): number {
+  if (!(bytes > 0)) return 0;
+  return Math.ceil((bytes / 1024 ** 3) * 100) / 100;
+}
+
+/** The lines of a calling invoice: quantity × rate for each item, leaving off any with no
+ *  quantity or no price. Seats and numbers are whole; storage keeps 2 decimals. */
+export function callingInvoiceLines(
+  prices: CallingPrices,
+  month: string,
+  counts: CallingCounts,
+): InvoiceLine[] {
+  const label = monthLabel(month);
+  const lines: InvoiceLine[] = [];
+  for (const item of CALLING_ITEMS) {
+    const raw = Number(counts[item.key]) || 0;
+    const quantity =
+      item.key === "storageGb" ? round2(Math.max(0, raw)) : Math.max(0, Math.floor(raw));
+    const rate = round2(Number(prices[item.price]) || 0);
+    if (quantity <= 0 || rate <= 0) continue;
+    lines.push({
+      description: `${item.label} — ${label}`,
+      quantity,
+      rate,
+      amount: round2(quantity * rate),
+    });
+  }
+  return lines;
+}
 
 /** "2026-10" → "October 2026" */
 /** "12 Oct 2026" for a "YYYY-MM-DD" day key (read as a calendar day, no time zone shift). */
@@ -582,6 +692,12 @@ export function priceListChanges(before: PriceList, after: PriceList): string[] 
     out.push(
       `Price per agent seat per month: ${rupees(before.perSeatFee)} → ${rupees(after.perSeatFee)}`,
     );
+  }
+  for (const item of CALLING_ITEMS) {
+    const a = round2(before.calling[item.price]);
+    const b = round2(after.calling[item.price]);
+    if (a !== b)
+      out.push(`Calling — ${item.label} per ${item.unit} per month: ${rupees(a)} → ${rupees(b)}`);
   }
   if (before.paymentTermsDays !== after.paymentTermsDays) {
     const t = (d: number | null) => (d === null ? "standard terms" : `${d} days`);
