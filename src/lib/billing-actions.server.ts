@@ -19,6 +19,7 @@ import {
   invoiceBalance,
   priceListChanges,
   round2,
+  toCallingPrices,
   toInvoiceRecord,
   type CreditNoteRecord,
   type InvoiceParty,
@@ -60,6 +61,15 @@ export const savePriceList = createServerFn({ method: "POST" })
         monthlyLines: z.array(priceLineSchema).max(20),
         perSeatFee: z.number().finite().min(0).max(10_000_000),
         paymentTermsDays: z.number().int().min(0).max(365).nullable(),
+        calling: z
+          .object({
+            agentSeat: z.number().finite().min(0).max(10_000_000),
+            staffSeat: z.number().finite().min(0).max(10_000_000),
+            storagePerGb: z.number().finite().min(0).max(10_000_000),
+            perNumber: z.number().finite().min(0).max(10_000_000),
+            perFreshNumber: z.number().finite().min(0).max(10_000_000),
+          })
+          .optional(),
       })
       .parse(d),
   )
@@ -71,6 +81,7 @@ export const savePriceList = createServerFn({ method: "POST" })
       monthlyLines: data.monthlyLines.map((l) => ({ ...l, amount: round2(l.amount) })),
       perSeatFee: round2(data.perSeatFee),
       paymentTermsDays: data.paymentTermsDays,
+      calling: data.calling ? toCallingPrices(data.calling) : before.calling,
     };
     const { error } = await raw().from("client_price_lists").upsert({
       client_id: data.clientId,
@@ -82,6 +93,19 @@ export const savePriceList = createServerFn({ method: "POST" })
       updated_by: caller.superadminId,
     });
     if (error) throw appError("SX-4201", "Could not save the price list.", error);
+    if (data.calling) {
+      const { error: cpErr } = await raw()
+        .from("client_price_lists")
+        .update({ calling_prices: after.calling })
+        .eq("client_id", data.clientId);
+      if (cpErr) {
+        throw appError(
+          "SX-4202",
+          "Saved the rest of the price list, but not the calling prices (is migrations/20261212_calling_invoices.sql applied?).",
+          cpErr,
+        );
+      }
+    }
 
     const changes = priceListChanges(before, after);
     // Only a price list that existed before is a "change" worth a contract update — filling one
@@ -90,6 +114,7 @@ export const savePriceList = createServerFn({ method: "POST" })
       before.setupLines.length > 0 ||
       before.monthlyLines.length > 0 ||
       before.perSeatFee > 0 ||
+      Object.values(before.calling).some((v) => v > 0) ||
       before.paymentTermsDays !== null;
     let draftId: string | null = null;
     if (changes.length && hadPrices) {

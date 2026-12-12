@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  CALLING_ITEMS,
   SETUP_LINE_ITEMS,
   setupLine,
   setupPackage,
   sumLines,
+  type CallingPrices,
   type PriceList,
 } from "@/lib/invoice-math";
 import { IncludedItemsEditor } from "./included-items-editor";
@@ -100,6 +102,7 @@ export function CompanyPriceListCard({
     !priceList.setupLines.length &&
     !priceList.monthlyLines.length &&
     !priceList.perSeatFee &&
+    !Object.values(priceList.calling).some((v) => v > 0) &&
     priceList.paymentTermsDays === null;
   // The setup fee is one total; the items only say what it covers (user, 2026-10-12).
   const [setupAmount, setSetupAmount] = useState("");
@@ -107,6 +110,9 @@ export function CompanyPriceListCard({
   const [monthly, setMonthly] = useState<DraftLine[]>([]);
   const [perSeat, setPerSeat] = useState("");
   const [terms, setTerms] = useState("");
+  const [calling, setCalling] = useState<Record<keyof CallingPrices, string>>(
+    {} as Record<keyof CallingPrices, string>,
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -121,6 +127,14 @@ export function CompanyPriceListCard({
     );
     setPerSeat(priceList.perSeatFee ? String(priceList.perSeatFee) : "");
     setTerms(priceList.paymentTermsDays === null ? "" : String(priceList.paymentTermsDays));
+    setCalling(
+      Object.fromEntries(
+        CALLING_ITEMS.map((i) => [
+          i.price,
+          priceList.calling[i.price] ? String(priceList.calling[i.price]) : "",
+        ]),
+      ) as Record<keyof CallingPrices, string>,
+    );
   }, [priceList]);
 
   const save = async () => {
@@ -144,6 +158,9 @@ export function CompanyPriceListCard({
           monthlyLines: fromDraft(monthly),
           perSeatFee: Number(perSeat) || 0,
           paymentTermsDays: termsNum,
+          calling: Object.fromEntries(
+            CALLING_ITEMS.map((i) => [i.price, Math.max(0, Number(calling[i.price]) || 0)]),
+          ) as unknown as CallingPrices,
         },
       });
       if (!res.changes.length) toast.success("Price list saved (no changes)");
@@ -168,9 +185,9 @@ export function CompanyPriceListCard({
           Price list
         </CardTitle>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          Set this company's prices once (before GST). Setup and monthly invoices open prefilled
-          from here, and its contract schedule is generated from it. Insights prices are on the
-          Settings tab. {empty ? "Nothing saved yet." : ""}
+          Set this company's prices once (before GST). Setup, monthly and calling invoices open
+          prefilled from here, and its contract schedule is generated from it. Insights prices are
+          on the Settings tab. {empty ? "Nothing saved yet." : ""}
         </p>
       </CardHeader>
       <CardContent className="space-y-5 pt-4">
@@ -213,6 +230,28 @@ export function CompanyPriceListCard({
               placeholder="0 = no seat charge"
               className="h-8 w-36 text-right text-xs"
             />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold">Calling (monthly calling invoice)</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {CALLING_ITEMS.map((i) => (
+              <label key={i.price} className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  {i.label} — per {i.unit} per month ₹
+                </span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={calling[i.price] ?? ""}
+                  onChange={(e) => setCalling((c) => ({ ...c, [i.price]: e.target.value }))}
+                  placeholder="0 = not charged"
+                  className="h-8 w-32 text-right text-xs"
+                />
+              </label>
+            ))}
           </div>
         </div>
 

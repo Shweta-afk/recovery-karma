@@ -4,7 +4,14 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "./supabase-admin.server";
-import { EMPTY_PRICE_LIST, type InvoiceLine, type PriceList } from "./invoice-math";
+import {
+  EMPTY_CALLING_PRICES,
+  EMPTY_PRICE_LIST,
+  toCallingPrices,
+  type CallingPrices,
+  type InvoiceLine,
+  type PriceList,
+} from "./invoice-math";
 
 export const toPriceLines = (v: unknown): InvoiceLine[] =>
   Array.isArray(v)
@@ -27,6 +34,16 @@ export async function loadPriceList(clientId: string): Promise<PriceList> {
     .eq("client_id", clientId)
     .maybeSingle();
   if (error || !data) return EMPTY_PRICE_LIST;
+  // Read on its own so a database without migrations/20261212_calling_invoices.sql still loads
+  // the rest of the price list.
+  let calling: CallingPrices = EMPTY_CALLING_PRICES;
+  const cp = await raw
+    .from("client_price_lists")
+    .select("calling_prices")
+    .eq("client_id", clientId)
+    .maybeSingle();
+  if (!cp.error && cp.data)
+    calling = toCallingPrices((cp.data as { calling_prices: unknown }).calling_prices);
   const r = data as {
     setup_lines: unknown;
     monthly_lines: unknown;
@@ -38,5 +55,6 @@ export async function loadPriceList(clientId: string): Promise<PriceList> {
     monthlyLines: toPriceLines(r.monthly_lines),
     perSeatFee: Number(r.per_seat_fee),
     paymentTermsDays: r.payment_terms_days,
+    calling,
   };
 }

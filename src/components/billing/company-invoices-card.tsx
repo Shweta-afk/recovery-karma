@@ -2,7 +2,7 @@
 // company) and on a company's Billing tab. Laid out so nothing needs a long scroll:
 //
 //   Bill to       — everything the company filled in (Admin → Settings), editable here too
-//   New invoice   — one tab per kind: Setup · Insights · Monthly · Calls (coming soon). Each has
+//   New invoice   — one tab per kind: Setup · Insights · Monthly · Calls. Each has
 //                   Preview (the real invoice, nothing saved) and Issue. Issuing opens Send.
 //   Issued        — the company's invoices with Sent / Viewed, Send, payments and credit notes
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -39,6 +39,10 @@ import {
   stateName,
   monthLabel,
   monthlyInvoiceLines,
+  callingInvoiceLines,
+  CALLING_ITEMS,
+  type CallingCounts,
+  type CallingPrices,
   EMPTY_PRICE_LIST,
   SETUP_LINE_ITEMS,
   setupLine,
@@ -104,10 +108,20 @@ type Draft =
     }
   | { kind: "setup"; lines: { description: string; amount: number }[]; chargedOn: string }
   | {
-      kind: "monthly";
+      kind: "monthly" | "calling";
       periodMonth: string;
       lines: { description: string; amount: number; quantity?: number; rate?: number }[];
     };
+
+const NO_COUNTS: CallingCounts = { agents: 0, staff: 0, storageGb: 0, numbers: 0, freshNumbers: 0 };
+type CallingForm = Record<keyof CallingCounts, { qty: string; rate: string }>;
+const callingFormFrom = (counts: CallingCounts, prices: CallingPrices): CallingForm =>
+  Object.fromEntries(
+    CALLING_ITEMS.map((i) => [
+      i.key,
+      { qty: String(counts[i.key]), rate: prices[i.price] ? String(prices[i.price]) : "" },
+    ]),
+  ) as CallingForm;
 
 export function CompanyInvoicesCard({
   clientId,
@@ -126,6 +140,11 @@ export function CompanyInvoicesCard({
   const [topups, setTopups] = useState<UninvoicedTopup[]>([]);
   const [priceList, setPriceList] = useState<PriceList>(EMPTY_PRICE_LIST);
   const [activeAgents, setActiveAgents] = useState(0);
+  const [callingCounts, setCallingCounts] = useState<CallingCounts>(NO_COUNTS);
+  const [callingMonth, setCallingMonth] = useState(() => recentMonths()[1]);
+  const [callingForm, setCallingForm] = useState<CallingForm>(() =>
+    callingFormFrom(NO_COUNTS, EMPTY_PRICE_LIST.calling),
+  );
 
   const [editing, setEditing] = useState(false);
   const [draftDetails, setDraftDetails] = useState<CompanyDetails>(EMPTY_COMPANY_DETAILS);
@@ -175,6 +194,7 @@ export function CompanyInvoicesCard({
       setTopups(company.uninvoicedTopups);
       setPriceList(company.priceList);
       setActiveAgents(company.activeAgents);
+      setCallingCounts(company.callingCounts);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load invoices");
     } finally {
@@ -189,6 +209,11 @@ export function CompanyInvoicesCard({
   }, [load]);
   useEffect(() => resetSetup(priceList), [priceList]);
   useEffect(() => setSeats(String(activeAgents)), [activeAgents]);
+  const resetCalling = useCallback(
+    () => setCallingForm(callingFormFrom(callingCounts, priceList.calling)),
+    [callingCounts, priceList],
+  );
+  useEffect(resetCalling, [resetCalling]);
 
   // ONE charged line — the total — with what it includes listed under it (no per-item prices).
   const setupTotal = Number(setupAmount) || 0;
@@ -197,15 +222,27 @@ export function CompanyInvoicesCard({
     () => monthlyInvoiceLines(priceList, month, Math.max(0, Math.floor(Number(seats) || 0))),
     [priceList, month, seats],
   );
-  const billedMonths = useMemo(
-    () =>
+  const billedMonthsOf = useCallback(
+    (kind: "monthly" | "calling") =>
       new Set(
         invoices
-          .filter((i) => i.kind === "monthly" && i.status !== "cancelled" && i.periodMonth)
+          .filter((i) => i.kind === kind && i.status !== "cancelled" && i.periodMonth)
           .map((i) => i.periodMonth as string),
       ),
     [invoices],
   );
+  const billedMonths = useMemo(() => billedMonthsOf("monthly"), [billedMonthsOf]);
+  const billedCallingMonths = useMemo(() => billedMonthsOf("calling"), [billedMonthsOf]);
+  const callingLines = useMemo(() => {
+    const num = (v: string) => Math.max(0, Number(v) || 0);
+    const counts = Object.fromEntries(
+      CALLING_ITEMS.map((i) => [i.key, num(callingForm[i.key].qty)]),
+    ) as unknown as CallingCounts;
+    const prices = Object.fromEntries(
+      CALLING_ITEMS.map((i) => [i.price, num(callingForm[i.key].rate)]),
+    ) as unknown as CallingPrices;
+    return callingInvoiceLines(prices, callingMonth, counts);
+  }, [callingForm, callingMonth]);
 
   const check = checkCompanyDetails(details);
   const detailsComplete = check.missing.length === 0 && !Object.keys(check.invalid).length;
@@ -265,6 +302,7 @@ export function CompanyInvoicesCard({
       toast.success(`Invoice ${inv.invoiceNumber} issued — now send it`);
       setPreview(null);
       if (draft.kind === "setup") resetSetup(priceList);
+      if (draft.kind === "calling") resetCalling();
       await load();
       setSendFor(inv);
     } catch (err) {
@@ -802,15 +840,116 @@ export function CompanyInvoicesCard({
             </TabsContent>
 
             {/* Calls */}
-            <TabsContent value="calls">
-              <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
-                <Phone className="mx-auto mb-2 h-6 w-6 text-muted-foreground/50" />
-                <p className="text-sm font-medium text-foreground">Call invoices — coming soon</p>
-                <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                  When calling is billed by usage, invoices for calls will be made here, the same
-                  way as Insights.
-                </p>
+            <TabsContent value="calls" className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <label className="flex items-center gap-2">
+                  <span className="text-muted-foreground">Month</span>
+                  <Select value={callingMonth} onValueChange={setCallingMonth}>
+                    <SelectTrigger className="h-8 w-44 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {months.map((m) => (
+                        <SelectItem key={m} value={m} className="text-xs">
+                          {monthLabel(m)}
+                          {billedCallingMonths.has(m) ? " · invoiced" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 gap-1 text-[11px]"
+                  onClick={resetCalling}
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset to today's counts & price list
+                </Button>
               </div>
+              <div className="overflow-x-auto rounded-md border border-border">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/40 text-[11px] text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-1.5 text-left font-medium">Item</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Quantity</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Price per month (₹)</th>
+                      <th className="px-3 py-1.5 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {CALLING_ITEMS.map((item) => {
+                      const row = callingForm[item.key];
+                      const qty = Math.max(0, Number(row.qty) || 0);
+                      const rate = Math.max(0, Number(row.rate) || 0);
+                      const set = (patch: Partial<{ qty: string; rate: string }>) =>
+                        setCallingForm((f) => ({ ...f, [item.key]: { ...f[item.key], ...patch } }));
+                      return (
+                        <tr key={item.key}>
+                          <td className="px-3 py-1.5">
+                            <div>{item.label}</div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Now: {callingCounts[item.key]} {item.unit}
+                              {item.key !== "storageGb" && callingCounts[item.key] !== 1 ? "s" : ""}
+                            </div>
+                          </td>
+                          <td className="px-3 py-1.5 text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              step={item.key === "storageGb" ? "0.01" : "1"}
+                              value={row.qty}
+                              onChange={(e) => set({ qty: e.target.value })}
+                              className="ml-auto h-7 w-24 text-right text-xs"
+                            />
+                          </td>
+                          <td className="px-3 py-1.5 text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={row.rate}
+                              placeholder="0 = not charged"
+                              onChange={(e) => set({ rate: e.target.value })}
+                              className="ml-auto h-7 w-28 text-right text-xs"
+                            />
+                          </td>
+                          <td className="px-3 py-1.5 text-right tabular-nums">
+                            {qty > 0 && rate > 0 ? formatRupees(qty * rate) : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-border font-medium">
+                      <td className="px-3 py-1.5" colSpan={3}>
+                        Total before GST
+                      </td>
+                      <td className="px-3 py-1.5 text-right tabular-nums">
+                        {formatRupees(callingLines.reduce((n, l) => n + l.amount, 0))}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Quantities start from what the company holds today: active agents, active admins and
+                managers, call recordings SamvadX keeps for them, calling numbers, and numbers in
+                its daily fresh set. Prices come from the price list. Change either here for this
+                invoice only; a line with no quantity or no price is left off.
+              </p>
+              {actions(
+                callingLines.length
+                  ? { kind: "calling", periodMonth: callingMonth, lines: callingLines }
+                  : null,
+                blocked ??
+                  (billedCallingMonths.has(callingMonth)
+                    ? `${monthLabel(callingMonth)} already has a calling invoice — cancel it first to reissue`
+                    : callingLines.length
+                      ? null
+                      : "Enter a quantity and a price for at least one line"),
+              )}
             </TabsContent>
           </Tabs>
         </CardContent>

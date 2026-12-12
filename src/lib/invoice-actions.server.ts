@@ -34,7 +34,10 @@ import {
   type InvoiceParty,
   type InvoiceRecord,
   type TopupPart,
+  bytesToGb,
+  type CallingCounts,
 } from "./invoice-math";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPriceList } from "./price-list.server";
 import { takenBackByTopup } from "./topup-takebacks";
 import {
@@ -308,6 +311,70 @@ async function withBalances<T extends InvoiceRecord>(
   }));
 }
 
+/** What a company holds now, for its calling invoice: active agents, active admins + managers,
+ *  call recordings kept (GB), calling numbers and daily fresh numbers. Service role — call only
+ *  after the caller is verified as a superadmin. A part that can't be read counts 0. */
+async function loadCallingCounts(clientId: string): Promise<CallingCounts> {
+  const raw = db() as unknown as SupabaseClient;
+  const people = (roles: string[]) =>
+    raw
+      .from("agents")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", clientId)
+      .in("role", roles)
+      .neq("is_active", false);
+  const dids = (rotation: boolean) =>
+    raw
+      .from("telephony_dids")
+      .select("id", { count: "exact", head: true })
+      .eq("client_id", clientId)
+      .eq("rotation", rotation);
+  const [agents, staff, numbers, fresh, bytes] = await Promise.all([
+    people(["agent"]),
+    people(["admin", "manager"]),
+    dids(false),
+    dids(true),
+    recordingBytes(raw, clientId),
+  ]);
+  return {
+    agents: agents.count ?? 0,
+    staff: staff.count ?? 0,
+    storageGb: bytesToGb(bytes),
+    // Before the daily-rotation migration there is no `rotation` column: count every number.
+    numbers: numbers.error
+      ? ((
+          await raw
+            .from("telephony_dids")
+            .select("id", { count: "exact", head: true })
+            .eq("client_id", clientId)
+        ).count ?? 0)
+      : (numbers.count ?? 0),
+    freshNumbers: fresh.error ? 0 : (fresh.count ?? 0),
+  };
+}
+
+/** Bytes of call recordings kept for the company. SQL company_recording_bytes
+ *  (migrations/20261212_calling_invoices.sql); without it, the ledger rows are summed here. */
+async function recordingBytes(raw: SupabaseClient, clientId: string): Promise<number> {
+  const rpc = await raw.rpc("company_recording_bytes", { p_client_id: clientId });
+  if (!rpc.error) return Number(rpc.data) || 0;
+  let total = 0;
+  const page = 1000;
+  for (let from = 0; from < 500_000; from += page) {
+    const { data, error } = await raw
+      .from("telephony_calls")
+      .select("recording_bytes")
+      .eq("client_id", clientId)
+      .eq("recording_status", "stored")
+      .order("id")
+      .range(from, from + page - 1);
+    if (error || !data) break;
+    for (const r of data as { recording_bytes: number | null }[]) total += r.recording_bytes ?? 0;
+    if (data.length < page) break;
+  }
+  return total;
+}
+
 export const getCompanyBilling = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) =>
     z.object({ accessToken: tokenSchema, clientId: idSchema }).parse(d),
@@ -395,6 +462,8 @@ export const getCompanyBilling = createServerFn({ method: "POST" })
       ];
     });
 
+    const callingCounts = await loadCallingCounts(data.clientId);
+
     const d = details.data;
     const billing: CompanyBillingDetails = {
       legalName: d?.legal_name ?? "",
@@ -430,6 +499,8 @@ export const getCompanyBilling = createServerFn({ method: "POST" })
       /** Active agents now — the default seat count on a monthly invoice. */
       activeAgents: agentsRes.count ?? 0,
       agentSeatLimit: (clientRes.data as { max_agents: number | null } | null)?.max_agents ?? null,
+      /** What the company holds now — the starting quantities on a calling invoice. */
+      callingCounts,
     };
   });
 
@@ -624,6 +695,16 @@ export const createInvoice = createServerFn({ method: "POST" })
           notes: noteSchema.optional(),
           preview: z.boolean().optional(),
         }),
+        z.object({
+          accessToken: tokenSchema,
+          clientId: idSchema,
+          kind: z.literal("calling"),
+          /** "YYYY-MM" — one live calling invoice per company per month. */
+          periodMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+          lines: z.array(lineSchema).min(1).max(20),
+          notes: noteSchema.optional(),
+          preview: z.boolean().optional(),
+        }),
       ])
       .parse(d),
   )
@@ -732,6 +813,11 @@ export const createInvoice = createServerFn({ method: "POST" })
       taxableAmount = sumLines(lines);
       description = `SamvadX monthly fee — ${monthLabel(data.periodMonth)}`;
       sac = supplier.sacMonthly ?? supplier.sacSetup;
+    } else if (data.kind === "calling") {
+      lines = data.lines;
+      taxableAmount = sumLines(lines);
+      description = `SamvadX calling services — ${monthLabel(data.periodMonth)}`;
+      sac = supplier.sacMonthly ?? supplier.sacSetup;
     } else {
       lines = data.lines.map((l) => ({ ...l, chargedOn: data.chargedOn }));
       taxableAmount = sumLines(lines);
@@ -777,7 +863,7 @@ export const createInvoice = createServerFn({ method: "POST" })
         walletLedgerId,
         status: "unpaid",
         paidAt: null,
-        periodMonth: data.kind === "monthly" ? data.periodMonth : null,
+        periodMonth: data.kind === "monthly" || data.kind === "calling" ? data.periodMonth : null,
         notes: data.notes || null,
         disclaimer: invoiceDisclaimer(data.kind, supplier.legalName),
         createdAt: new Date().toISOString(),
@@ -811,11 +897,21 @@ export const createInvoice = createServerFn({ method: "POST" })
       p_notes: data.notes || null,
       p_disclaimer: invoiceDisclaimer(data.kind, supplier.legalName).join("\n"),
       p_superadmin_id: caller.superadminId,
-      p_period_month: data.kind === "monthly" ? data.periodMonth : null,
+      p_period_month: data.kind === "monthly" || data.kind === "calling" ? data.periodMonth : null,
     } as never);
     if (error) {
       if (/invoices_topup_once/.test(error.message)) {
         throw new Error("That part of the top-up has already been invoiced");
+      }
+      if (/invoices_calling_once/.test(error.message)) {
+        throw new Error(
+          "This company already has a calling invoice for that month — cancel it first to reissue",
+        );
+      }
+      if (/invoices_kind_check|invoices_period_month_check/.test(error.message)) {
+        throw new Error(
+          "Calling invoices need migrations/20261212_calling_invoices.sql applied to the database first",
+        );
       }
       if (/invoices_monthly_once/.test(error.message)) {
         throw new Error(
