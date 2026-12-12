@@ -99,11 +99,7 @@ export const savePriceList = createServerFn({ method: "POST" })
         .update({ calling_prices: after.calling })
         .eq("client_id", data.clientId);
       if (cpErr) {
-        throw appError(
-          "SX-4202",
-          "Saved the rest of the price list, but not the calling prices (is migrations/20261212_calling_invoices.sql applied?).",
-          cpErr,
-        );
+        throw appError("SX-4208", "Could not save the calling prices.", cpErr);
       }
     }
 
