@@ -130,6 +130,7 @@ All are database errors on the action named; the database message is in the log.
 | SX-4205 | Could not record the payment.                             | `billing-actions.server.ts`                                                                          |
 | SX-4206 | Could not remove the payment.                             | `billing-actions.server.ts`                                                                          |
 | SX-4207 | Could not issue the credit note.                          | `billing-actions.server.ts`                                                                          |
+| SX-4208 | Could not save the calling prices.                        | `billing-actions.server.ts`                                                                          |
 | SX-4301 | Could not create the contracts storage bucket.            | `contracts.server.ts`                                                                                |
 | SX-4302 | Could not load company admins.                            | `contracts.server.ts`                                                                                |
 | SX-4303 | Could not load contracts.                                 | `contracts.server.ts`                                                                                |
