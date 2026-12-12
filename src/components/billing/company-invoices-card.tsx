@@ -40,6 +40,8 @@ import {
   monthLabel,
   monthlyInvoiceLines,
   callingInvoiceLines,
+  billingPeriodProblem,
+  monthRange,
   CALLING_ITEMS,
   type CallingCounts,
   type CallingPrices,
@@ -108,8 +110,15 @@ type Draft =
     }
   | { kind: "setup"; lines: { description: string; amount: number }[]; chargedOn: string }
   | {
-      kind: "monthly" | "calling";
+      kind: "monthly";
       periodMonth: string;
+      lines: { description: string; amount: number; quantity?: number; rate?: number }[];
+    }
+  | {
+      kind: "calling";
+      periodMonth: string;
+      periodFrom: string;
+      periodTo: string;
       lines: { description: string; amount: number; quantity?: number; rate?: number }[];
     };
 
@@ -142,6 +151,14 @@ export function CompanyInvoicesCard({
   const [activeAgents, setActiveAgents] = useState(0);
   const [callingCounts, setCallingCounts] = useState<CallingCounts>(NO_COUNTS);
   const [callingMonth, setCallingMonth] = useState(() => recentMonths()[1]);
+  // The dates the invoice covers — the whole month unless changed (e.g. started mid-month).
+  const [callingFrom, setCallingFrom] = useState(() => monthRange(recentMonths()[1]).from);
+  const [callingTo, setCallingTo] = useState(() => monthRange(recentMonths()[1]).to);
+  const pickCallingMonth = (m: string) => {
+    setCallingMonth(m);
+    setCallingFrom(monthRange(m).from);
+    setCallingTo(monthRange(m).to);
+  };
   const [callingForm, setCallingForm] = useState<CallingForm>(() =>
     callingFormFrom(NO_COUNTS, EMPTY_PRICE_LIST.calling),
   );
@@ -241,8 +258,10 @@ export function CompanyInvoicesCard({
     const prices = Object.fromEntries(
       CALLING_ITEMS.map((i) => [i.price, num(callingForm[i.key].rate)]),
     ) as unknown as CallingPrices;
-    return callingInvoiceLines(prices, callingMonth, counts);
-  }, [callingForm, callingMonth]);
+    if (billingPeriodProblem(callingFrom, callingTo)) return [];
+    return callingInvoiceLines(prices, callingMonth, counts, { from: callingFrom, to: callingTo });
+  }, [callingForm, callingMonth, callingFrom, callingTo]);
+  const callingPeriodProblem = billingPeriodProblem(callingFrom, callingTo);
 
   const check = checkCompanyDetails(details);
   const detailsComplete = check.missing.length === 0 && !Object.keys(check.invalid).length;
@@ -844,7 +863,7 @@ export function CompanyInvoicesCard({
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <label className="flex items-center gap-2">
                   <span className="text-muted-foreground">Month</span>
-                  <Select value={callingMonth} onValueChange={setCallingMonth}>
+                  <Select value={callingMonth} onValueChange={pickCallingMonth}>
                     <SelectTrigger className="h-8 w-44 text-xs">
                       <SelectValue />
                     </SelectTrigger>
@@ -866,6 +885,30 @@ export function CompanyInvoicesCard({
                 >
                   <RotateCcw className="h-3 w-3" /> Reset to today's counts & price list
                 </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="text-muted-foreground">Billing period</span>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-muted-foreground">From</span>
+                  <Input
+                    type="date"
+                    value={callingFrom}
+                    onChange={(e) => setCallingFrom(e.target.value)}
+                    className="h-8 w-36 text-xs"
+                  />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <span className="text-muted-foreground">To</span>
+                  <Input
+                    type="date"
+                    value={callingTo}
+                    onChange={(e) => setCallingTo(e.target.value)}
+                    className="h-8 w-36 text-xs"
+                  />
+                </label>
+                <span className="text-[11px] text-muted-foreground">
+                  Printed on the invoice. Starts as the whole month; change it for a part month.
+                </span>
               </div>
               <div className="overflow-x-auto rounded-md border border-border">
                 <table className="w-full text-xs">
@@ -941,9 +984,16 @@ export function CompanyInvoicesCard({
               </p>
               {actions(
                 callingLines.length
-                  ? { kind: "calling", periodMonth: callingMonth, lines: callingLines }
+                  ? {
+                      kind: "calling",
+                      periodMonth: callingMonth,
+                      periodFrom: callingFrom,
+                      periodTo: callingTo,
+                      lines: callingLines,
+                    }
                   : null,
                 blocked ??
+                  callingPeriodProblem ??
                   (billedCallingMonths.has(callingMonth)
                     ? `${monthLabel(callingMonth)} already has a calling invoice — cancel it first to reissue`
                     : callingLines.length

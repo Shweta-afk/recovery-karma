@@ -35,6 +35,8 @@ import {
   type InvoiceRecord,
   type TopupPart,
   bytesToGb,
+  billingPeriodProblem,
+  monthRange,
   type CallingCounts,
 } from "./invoice-math";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -630,11 +632,17 @@ const chargedOnSchema = z
   .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Not a real date")
   .refine((d) => d <= todayIstKey(), "The charge date can't be in the future");
 
+const daySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Not a real date");
+
 const lineSchema = z
   .object({
     description: z.string().trim().min(1).max(200),
     amount: amountSchema,
-    quantity: z.number().int().min(1).max(100_000).optional(),
+    // Whole for seats and numbers; storage is GB with 2 decimals (calling invoices).
+    quantity: z.number().min(0.01).max(100_000).multipleOf(0.01).optional(),
     rate: amountSchema.optional(),
     includes: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
   })
@@ -701,6 +709,9 @@ export const createInvoice = createServerFn({ method: "POST" })
           kind: z.literal("calling"),
           /** "YYYY-MM" — one live calling invoice per company per month. */
           periodMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+          /** The dates the charges cover, printed on the invoice. Default: the whole month. */
+          periodFrom: daySchema.optional(),
+          periodTo: daySchema.optional(),
           lines: z.array(lineSchema).min(1).max(20),
           notes: noteSchema.optional(),
           preview: z.boolean().optional(),
@@ -814,9 +825,14 @@ export const createInvoice = createServerFn({ method: "POST" })
       description = `SamvadX monthly fee — ${monthLabel(data.periodMonth)}`;
       sac = supplier.sacMonthly ?? supplier.sacSetup;
     } else if (data.kind === "calling") {
-      lines = data.lines;
+      const whole = monthRange(data.periodMonth);
+      const from = data.periodFrom ?? whole.from;
+      const to = data.periodTo ?? whole.to;
+      const bad = billingPeriodProblem(from, to);
+      if (bad) throw new Error(bad);
+      lines = data.lines.map((l) => ({ ...l, periodFrom: from, periodTo: to }));
       taxableAmount = sumLines(lines);
-      description = `SamvadX calling services — ${monthLabel(data.periodMonth)}`;
+      description = `SamvadX calling services — ${formatIsoDate(from)} to ${formatIsoDate(to)}`;
       sac = supplier.sacMonthly ?? supplier.sacSetup;
     } else {
       lines = data.lines.map((l) => ({ ...l, chargedOn: data.chargedOn }));

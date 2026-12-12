@@ -29,6 +29,10 @@ export interface InvoiceLine {
    *  paid for (user, 2026-12-07: "mention the amount of the extra credit given"). Printed on the
    *  invoice as not charged; never part of the taxable value. */
   extraCredit?: number;
+  /** Calling invoices: the first and last day ("YYYY-MM-DD") the charges cover, printed as the
+   *  billing period (user, 2026-12-12: "mention from which date to date"). */
+  periodFrom?: string;
+  periodTo?: string;
 }
 
 export type TopupPart = "recharge" | "extra_credit";
@@ -479,7 +483,7 @@ export function invoiceDisclaimer(kind: InvoiceKind, supplierName: string): stri
         ]
       : kind === "calling"
         ? [
-            "Calling charges are for the month stated on this invoice: seats, calling numbers and daily fresh numbers held by the client in that month, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
+            "Calling charges are for the billing period stated on this invoice: seats, calling numbers and daily fresh numbers held by the client in that period, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
             "Calls must be made within the permitted calling hours and in line with applicable law and RBI guidance on recovery calls; the client is responsible for how its users use the calling service.",
           ]
         : kind === "monthly"
@@ -591,6 +595,30 @@ export const CALLING_ITEMS: {
   },
 ];
 
+/** First and last day of a "YYYY-MM" month. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [y, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+/** Why a billing period can't be used, or null. At most a year long, start before end. */
+export function billingPeriodProblem(from: string, to: string): string | null {
+  const ok = (d: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (!ok(from) || !ok(to)) return "Enter both dates of the billing period";
+  if (from > to) return "The billing period's start is after its end";
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  if (days > 366) return "The billing period can't be longer than a year";
+  return null;
+}
+
+/** The billing period printed on a calling invoice, or null for other invoices. */
+export function billingPeriodOf(lines: InvoiceLine[] | undefined | null) {
+  const l = lines?.find((x) => x.periodFrom && x.periodTo);
+  return l ? { from: l.periodFrom as string, to: l.periodTo as string } : null;
+}
+
 /** Bytes → GB (1 GB = 1024³ bytes), rounded UP to 2 decimals so a few MB never bills as 0. */
 export function bytesToGb(bytes: number): number {
   if (!(bytes > 0)) return 0;
@@ -603,8 +631,9 @@ export function callingInvoiceLines(
   prices: CallingPrices,
   month: string,
   counts: CallingCounts,
+  period: { from: string; to: string } = monthRange(month),
 ): InvoiceLine[] {
-  const label = monthLabel(month);
+  const label = `${formatIsoDate(period.from)} to ${formatIsoDate(period.to)}`;
   const lines: InvoiceLine[] = [];
   for (const item of CALLING_ITEMS) {
     const raw = Number(counts[item.key]) || 0;
@@ -617,6 +646,8 @@ export function callingInvoiceLines(
       quantity,
       rate,
       amount: round2(quantity * rate),
+      periodFrom: period.from,
+      periodTo: period.to,
     });
   }
   return lines;
