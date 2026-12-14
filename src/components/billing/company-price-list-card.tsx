@@ -136,13 +136,18 @@ export function CompanyPriceListCard({
         ]),
       ) as Record<keyof CallingPrices, string>),
       didsPerAgent: priceList.calling.didsPerAgent ? String(priceList.calling.didsPerAgent) : "",
+      didsPerManager: priceList.calling.didsPerManager
+        ? String(priceList.calling.didsPerManager)
+        : "",
     });
   }, [priceList]);
 
   const save = async () => {
     const didsNum = calling.didsPerAgent?.trim() ? Number(calling.didsPerAgent) : 0;
-    if (!Number.isInteger(didsNum) || didsNum < 0 || didsNum > MAX_DIDS_PER_AGENT) {
-      toast.error(`DIDs per agent seat must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`);
+    const mgrDidsNum = calling.didsPerManager?.trim() ? Number(calling.didsPerManager) : 0;
+    const okDids = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_DIDS_PER_AGENT;
+    if (!okDids(didsNum) || !okDids(mgrDidsNum)) {
+      toast.error(`DIDs per seat must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`);
       return;
     }
     const termsNum = terms.trim() === "" ? null : Number(terms);
@@ -173,6 +178,7 @@ export function CompanyPriceListCard({
               ]),
             ) as unknown as CallingPrices),
             didsPerAgent: didsNum,
+            didsPerManager: mgrDidsNum,
           },
         },
       });
@@ -262,6 +268,25 @@ export function CompanyPriceListCard({
               step="1"
               value={calling.didsPerAgent ?? ""}
               onChange={(e) => setCalling((c) => ({ ...c, didsPerAgent: e.target.value }))}
+              placeholder="0"
+              className="h-8 w-20 text-right text-xs"
+            />
+          </label>
+          <label className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-muted-foreground">
+              DIDs included with each manager seat (when managers can call)
+              <span className="block text-[10px]">
+                Counted only for companies with "Managers can call" on. Reports-only managers get
+                none.
+              </span>
+            </span>
+            <Input
+              type="number"
+              min={0}
+              max={MAX_DIDS_PER_AGENT}
+              step="1"
+              value={calling.didsPerManager ?? ""}
+              onChange={(e) => setCalling((c) => ({ ...c, didsPerManager: e.target.value }))}
               placeholder="0"
               className="h-8 w-20 text-right text-xs"
             />

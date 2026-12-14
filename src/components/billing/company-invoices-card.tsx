@@ -145,7 +145,14 @@ const callingFormFrom = (
         // The DIDs line bills only numbers beyond those the agent seats include.
         qty: String(
           i.key === "numbers"
-            ? extraDids(counts.numbers, counts.agents, prices.didsPerAgent)
+            ? extraDids(
+                counts.numbers,
+                counts.agents,
+                prices.didsPerAgent,
+                counts.managers,
+                prices.didsPerManager,
+                managersCall,
+              )
             : counts[i.key],
         ),
         rate: prices[i.price] ? String(prices[i.price]) : "",
@@ -188,6 +195,8 @@ export function CompanyInvoicesCard({
   const [managersCall, setManagersCall] = useState(false);
   /** DIDs included per agent seat on this invoice (starts from the price list). */
   const [didsPerAgent, setDidsPerAgent] = useState("0");
+  /** DIDs included per manager seat on this invoice — counted only when managers call. */
+  const [didsPerManager, setDidsPerManager] = useState("0");
   const items = useMemo(() => callingItems(managersCall), [managersCall]);
 
   const [editing, setEditing] = useState(false);
@@ -257,6 +266,7 @@ export function CompanyInvoicesCard({
   const resetCalling = useCallback(() => {
     setManagersCall(companyManagersCall);
     setDidsPerAgent(String(priceList.calling.didsPerAgent || 0));
+    setDidsPerManager(String(priceList.calling.didsPerManager || 0));
     setCallingForm(callingFormFrom(callingCounts, priceList.calling, companyManagersCall));
   }, [callingCounts, priceList, companyManagersCall]);
   /** Switch which manager price applies; the manager row's price follows the price list. */
@@ -269,21 +279,39 @@ export function CompanyInvoicesCard({
     }));
   };
   useEffect(resetCalling, [resetCalling]);
-  /** Agents or DIDs per agent changed: the extra DIDs follow (still editable afterwards). */
-  const refreshExtraDids = (agents: string, perAgent: string) =>
-    setCallingForm((f) => ({
-      ...f,
-      numbers: {
-        ...f.numbers,
-        qty: String(extraDids(callingCounts.numbers, Number(agents) || 0, Number(perAgent) || 0)),
-      },
-    }));
   const perAgentNum = Math.max(0, Math.floor(Number(didsPerAgent) || 0));
+  const perManagerNum = Math.max(0, Math.floor(Number(didsPerManager) || 0));
+  const agentsQtyStr = callingForm.agents?.qty ?? "0";
+  const managersQtyStr = callingForm.managers?.qty ?? "0";
+  /** Seats, DIDs per seat or the managers switch changed: the extra DIDs follow (the field
+   *  stays editable afterwards). */
+  useEffect(() => {
+    setCallingForm((f) => {
+      const qty = String(
+        extraDids(
+          callingCounts.numbers,
+          Number(agentsQtyStr) || 0,
+          perAgentNum,
+          Number(managersQtyStr) || 0,
+          perManagerNum,
+          managersCall,
+        ),
+      );
+      return f.numbers && f.numbers.qty !== qty ? { ...f, numbers: { ...f.numbers, qty } } : f;
+    });
+  }, [
+    callingCounts.numbers,
+    agentsQtyStr,
+    managersQtyStr,
+    perAgentNum,
+    perManagerNum,
+    managersCall,
+  ]);
+  const badDids = (v: string) =>
+    !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > MAX_DIDS_PER_AGENT;
   const didsPerAgentProblem =
-    !Number.isInteger(Number(didsPerAgent)) ||
-    Number(didsPerAgent) < 0 ||
-    Number(didsPerAgent) > MAX_DIDS_PER_AGENT
-      ? `DIDs per agent must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`
+    badDids(didsPerAgent) || (managersCall && badDids(didsPerManager))
+      ? `DIDs per seat must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`
       : null;
 
   // ONE charged line — the total — with what it includes listed under it (no per-item prices).
@@ -320,9 +348,18 @@ export function CompanyInvoicesCard({
       counts,
       { from: callingFrom, to: callingTo },
       managersCall,
-      perAgentNum,
+      { perAgent: perAgentNum, perManager: perManagerNum },
     );
-  }, [callingForm, callingMonth, callingFrom, callingTo, items, managersCall, perAgentNum]);
+  }, [
+    callingForm,
+    callingMonth,
+    callingFrom,
+    callingTo,
+    items,
+    managersCall,
+    perAgentNum,
+    perManagerNum,
+  ]);
   const callingPeriodProblem = billingPeriodProblem(callingFrom, callingTo);
 
   const check = checkCompanyDetails(details);
@@ -1011,16 +1048,11 @@ export function CompanyInvoicesCard({
                       const row = callingForm[item.key];
                       const qty = Math.max(0, Number(row.qty) || 0);
                       const rate = Math.max(0, Number(row.rate) || 0);
-                      const set = (patch: Partial<{ qty: string; rate: string }>) => {
+                      const set = (patch: Partial<{ qty: string; rate: string }>) =>
                         setCallingForm((f) => ({ ...f, [item.key]: { ...f[item.key], ...patch } }));
-                        if (item.key === "agents" && patch.qty !== undefined) {
-                          refreshExtraDids(patch.qty, didsPerAgent);
-                        }
-                      };
-                      const agentsQty = Math.max(
-                        0,
-                        Math.floor(Number(callingForm.agents?.qty) || 0),
-                      );
+                      const agentsQty = Math.max(0, Math.floor(Number(agentsQtyStr) || 0));
+                      const managersQty = Math.max(0, Math.floor(Number(managersQtyStr) || 0));
+                      const mgrIncluded = managersCall ? managersQty * perManagerNum : 0;
                       return (
                         <tr key={item.key}>
                           <td className="px-3 py-1.5">
@@ -1029,6 +1061,13 @@ export function CompanyInvoicesCard({
                               <div className="text-[11px] text-muted-foreground">
                                 Held now: {callingCounts.numbers} · included with agent seats:{" "}
                                 {agentsQty * perAgentNum} ({agentsQty} × {perAgentNum})
+                                {managersCall && (
+                                  <>
+                                    {" "}
+                                    · with manager seats: {mgrIncluded} ({managersQty} ×{" "}
+                                    {perManagerNum})
+                                  </>
+                                )}
                               </div>
                             ) : (
                               <div className="text-[11px] text-muted-foreground">
@@ -1047,13 +1086,25 @@ export function CompanyInvoicesCard({
                                   max={MAX_DIDS_PER_AGENT}
                                   step="1"
                                   value={didsPerAgent}
-                                  onChange={(e) => {
-                                    setDidsPerAgent(e.target.value);
-                                    refreshExtraDids(callingForm.agents.qty, e.target.value);
-                                  }}
+                                  onChange={(e) => setDidsPerAgent(e.target.value)}
                                   className="h-6 w-14 text-right text-[11px]"
                                 />
                                 {perAgentNum > 0 && <span>= {agentsQty * perAgentNum} DIDs</span>}
+                              </label>
+                            )}
+                            {item.key === "managers" && managersCall && (
+                              <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                DIDs included per manager
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={MAX_DIDS_PER_AGENT}
+                                  step="1"
+                                  value={didsPerManager}
+                                  onChange={(e) => setDidsPerManager(e.target.value)}
+                                  className="h-6 w-14 text-right text-[11px]"
+                                />
+                                {perManagerNum > 0 && <span>= {mgrIncluded} DIDs</span>}
                               </label>
                             )}
                           </td>

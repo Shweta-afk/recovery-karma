@@ -483,7 +483,7 @@ export function invoiceDisclaimer(kind: InvoiceKind, supplierName: string): stri
         ]
       : kind === "calling"
         ? [
-            "Calling charges are for the billing period stated on this invoice: seats (each agent seat includes the DIDs stated against it), extra DIDs and daily fresh numbers held by the client in that period, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
+            "Calling charges are for the billing period stated on this invoice: seats (each agent seat, and each manager seat with calling, includes the DIDs stated against it), extra DIDs and daily fresh numbers held by the client in that period, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
             "Calls must be made within the permitted calling hours and in line with applicable law and RBI guidance on recovery calls; the client is responsible for how its users use the calling service.",
           ]
         : kind === "monthly"
@@ -540,6 +540,9 @@ export interface CallingPrices {
   /** Not a price: how many DIDs each agent seat includes (we decide, usually 2 or 3). Numbers
    *  held beyond agents × this are billed as extra DIDs. Whole number, 0–20. */
   didsPerAgent: number;
+  /** Not a price: DIDs each manager seat includes — only when the company's managers can call
+   *  (user, 2026-12-14). Reports-only managers include none. Whole number, 0–20. */
+  didsPerManager: number;
 }
 
 export const EMPTY_CALLING_PRICES: CallingPrices = {
@@ -551,6 +554,7 @@ export const EMPTY_CALLING_PRICES: CallingPrices = {
   perNumber: 0,
   perFreshNumber: 0,
   didsPerAgent: 0,
+  didsPerManager: 0,
 };
 
 /** Most DIDs one agent seat may include. */
@@ -558,7 +562,7 @@ export const MAX_DIDS_PER_AGENT = 20;
 
 /** Every calling price, as the price list shows and diffs them. */
 export const CALLING_PRICE_FIELDS: {
-  price: Exclude<keyof CallingPrices, "didsPerAgent">;
+  price: Exclude<keyof CallingPrices, "didsPerAgent" | "didsPerManager">;
   label: string;
   unit: string;
   hint?: string;
@@ -597,6 +601,7 @@ export function toCallingPrices(v: unknown): CallingPrices {
     return Number.isFinite(x) && x > 0 ? round2(x) : 0;
   };
   const staff = n("staffSeat");
+  const dids = (k: string) => Math.min(MAX_DIDS_PER_AGENT, Math.floor(n(k)));
   const seat = (k: string) => (k in o ? n(k) : staff);
   return {
     agentSeat: n("agentSeat"),
@@ -606,17 +611,42 @@ export function toCallingPrices(v: unknown): CallingPrices {
     storagePerGb: n("storagePerGb"),
     perNumber: n("perNumber"),
     perFreshNumber: n("perFreshNumber"),
-    didsPerAgent: Math.min(MAX_DIDS_PER_AGENT, Math.floor(n("didsPerAgent"))),
+    didsPerAgent: dids("didsPerAgent"),
+    // Not set yet → the same as an agent seat.
+    didsPerManager: "didsPerManager" in o ? dids("didsPerManager") : dids("didsPerAgent"),
   };
 }
 
-/** Extra DIDs = numbers held beyond those the agent seats include; never below 0. */
-export function extraDids(held: number, agents: number, didsPerAgent: number): number {
-  const h = Math.max(0, Math.floor(Number(held) || 0));
-  const included =
-    Math.max(0, Math.floor(Number(agents) || 0)) *
-    Math.max(0, Math.floor(Number(didsPerAgent) || 0));
-  return Math.max(0, h - included);
+const whole = (v: unknown, max = Number.MAX_SAFE_INTEGER) =>
+  Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+
+/** DIDs included with the seats: agents × DIDs per agent, plus managers × DIDs per manager when
+ *  the managers can call (reports-only managers include none). */
+export function includedDids(
+  agents: number,
+  didsPerAgent: number,
+  managers = 0,
+  didsPerManager = 0,
+  managersCall = false,
+): number {
+  const a = whole(agents) * whole(didsPerAgent, MAX_DIDS_PER_AGENT);
+  const m = managersCall ? whole(managers) * whole(didsPerManager, MAX_DIDS_PER_AGENT) : 0;
+  return a + m;
+}
+
+/** Extra DIDs = numbers held beyond those the seats include; never below 0. */
+export function extraDids(
+  held: number,
+  agents: number,
+  didsPerAgent: number,
+  managers = 0,
+  didsPerManager = 0,
+  managersCall = false,
+): number {
+  return Math.max(
+    0,
+    whole(held) - includedDids(agents, didsPerAgent, managers, didsPerManager, managersCall),
+  );
 }
 
 export const EMPTY_PRICE_LIST: PriceList = {
@@ -711,11 +741,13 @@ export function callingInvoiceLines(
   counts: CallingCounts,
   period: { from: string; to: string } = monthRange(month),
   managersCall = false,
-  /** DIDs included with each agent seat — printed on the agent line and the extra-DIDs line. */
-  didsPerAgent = 0,
+  /** DIDs included with each agent seat and (when managers call) each manager seat — printed on
+   *  the seat lines and the extra-DIDs line. */
+  included: { perAgent?: number; perManager?: number } = {},
 ): InvoiceLine[] {
   const label = `${formatIsoDate(period.from)} to ${formatIsoDate(period.to)}`;
-  const per = Math.max(0, Math.min(MAX_DIDS_PER_AGENT, Math.floor(Number(didsPerAgent) || 0)));
+  const per = whole(included.perAgent, MAX_DIDS_PER_AGENT);
+  const perMgr = managersCall ? whole(included.perManager, MAX_DIDS_PER_AGENT) : 0;
   const dids = (n: number) => `${n} DID${n === 1 ? "" : "s"}`;
   const lines: InvoiceLine[] = [];
   for (const item of callingItems(managersCall)) {
@@ -727,8 +759,13 @@ export function callingInvoiceLines(
     let name = item.label;
     if (item.key === "agents" && per > 0) {
       name = `${item.label} (${dids(per)} included per agent, ${dids(quantity * per)} in all)`;
-    } else if (item.key === "numbers" && per > 0) {
-      name = `${item.label} (beyond ${per} per agent seat)`;
+    } else if (item.key === "managers" && perMgr > 0) {
+      name = `${item.label.replace(/\)$/, "")}, ${dids(perMgr)} included per manager, ${dids(quantity * perMgr)} in all)`;
+    } else if (item.key === "numbers" && (per > 0 || perMgr > 0)) {
+      const parts = [per > 0 && `${per} per agent`, perMgr > 0 && `${perMgr} per manager`].filter(
+        Boolean,
+      );
+      name = `${item.label} (beyond ${parts.join(" and ")} seat)`;
     }
     lines.push({
       description: `${name} — ${label}`,
@@ -822,6 +859,11 @@ export function priceListChanges(before: PriceList, after: PriceList): string[] 
   if ((before.calling.didsPerAgent ?? 0) !== (after.calling.didsPerAgent ?? 0)) {
     out.push(
       `Calling — DIDs included per agent seat: ${before.calling.didsPerAgent ?? 0} → ${after.calling.didsPerAgent ?? 0}`,
+    );
+  }
+  if ((before.calling.didsPerManager ?? 0) !== (after.calling.didsPerManager ?? 0)) {
+    out.push(
+      `Calling — DIDs included per manager seat (managers who call): ${before.calling.didsPerManager ?? 0} → ${after.calling.didsPerManager ?? 0}`,
     );
   }
   if (before.paymentTermsDays !== after.paymentTermsDays) {
