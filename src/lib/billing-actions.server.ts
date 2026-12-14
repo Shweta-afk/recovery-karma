@@ -70,6 +70,7 @@ export const savePriceList = createServerFn({ method: "POST" })
             storagePerGb: z.number().finite().min(0).max(10_000_000),
             perNumber: z.number().finite().min(0).max(10_000_000),
             perFreshNumber: z.number().finite().min(0).max(10_000_000),
+            didsPerAgent: z.number().int().min(0).max(20).optional(),
           })
           .optional(),
       })

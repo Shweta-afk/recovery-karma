@@ -483,7 +483,7 @@ export function invoiceDisclaimer(kind: InvoiceKind, supplierName: string): stri
         ]
       : kind === "calling"
         ? [
-            "Calling charges are for the billing period stated on this invoice: seats, calling numbers and daily fresh numbers held by the client in that period, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
+            "Calling charges are for the billing period stated on this invoice: seats (each agent seat includes the DIDs stated against it), extra DIDs and daily fresh numbers held by the client in that period, and call recordings kept for it, at the prices agreed in the client's commercial schedule.",
             "Calls must be made within the permitted calling hours and in line with applicable law and RBI guidance on recovery calls; the client is responsible for how its users use the calling service.",
           ]
         : kind === "monthly"
@@ -532,10 +532,14 @@ export interface CallingPrices {
   managerCallingSeat: number;
   /** Per GB of call recordings kept, per month. */
   storagePerGb: number;
-  /** Per calling number (DID) held, per month. */
+  /** Per EXTRA calling number (DID) per month — numbers held beyond those included with the
+   *  agent seats (user, 2026-12-14). */
   perNumber: number;
   /** Per daily fresh (rotation) number held, per month. */
   perFreshNumber: number;
+  /** Not a price: how many DIDs each agent seat includes (we decide, usually 2 or 3). Numbers
+   *  held beyond agents × this are billed as extra DIDs. Whole number, 0–20. */
+  didsPerAgent: number;
 }
 
 export const EMPTY_CALLING_PRICES: CallingPrices = {
@@ -546,11 +550,15 @@ export const EMPTY_CALLING_PRICES: CallingPrices = {
   storagePerGb: 0,
   perNumber: 0,
   perFreshNumber: 0,
+  didsPerAgent: 0,
 };
+
+/** Most DIDs one agent seat may include. */
+export const MAX_DIDS_PER_AGENT = 20;
 
 /** Every calling price, as the price list shows and diffs them. */
 export const CALLING_PRICE_FIELDS: {
-  price: keyof CallingPrices;
+  price: Exclude<keyof CallingPrices, "didsPerAgent">;
   label: string;
   unit: string;
   hint?: string;
@@ -570,7 +578,12 @@ export const CALLING_PRICE_FIELDS: {
     hint: 'Used when "Managers can call" is on for this company',
   },
   { price: "storagePerGb", label: "Call recording storage", unit: "GB" },
-  { price: "perNumber", label: "Calling number (DID)", unit: "number" },
+  {
+    price: "perNumber",
+    label: "Extra DID",
+    unit: "number",
+    hint: "Numbers held beyond the DIDs included with each agent seat",
+  },
   { price: "perFreshNumber", label: "Daily fresh number", unit: "number" },
 ];
 
@@ -593,7 +606,17 @@ export function toCallingPrices(v: unknown): CallingPrices {
     storagePerGb: n("storagePerGb"),
     perNumber: n("perNumber"),
     perFreshNumber: n("perFreshNumber"),
+    didsPerAgent: Math.min(MAX_DIDS_PER_AGENT, Math.floor(n("didsPerAgent"))),
   };
+}
+
+/** Extra DIDs = numbers held beyond those the agent seats include; never below 0. */
+export function extraDids(held: number, agents: number, didsPerAgent: number): number {
+  const h = Math.max(0, Math.floor(Number(held) || 0));
+  const included =
+    Math.max(0, Math.floor(Number(agents) || 0)) *
+    Math.max(0, Math.floor(Number(didsPerAgent) || 0));
+  return Math.max(0, h - included);
 }
 
 export const EMPTY_PRICE_LIST: PriceList = {
@@ -611,7 +634,8 @@ export interface CallingCounts {
   managers: number;
   /** Call recordings kept, in GB (2 decimals). */
   storageGb: number;
-  /** Calling numbers held, not counting the daily fresh set. */
+  /** Calling numbers held, not counting the daily fresh set. On an invoice's form and lines this
+   *  is the EXTRA DIDs (held beyond agents × DIDs per agent) — see `extraDids`. */
   numbers: number;
   /** Daily fresh (rotation) numbers held. */
   freshNumbers: number;
@@ -644,7 +668,7 @@ export function callingItems(managersCall: boolean): CallingItem[] {
           unit: "manager",
         },
     { key: "storageGb", price: "storagePerGb", label: "Call recording storage", unit: "GB" },
-    { key: "numbers", price: "perNumber", label: "Calling numbers (DIDs)", unit: "number" },
+    { key: "numbers", price: "perNumber", label: "Extra DIDs", unit: "number" },
     { key: "freshNumbers", price: "perFreshNumber", label: "Daily fresh numbers", unit: "number" },
   ];
 }
@@ -687,8 +711,12 @@ export function callingInvoiceLines(
   counts: CallingCounts,
   period: { from: string; to: string } = monthRange(month),
   managersCall = false,
+  /** DIDs included with each agent seat — printed on the agent line and the extra-DIDs line. */
+  didsPerAgent = 0,
 ): InvoiceLine[] {
   const label = `${formatIsoDate(period.from)} to ${formatIsoDate(period.to)}`;
+  const per = Math.max(0, Math.min(MAX_DIDS_PER_AGENT, Math.floor(Number(didsPerAgent) || 0)));
+  const dids = (n: number) => `${n} DID${n === 1 ? "" : "s"}`;
   const lines: InvoiceLine[] = [];
   for (const item of callingItems(managersCall)) {
     const raw = Number(counts[item.key]) || 0;
@@ -696,8 +724,14 @@ export function callingInvoiceLines(
       item.key === "storageGb" ? round2(Math.max(0, raw)) : Math.max(0, Math.floor(raw));
     const rate = round2(Number(prices[item.price]) || 0);
     if (quantity <= 0 || rate <= 0) continue;
+    let name = item.label;
+    if (item.key === "agents" && per > 0) {
+      name = `${item.label} (${dids(per)} included per agent, ${dids(quantity * per)} in all)`;
+    } else if (item.key === "numbers" && per > 0) {
+      name = `${item.label} (beyond ${per} per agent seat)`;
+    }
     lines.push({
-      description: `${item.label} — ${label}`,
+      description: `${name} — ${label}`,
       quantity,
       rate,
       amount: round2(quantity * rate),
@@ -784,6 +818,11 @@ export function priceListChanges(before: PriceList, after: PriceList): string[] 
     const b = round2(after.calling[item.price]);
     if (a !== b)
       out.push(`Calling — ${item.label} per ${item.unit} per month: ${rupees(a)} → ${rupees(b)}`);
+  }
+  if ((before.calling.didsPerAgent ?? 0) !== (after.calling.didsPerAgent ?? 0)) {
+    out.push(
+      `Calling — DIDs included per agent seat: ${before.calling.didsPerAgent ?? 0} → ${after.calling.didsPerAgent ?? 0}`,
+    );
   }
   if (before.paymentTermsDays !== after.paymentTermsDays) {
     const t = (d: number | null) => (d === null ? "standard terms" : `${d} days`);

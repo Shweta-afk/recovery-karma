@@ -1743,6 +1743,10 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   reports (`managerCallingSeat`); the Calls tab starts on the company's `managers_can_call`
   switch and can be flipped for one invoice (`callingItems(managersCall)`). An old single
   `staffSeat` price fills any of the admin/manager prices not yet set (`toCallingPrices`).
+  **Each agent seat includes DIDs (user, 2026-12-14)**: `calling_prices.didsPerAgent` (0–20,
+  usually 2–3, price list + editable per invoice). The agent line prints "N DIDs included per
+  agent, M in all"; the numbers line is **"Extra DIDs"** = held − agents × N (`extraDids`), priced
+  by `perNumber` ("Extra DID").
   Rules `callingInvoiceLines` (invoice-math.ts, tested in `scripts/calling-invoice.test.ts`).
   Migration `20261212_calling_invoices.sql`.
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`

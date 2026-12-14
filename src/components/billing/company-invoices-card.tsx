@@ -43,6 +43,8 @@ import {
   billingPeriodProblem,
   monthRange,
   callingItems,
+  extraDids,
+  MAX_DIDS_PER_AGENT,
   type CallingCounts,
   type CallingPrices,
   EMPTY_PRICE_LIST,
@@ -139,7 +141,15 @@ const callingFormFrom = (
   Object.fromEntries(
     callingItems(managersCall).map((i) => [
       i.key,
-      { qty: String(counts[i.key]), rate: prices[i.price] ? String(prices[i.price]) : "" },
+      {
+        // The DIDs line bills only numbers beyond those the agent seats include.
+        qty: String(
+          i.key === "numbers"
+            ? extraDids(counts.numbers, counts.agents, prices.didsPerAgent)
+            : counts[i.key],
+        ),
+        rate: prices[i.price] ? String(prices[i.price]) : "",
+      },
     ]),
   ) as CallingForm;
 
@@ -176,6 +186,8 @@ export function CompanyInvoicesCard({
   // The company's "Managers can call" switch; the invoice can be set the other way for one month.
   const [companyManagersCall, setCompanyManagersCall] = useState(false);
   const [managersCall, setManagersCall] = useState(false);
+  /** DIDs included per agent seat on this invoice (starts from the price list). */
+  const [didsPerAgent, setDidsPerAgent] = useState("0");
   const items = useMemo(() => callingItems(managersCall), [managersCall]);
 
   const [editing, setEditing] = useState(false);
@@ -244,6 +256,7 @@ export function CompanyInvoicesCard({
   useEffect(() => setSeats(String(activeAgents)), [activeAgents]);
   const resetCalling = useCallback(() => {
     setManagersCall(companyManagersCall);
+    setDidsPerAgent(String(priceList.calling.didsPerAgent || 0));
     setCallingForm(callingFormFrom(callingCounts, priceList.calling, companyManagersCall));
   }, [callingCounts, priceList, companyManagersCall]);
   /** Switch which manager price applies; the manager row's price follows the price list. */
@@ -256,6 +269,22 @@ export function CompanyInvoicesCard({
     }));
   };
   useEffect(resetCalling, [resetCalling]);
+  /** Agents or DIDs per agent changed: the extra DIDs follow (still editable afterwards). */
+  const refreshExtraDids = (agents: string, perAgent: string) =>
+    setCallingForm((f) => ({
+      ...f,
+      numbers: {
+        ...f.numbers,
+        qty: String(extraDids(callingCounts.numbers, Number(agents) || 0, Number(perAgent) || 0)),
+      },
+    }));
+  const perAgentNum = Math.max(0, Math.floor(Number(didsPerAgent) || 0));
+  const didsPerAgentProblem =
+    !Number.isInteger(Number(didsPerAgent)) ||
+    Number(didsPerAgent) < 0 ||
+    Number(didsPerAgent) > MAX_DIDS_PER_AGENT
+      ? `DIDs per agent must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`
+      : null;
 
   // ONE charged line — the total — with what it includes listed under it (no per-item prices).
   const setupTotal = Number(setupAmount) || 0;
@@ -291,8 +320,9 @@ export function CompanyInvoicesCard({
       counts,
       { from: callingFrom, to: callingTo },
       managersCall,
+      perAgentNum,
     );
-  }, [callingForm, callingMonth, callingFrom, callingTo, items, managersCall]);
+  }, [callingForm, callingMonth, callingFrom, callingTo, items, managersCall, perAgentNum]);
   const callingPeriodProblem = billingPeriodProblem(callingFrom, callingTo);
 
   const check = checkCompanyDetails(details);
@@ -981,16 +1011,51 @@ export function CompanyInvoicesCard({
                       const row = callingForm[item.key];
                       const qty = Math.max(0, Number(row.qty) || 0);
                       const rate = Math.max(0, Number(row.rate) || 0);
-                      const set = (patch: Partial<{ qty: string; rate: string }>) =>
+                      const set = (patch: Partial<{ qty: string; rate: string }>) => {
                         setCallingForm((f) => ({ ...f, [item.key]: { ...f[item.key], ...patch } }));
+                        if (item.key === "agents" && patch.qty !== undefined) {
+                          refreshExtraDids(patch.qty, didsPerAgent);
+                        }
+                      };
+                      const agentsQty = Math.max(
+                        0,
+                        Math.floor(Number(callingForm.agents?.qty) || 0),
+                      );
                       return (
                         <tr key={item.key}>
                           <td className="px-3 py-1.5">
                             <div>{item.label}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              Now: {callingCounts[item.key]} {item.unit}
-                              {item.key !== "storageGb" && callingCounts[item.key] !== 1 ? "s" : ""}
-                            </div>
+                            {item.key === "numbers" ? (
+                              <div className="text-[11px] text-muted-foreground">
+                                Held now: {callingCounts.numbers} · included with agent seats:{" "}
+                                {agentsQty * perAgentNum} ({agentsQty} × {perAgentNum})
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-muted-foreground">
+                                Now: {callingCounts[item.key]} {item.unit}
+                                {item.key !== "storageGb" && callingCounts[item.key] !== 1
+                                  ? "s"
+                                  : ""}
+                              </div>
+                            )}
+                            {item.key === "agents" && (
+                              <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                DIDs included per agent
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={MAX_DIDS_PER_AGENT}
+                                  step="1"
+                                  value={didsPerAgent}
+                                  onChange={(e) => {
+                                    setDidsPerAgent(e.target.value);
+                                    refreshExtraDids(callingForm.agents.qty, e.target.value);
+                                  }}
+                                  className="h-6 w-14 text-right text-[11px]"
+                                />
+                                {perAgentNum > 0 && <span>= {agentsQty * perAgentNum} DIDs</span>}
+                              </label>
+                            )}
                           </td>
                           <td className="px-3 py-1.5 text-right">
                             <Input
@@ -1034,9 +1099,10 @@ export function CompanyInvoicesCard({
               </div>
               <p className="text-[11px] text-muted-foreground">
                 Quantities start from what the company holds today: active agents, active admins and
-                managers, call recordings SamvadX keeps for them, calling numbers, and numbers in
-                its daily fresh set. Prices come from the price list. Change either here for this
-                invoice only; a line with no quantity or no price is left off.
+                managers, call recordings SamvadX keeps for them, numbers held beyond the DIDs
+                included with the agent seats (extra DIDs), and numbers in its daily fresh set.
+                Prices come from the price list. Change either here for this invoice only; a line
+                with no quantity or no price is left off.
               </p>
               {actions(
                 callingLines.length
@@ -1050,6 +1116,7 @@ export function CompanyInvoicesCard({
                   : null,
                 blocked ??
                   callingPeriodProblem ??
+                  didsPerAgentProblem ??
                   (billedCallingMonths.has(callingMonth)
                     ? `${monthLabel(callingMonth)} already has a calling invoice — cancel it first to reissue`
                     : callingLines.length
