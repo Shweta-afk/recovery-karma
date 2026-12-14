@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
-  CALLING_ITEMS,
+  CALLING_PRICE_FIELDS,
   SETUP_LINE_ITEMS,
   setupLine,
   setupPackage,
@@ -129,7 +129,7 @@ export function CompanyPriceListCard({
     setTerms(priceList.paymentTermsDays === null ? "" : String(priceList.paymentTermsDays));
     setCalling(
       Object.fromEntries(
-        CALLING_ITEMS.map((i) => [
+        CALLING_PRICE_FIELDS.map((i) => [
           i.price,
           priceList.calling[i.price] ? String(priceList.calling[i.price]) : "",
         ]),
@@ -159,7 +159,7 @@ export function CompanyPriceListCard({
           perSeatFee: Number(perSeat) || 0,
           paymentTermsDays: termsNum,
           calling: Object.fromEntries(
-            CALLING_ITEMS.map((i) => [i.price, Math.max(0, Number(calling[i.price]) || 0)]),
+            CALLING_PRICE_FIELDS.map((i) => [i.price, Math.max(0, Number(calling[i.price]) || 0)]),
           ) as unknown as CallingPrices,
         },
       });
@@ -236,10 +236,11 @@ export function CompanyPriceListCard({
         <div className="space-y-2">
           <h3 className="text-xs font-semibold">Calling (monthly calling invoice)</h3>
           <div className="grid gap-2 sm:grid-cols-2">
-            {CALLING_ITEMS.map((i) => (
+            {CALLING_PRICE_FIELDS.map((i) => (
               <label key={i.price} className="flex items-center justify-between gap-2 text-xs">
                 <span className="text-muted-foreground">
                   {i.label} — per {i.unit} per month ₹
+                  {i.hint && <span className="block text-[10px]">{i.hint}</span>}
                 </span>
                 <Input
                   type="number"

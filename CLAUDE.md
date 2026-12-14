@@ -1733,12 +1733,16 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   the recharge (server-checked). Invoices issued before this show no extra.
 - **Calling invoice (user, 2026-12-12)**: kind `calling`, one live per company per month
   (`invoices_calling_once`), Superadmin → Invoices → **Calls** tab. Lines = quantity × monthly
-  price for agent seats, admin + manager seats, call-recording storage (GB kept now, SQL
+  price for agent seats, admin seats, manager seats, call-recording storage (GB kept now, SQL
   `company_recording_bytes`), calling numbers (non-rotation `telephony_dids`) and daily fresh
   numbers (`rotation`). Quantities start from today's counts (`loadCallingCounts`), prices from
   `client_price_lists.calling_prices` (price list card → Calling); both editable per invoice.
   Prints a **billing period** (from–to, default the whole month, editable; `periodFrom`/`periodTo`
   on each line, `billingPeriodOf`). Line quantities may have 2 decimals (storage GB).
+  **Managers have two prices (user, 2026-12-14)**: reports only (`managerReportsSeat`) or calling +
+  reports (`managerCallingSeat`); the Calls tab starts on the company's `managers_can_call`
+  switch and can be flipped for one invoice (`callingItems(managersCall)`). An old single
+  `staffSeat` price fills any of the admin/manager prices not yet set (`toCallingPrices`).
   Rules `callingInvoiceLines` (invoice-math.ts, tested in `scripts/calling-invoice.test.ts`).
   Migration `20261212_calling_invoices.sql`.
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`

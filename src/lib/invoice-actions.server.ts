@@ -313,10 +313,13 @@ async function withBalances<T extends InvoiceRecord>(
   }));
 }
 
-/** What a company holds now, for its calling invoice: active agents, active admins + managers,
- *  call recordings kept (GB), calling numbers and daily fresh numbers. Service role — call only
- *  after the caller is verified as a superadmin. A part that can't be read counts 0. */
-async function loadCallingCounts(clientId: string): Promise<CallingCounts> {
+/** What a company holds now, for its calling invoice: active agents, admins and managers, call
+ *  recordings kept (GB), calling numbers and daily fresh numbers — plus whether its managers may
+ *  call (telephony_settings.managers_can_call), which decides the manager price. Service role —
+ *  call only after the caller is verified as a superadmin. A part that can't be read counts 0. */
+async function loadCallingCounts(
+  clientId: string,
+): Promise<{ counts: CallingCounts; managersCall: boolean }> {
   const raw = db() as unknown as SupabaseClient;
   const people = (roles: string[]) =>
     raw
@@ -331,16 +334,23 @@ async function loadCallingCounts(clientId: string): Promise<CallingCounts> {
       .select("id", { count: "exact", head: true })
       .eq("client_id", clientId)
       .eq("rotation", rotation);
-  const [agents, staff, numbers, fresh, bytes] = await Promise.all([
+  const [agents, admins, managers, numbers, fresh, bytes, settings] = await Promise.all([
     people(["agent"]),
-    people(["admin", "manager"]),
+    people(["admin"]),
+    people(["manager"]),
     dids(false),
     dids(true),
     recordingBytes(raw, clientId),
+    raw
+      .from("telephony_settings")
+      .select("managers_can_call")
+      .eq("client_id", clientId)
+      .maybeSingle(),
   ]);
-  return {
+  const counts: CallingCounts = {
     agents: agents.count ?? 0,
-    staff: staff.count ?? 0,
+    admins: admins.count ?? 0,
+    managers: managers.count ?? 0,
     storageGb: bytesToGb(bytes),
     // Before the daily-rotation migration there is no `rotation` column: count every number.
     numbers: numbers.error
@@ -353,6 +363,9 @@ async function loadCallingCounts(clientId: string): Promise<CallingCounts> {
       : (numbers.count ?? 0),
     freshNumbers: fresh.error ? 0 : (fresh.count ?? 0),
   };
+  const managersCall = !!(settings.data as { managers_can_call?: boolean } | null)
+    ?.managers_can_call;
+  return { counts, managersCall };
 }
 
 /** Bytes of call recordings kept for the company. SQL company_recording_bytes
@@ -464,7 +477,7 @@ export const getCompanyBilling = createServerFn({ method: "POST" })
       ];
     });
 
-    const callingCounts = await loadCallingCounts(data.clientId);
+    const calling = await loadCallingCounts(data.clientId);
 
     const d = details.data;
     const billing: CompanyBillingDetails = {
@@ -502,7 +515,9 @@ export const getCompanyBilling = createServerFn({ method: "POST" })
       activeAgents: agentsRes.count ?? 0,
       agentSeatLimit: (clientRes.data as { max_agents: number | null } | null)?.max_agents ?? null,
       /** What the company holds now — the starting quantities on a calling invoice. */
-      callingCounts,
+      callingCounts: calling.counts,
+      /** Whether its managers may call: manager seats are then priced at the calling price. */
+      managersCall: calling.managersCall,
     };
   });
 

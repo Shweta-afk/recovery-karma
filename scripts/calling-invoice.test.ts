@@ -1,4 +1,4 @@
-// Calling invoices (user, 2026-12-12): seats, admins/managers, recording storage, calling
+// Calling invoices (user, 2026-12-12; managers priced by whether they call, 2026-12-14): seats, admins/managers, recording storage, calling
 // numbers and daily fresh numbers, each quantity × monthly price.
 import { describe, expect, test } from "bun:test";
 import {
@@ -16,34 +16,51 @@ import {
 
 const prices = {
   agentSeat: 500,
-  staffSeat: 300,
+  adminSeat: 300,
+  managerReportsSeat: 200,
+  managerCallingSeat: 600,
   storagePerGb: 20,
   perNumber: 250,
   perFreshNumber: 400,
 };
+const P = { from: "2026-11-01", to: "2026-11-30" };
 
 describe("callingInvoiceLines", () => {
-  test("one line per item, quantity × rate, labelled with the month", () => {
-    const lines = callingInvoiceLines(prices, "2026-11", {
-      agents: 18,
-      staff: 3,
-      storageGb: 12.5,
-      numbers: 20,
-      freshNumbers: 10,
-    });
+  const counts = {
+    agents: 18,
+    admins: 1,
+    managers: 2,
+    storageGb: 12.5,
+    numbers: 20,
+    freshNumbers: 10,
+  };
+  test("one line per item, quantity × rate; managers at the reports-only price by default", () => {
+    const lines = callingInvoiceLines(prices, "2026-11", counts);
     expect(lines.map((l) => [l.description, l.quantity, l.rate, l.amount])).toEqual([
       ["Agent seats — 01 Nov 2026 to 30 Nov 2026", 18, 500, 9000],
-      ["Admin & manager seats — 01 Nov 2026 to 30 Nov 2026", 3, 300, 900],
+      ["Admin seats — 01 Nov 2026 to 30 Nov 2026", 1, 300, 300],
+      ["Manager seats (reports only) — 01 Nov 2026 to 30 Nov 2026", 2, 200, 400],
       ["Call recording storage — 01 Nov 2026 to 30 Nov 2026", 12.5, 20, 250],
       ["Calling numbers (DIDs) — 01 Nov 2026 to 30 Nov 2026", 20, 250, 5000],
       ["Daily fresh numbers — 01 Nov 2026 to 30 Nov 2026", 10, 400, 4000],
     ]);
-    expect(sumLines(lines)).toBe(19150);
+    expect(sumLines(lines)).toBe(18950);
+  });
+  test("when the company's managers can call, managers are at the calling price", () => {
+    const m = callingInvoiceLines(prices, "2026-11", counts, P, true).find((l) =>
+      l.description.startsWith("Manager"),
+    );
+    expect([m?.description, m?.rate, m?.amount]).toEqual([
+      "Manager seats (calling + reports) — 01 Nov 2026 to 30 Nov 2026",
+      600,
+      1200,
+    ]);
   });
   test("a line with no quantity or no price is left off; seats are whole", () => {
     const lines = callingInvoiceLines({ ...prices, storagePerGb: 0 }, "2026-11", {
       agents: 4.7,
-      staff: 0,
+      admins: 0,
+      managers: 0,
       storageGb: 3,
       numbers: 2,
       freshNumbers: 0,
@@ -63,25 +80,32 @@ test("bytesToGb rounds up to the next hundredth", () => {
 });
 
 test("toCallingPrices reads missing or bad values as 0", () => {
-  expect(toCallingPrices({ agentSeat: "500", staffSeat: -3, perNumber: null })).toEqual({
+  expect(toCallingPrices({ agentSeat: "500", adminSeat: -3, perNumber: null })).toEqual({
+    ...EMPTY_PRICE_LIST.calling,
     agentSeat: 500,
-    staffSeat: 0,
-    storagePerGb: 0,
-    perNumber: 0,
-    perFreshNumber: 0,
   });
   expect(toCallingPrices(null)).toEqual(EMPTY_PRICE_LIST.calling);
+});
+
+test("an old single admin & manager price fills the three seats not yet set", () => {
+  expect(toCallingPrices({ staffSeat: 300, managerCallingSeat: 700 })).toMatchObject({
+    adminSeat: 300,
+    managerReportsSeat: 300,
+    managerCallingSeat: 700,
+  });
 });
 
 test("a calling price change is listed for the contract update", () => {
   const after = { ...EMPTY_PRICE_LIST, calling: { ...EMPTY_PRICE_LIST.calling, perNumber: 250 } };
   expect(priceListChanges(EMPTY_PRICE_LIST, after)).toEqual([
-    "Calling — Calling numbers (DIDs) per number per month: ₹0 → ₹250",
+    "Calling — Calling number (DID) per number per month: ₹0 → ₹250",
   ]);
 });
 
 test("calling invoices carry their own terms", () => {
-  expect(invoiceDisclaimer("calling", "X")[0]).toMatch(/^Calling charges are for the billing period/);
+  expect(invoiceDisclaimer("calling", "X")[0]).toMatch(
+    /^Calling charges are for the billing period/,
+  );
 });
 
 describe("billing period", () => {

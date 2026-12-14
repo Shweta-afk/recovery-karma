@@ -42,7 +42,7 @@ import {
   callingInvoiceLines,
   billingPeriodProblem,
   monthRange,
-  CALLING_ITEMS,
+  callingItems,
   type CallingCounts,
   type CallingPrices,
   EMPTY_PRICE_LIST,
@@ -122,11 +122,22 @@ type Draft =
       lines: { description: string; amount: number; quantity?: number; rate?: number }[];
     };
 
-const NO_COUNTS: CallingCounts = { agents: 0, staff: 0, storageGb: 0, numbers: 0, freshNumbers: 0 };
+const NO_COUNTS: CallingCounts = {
+  agents: 0,
+  admins: 0,
+  managers: 0,
+  storageGb: 0,
+  numbers: 0,
+  freshNumbers: 0,
+};
 type CallingForm = Record<keyof CallingCounts, { qty: string; rate: string }>;
-const callingFormFrom = (counts: CallingCounts, prices: CallingPrices): CallingForm =>
+const callingFormFrom = (
+  counts: CallingCounts,
+  prices: CallingPrices,
+  managersCall: boolean,
+): CallingForm =>
   Object.fromEntries(
-    CALLING_ITEMS.map((i) => [
+    callingItems(managersCall).map((i) => [
       i.key,
       { qty: String(counts[i.key]), rate: prices[i.price] ? String(prices[i.price]) : "" },
     ]),
@@ -160,8 +171,12 @@ export function CompanyInvoicesCard({
     setCallingTo(monthRange(m).to);
   };
   const [callingForm, setCallingForm] = useState<CallingForm>(() =>
-    callingFormFrom(NO_COUNTS, EMPTY_PRICE_LIST.calling),
+    callingFormFrom(NO_COUNTS, EMPTY_PRICE_LIST.calling, false),
   );
+  // The company's "Managers can call" switch; the invoice can be set the other way for one month.
+  const [companyManagersCall, setCompanyManagersCall] = useState(false);
+  const [managersCall, setManagersCall] = useState(false);
+  const items = useMemo(() => callingItems(managersCall), [managersCall]);
 
   const [editing, setEditing] = useState(false);
   const [draftDetails, setDraftDetails] = useState<CompanyDetails>(EMPTY_COMPANY_DETAILS);
@@ -212,6 +227,7 @@ export function CompanyInvoicesCard({
       setPriceList(company.priceList);
       setActiveAgents(company.activeAgents);
       setCallingCounts(company.callingCounts);
+      setCompanyManagersCall(company.managersCall);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load invoices");
     } finally {
@@ -226,10 +242,19 @@ export function CompanyInvoicesCard({
   }, [load]);
   useEffect(() => resetSetup(priceList), [priceList]);
   useEffect(() => setSeats(String(activeAgents)), [activeAgents]);
-  const resetCalling = useCallback(
-    () => setCallingForm(callingFormFrom(callingCounts, priceList.calling)),
-    [callingCounts, priceList],
-  );
+  const resetCalling = useCallback(() => {
+    setManagersCall(companyManagersCall);
+    setCallingForm(callingFormFrom(callingCounts, priceList.calling, companyManagersCall));
+  }, [callingCounts, priceList, companyManagersCall]);
+  /** Switch which manager price applies; the manager row's price follows the price list. */
+  const pickManagersCall = (on: boolean) => {
+    setManagersCall(on);
+    const price = priceList.calling[on ? "managerCallingSeat" : "managerReportsSeat"];
+    setCallingForm((f) => ({
+      ...f,
+      managers: { ...f.managers, rate: price ? String(price) : "" },
+    }));
+  };
   useEffect(resetCalling, [resetCalling]);
 
   // ONE charged line — the total — with what it includes listed under it (no per-item prices).
@@ -253,14 +278,21 @@ export function CompanyInvoicesCard({
   const callingLines = useMemo(() => {
     const num = (v: string) => Math.max(0, Number(v) || 0);
     const counts = Object.fromEntries(
-      CALLING_ITEMS.map((i) => [i.key, num(callingForm[i.key].qty)]),
+      items.map((i) => [i.key, num(callingForm[i.key].qty)]),
     ) as unknown as CallingCounts;
-    const prices = Object.fromEntries(
-      CALLING_ITEMS.map((i) => [i.price, num(callingForm[i.key].rate)]),
-    ) as unknown as CallingPrices;
+    const prices = {
+      ...EMPTY_PRICE_LIST.calling,
+      ...Object.fromEntries(items.map((i) => [i.price, num(callingForm[i.key].rate)])),
+    } as CallingPrices;
     if (billingPeriodProblem(callingFrom, callingTo)) return [];
-    return callingInvoiceLines(prices, callingMonth, counts, { from: callingFrom, to: callingTo });
-  }, [callingForm, callingMonth, callingFrom, callingTo]);
+    return callingInvoiceLines(
+      prices,
+      callingMonth,
+      counts,
+      { from: callingFrom, to: callingTo },
+      managersCall,
+    );
+  }, [callingForm, callingMonth, callingFrom, callingTo, items, managersCall]);
   const callingPeriodProblem = billingPeriodProblem(callingFrom, callingTo);
 
   const check = checkCompanyDetails(details);
@@ -910,6 +942,30 @@ export function CompanyInvoicesCard({
                   Printed on the invoice. Starts as the whole month; change it for a part month.
                 </span>
               </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs">
+                <span className="font-medium">Managers</span>
+                <Tabs
+                  value={managersCall ? "calling" : "reports"}
+                  onValueChange={(v) => pickManagersCall(v === "calling")}
+                >
+                  <TabsList className="h-7">
+                    <TabsTrigger value="reports" className="h-6 px-2 text-[11px]">
+                      Reports only
+                    </TabsTrigger>
+                    <TabsTrigger value="calling" className="h-6 px-2 text-[11px]">
+                      Calling + reports
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <span className="text-[11px] text-muted-foreground">
+                  "Managers can call" is {companyManagersCall ? "ON" : "OFF"} for this company
+                  (Calling tab), so this starts on{" "}
+                  {companyManagersCall ? "calling + reports" : "reports only"}.
+                  {managersCall !== companyManagersCall && (
+                    <span className="text-amber-600"> Changed for this invoice only.</span>
+                  )}
+                </span>
+              </div>
               <div className="overflow-x-auto rounded-md border border-border">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/40 text-[11px] text-muted-foreground">
@@ -921,7 +977,7 @@ export function CompanyInvoicesCard({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {CALLING_ITEMS.map((item) => {
+                    {items.map((item) => {
                       const row = callingForm[item.key];
                       const qty = Math.max(0, Number(row.qty) || 0);
                       const rate = Math.max(0, Number(row.rate) || 0);

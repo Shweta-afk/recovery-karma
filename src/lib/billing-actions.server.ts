@@ -64,7 +64,9 @@ export const savePriceList = createServerFn({ method: "POST" })
         calling: z
           .object({
             agentSeat: z.number().finite().min(0).max(10_000_000),
-            staffSeat: z.number().finite().min(0).max(10_000_000),
+            adminSeat: z.number().finite().min(0).max(10_000_000),
+            managerReportsSeat: z.number().finite().min(0).max(10_000_000),
+            managerCallingSeat: z.number().finite().min(0).max(10_000_000),
             storagePerGb: z.number().finite().min(0).max(10_000_000),
             perNumber: z.number().finite().min(0).max(10_000_000),
             perFreshNumber: z.number().finite().min(0).max(10_000_000),
