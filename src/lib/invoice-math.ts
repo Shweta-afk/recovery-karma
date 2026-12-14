@@ -517,12 +517,19 @@ export interface PriceList {
   calling: CallingPrices;
 }
 
-/** Monthly calling prices, before GST. 0 = not charged (the line is left off the invoice). */
+/** Monthly calling prices, before GST. 0 = not charged (the line is left off the invoice).
+ *  Managers are priced two ways (user, 2026-12-14): a company whose managers may also call
+ *  (telephony_settings.managers_can_call) pays the calling price for each manager; any other
+ *  company pays the reports-only price. */
 export interface CallingPrices {
   /** Per agent per month. */
   agentSeat: number;
-  /** Per admin or manager per month. */
-  staffSeat: number;
+  /** Per admin per month. */
+  adminSeat: number;
+  /** Per manager per month when the company's managers do NOT call (reports only). */
+  managerReportsSeat: number;
+  /** Per manager per month when the company's managers also call (calls + reports). */
+  managerCallingSeat: number;
   /** Per GB of call recordings kept, per month. */
   storagePerGb: number;
   /** Per calling number (DID) held, per month. */
@@ -533,23 +540,56 @@ export interface CallingPrices {
 
 export const EMPTY_CALLING_PRICES: CallingPrices = {
   agentSeat: 0,
-  staffSeat: 0,
+  adminSeat: 0,
+  managerReportsSeat: 0,
+  managerCallingSeat: 0,
   storagePerGb: 0,
   perNumber: 0,
   perFreshNumber: 0,
 };
 
+/** Every calling price, as the price list shows and diffs them. */
+export const CALLING_PRICE_FIELDS: {
+  price: keyof CallingPrices;
+  label: string;
+  unit: string;
+  hint?: string;
+}[] = [
+  { price: "agentSeat", label: "Agent seat", unit: "agent" },
+  { price: "adminSeat", label: "Admin seat", unit: "admin" },
+  {
+    price: "managerReportsSeat",
+    label: "Manager seat — reports only",
+    unit: "manager",
+    hint: "Used when this company's managers can't call",
+  },
+  {
+    price: "managerCallingSeat",
+    label: "Manager seat — calling + reports",
+    unit: "manager",
+    hint: 'Used when "Managers can call" is on for this company',
+  },
+  { price: "storagePerGb", label: "Call recording storage", unit: "GB" },
+  { price: "perNumber", label: "Calling number (DID)", unit: "number" },
+  { price: "perFreshNumber", label: "Daily fresh number", unit: "number" },
+];
+
 /** Reads stored calling prices (client_price_lists.calling_prices jsonb); anything missing or
- *  not a non-negative number reads as 0. */
+ *  not a non-negative number reads as 0. Prices saved before 2026-12-14 had one `staffSeat` for
+ *  admins and managers alike: it stands in for each of the three seats not yet set. */
 export function toCallingPrices(v: unknown): CallingPrices {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  const n = (k: keyof CallingPrices) => {
+  const n = (k: string) => {
     const x = Number(o[k]);
     return Number.isFinite(x) && x > 0 ? round2(x) : 0;
   };
+  const staff = n("staffSeat");
+  const seat = (k: string) => (k in o ? n(k) : staff);
   return {
     agentSeat: n("agentSeat"),
-    staffSeat: n("staffSeat"),
+    adminSeat: seat("adminSeat"),
+    managerReportsSeat: seat("managerReportsSeat"),
+    managerCallingSeat: seat("managerCallingSeat"),
     storagePerGb: n("storagePerGb"),
     perNumber: n("perNumber"),
     perFreshNumber: n("perFreshNumber"),
@@ -567,8 +607,8 @@ export const EMPTY_PRICE_LIST: PriceList = {
 /** What a company holds, counted for its calling invoice. Each is editable on the form. */
 export interface CallingCounts {
   agents: number;
-  /** Admins + managers. */
-  staff: number;
+  admins: number;
+  managers: number;
   /** Call recordings kept, in GB (2 decimals). */
   storageGb: number;
   /** Calling numbers held, not counting the daily fresh set. */
@@ -577,23 +617,37 @@ export interface CallingCounts {
   freshNumbers: number;
 }
 
-export const CALLING_ITEMS: {
+export interface CallingItem {
   key: keyof CallingCounts;
   price: keyof CallingPrices;
   label: string;
   unit: string;
-}[] = [
-  { key: "agents", price: "agentSeat", label: "Agent seats", unit: "agent" },
-  { key: "staff", price: "staffSeat", label: "Admin & manager seats", unit: "user" },
-  { key: "storageGb", price: "storagePerGb", label: "Call recording storage", unit: "GB" },
-  { key: "numbers", price: "perNumber", label: "Calling numbers (DIDs)", unit: "number" },
-  {
-    key: "freshNumbers",
-    price: "perFreshNumber",
-    label: "Daily fresh numbers",
-    unit: "number",
-  },
-];
+}
+
+/** The lines of a calling invoice, in order. Managers are charged at the calling price when the
+ *  company's managers can call, else at the reports-only price. */
+export function callingItems(managersCall: boolean): CallingItem[] {
+  return [
+    { key: "agents", price: "agentSeat", label: "Agent seats", unit: "agent" },
+    { key: "admins", price: "adminSeat", label: "Admin seats", unit: "admin" },
+    managersCall
+      ? {
+          key: "managers",
+          price: "managerCallingSeat",
+          label: "Manager seats (calling + reports)",
+          unit: "manager",
+        }
+      : {
+          key: "managers",
+          price: "managerReportsSeat",
+          label: "Manager seats (reports only)",
+          unit: "manager",
+        },
+    { key: "storageGb", price: "storagePerGb", label: "Call recording storage", unit: "GB" },
+    { key: "numbers", price: "perNumber", label: "Calling numbers (DIDs)", unit: "number" },
+    { key: "freshNumbers", price: "perFreshNumber", label: "Daily fresh numbers", unit: "number" },
+  ];
+}
 
 /** First and last day of a "YYYY-MM" month. */
 export function monthRange(month: string): { from: string; to: string } {
@@ -632,10 +686,11 @@ export function callingInvoiceLines(
   month: string,
   counts: CallingCounts,
   period: { from: string; to: string } = monthRange(month),
+  managersCall = false,
 ): InvoiceLine[] {
   const label = `${formatIsoDate(period.from)} to ${formatIsoDate(period.to)}`;
   const lines: InvoiceLine[] = [];
-  for (const item of CALLING_ITEMS) {
+  for (const item of callingItems(managersCall)) {
     const raw = Number(counts[item.key]) || 0;
     const quantity =
       item.key === "storageGb" ? round2(Math.max(0, raw)) : Math.max(0, Math.floor(raw));
@@ -724,7 +779,7 @@ export function priceListChanges(before: PriceList, after: PriceList): string[] 
       `Price per agent seat per month: ${rupees(before.perSeatFee)} → ${rupees(after.perSeatFee)}`,
     );
   }
-  for (const item of CALLING_ITEMS) {
+  for (const item of CALLING_PRICE_FIELDS) {
     const a = round2(before.calling[item.price]);
     const b = round2(after.calling[item.price]);
     if (a !== b)
