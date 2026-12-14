@@ -1771,6 +1771,12 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
   extra = held − agents × perAgent − managers × perManager (`includedDids`).
   Rules `callingInvoiceLines` (invoice-math.ts, tested in `scripts/calling-invoice.test.ts`).
   Migration `20261212_calling_invoices.sql`.
+- **Pro forma invoice (user, 2026-12-14)**: every invoice form (Setup · Insights · Monthly · Calls)
+  has **Pro forma** beside Preview, and the Preview dialog has "Download pro forma". It is
+  `createInvoice({preview:true})` (nothing saved, no number used) printed as `InvoiceDocument
+  proforma` → Save as PDF (`PrintNow` / `PrintButton`): title "PRO FORMA INVOICE", no invoice
+  number or due date, "Pro forma date", and `PROFORMA_NOTE` (not a tax invoice, may change).
+  Download only — never sent or stored (user: "Just download it").
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`
   (`period_month`; partial unique index `invoices_monthly_once` = one live invoice per company per
   month). Due date uses the company's terms, else the supplier's.

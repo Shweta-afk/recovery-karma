@@ -59,6 +59,12 @@ function Party({
 
 /** Set when the document is a GST credit note rather than an invoice: same layout, different
  *  title and numbering, plus the invoice it corrects and why. */
+/** Printed on every pro forma invoice. */
+export const PROFORMA_NOTE =
+  "This is a pro forma invoice, sent for review before the invoice is issued. It is not a tax " +
+  "invoice: no payment is due against it and no GST credit can be claimed on it. Amounts and " +
+  "terms may change before the final invoice, which will carry its own number and date.";
+
 export interface CreditNoteInfo {
   againstNumber: string;
   againstDate: string;
@@ -68,9 +74,14 @@ export interface CreditNoteInfo {
 export function InvoiceDocument({
   invoice,
   credit,
+  proforma = false,
 }: {
   invoice: InvoiceRecord;
   credit?: CreditNoteInfo;
+  /** A pro forma invoice: the not-yet-issued invoice (createInvoice preview — nothing saved, no
+   *  number used), downloaded to share for negotiation. Not a tax invoice, so no invoice number
+   *  or due date is printed. */
+  proforma?: boolean;
 }) {
   const s = invoice.supplier;
   const intra = invoice.cgst > 0 || invoice.sgst > 0;
@@ -120,17 +131,29 @@ export function InvoiceDocument({
           {/* Same file as the login screen's logo (public/logo.png, 500×125). */}
           {!lh && <img src="/logo.png" alt="SamvadX" className="mb-3 h-9 w-auto" />}
           <h1 className="text-xl font-bold tracking-tight">
-            {credit ? "CREDIT NOTE" : billOfSupply ? "BILL OF SUPPLY" : "TAX INVOICE"}
+            {proforma
+              ? "PRO FORMA INVOICE"
+              : credit
+                ? "CREDIT NOTE"
+                : billOfSupply
+                  ? "BILL OF SUPPLY"
+                  : "TAX INVOICE"}
           </h1>
-          <p className="text-neutral-500">Original for recipient</p>
+          <p className="text-neutral-500">
+            {proforma ? "Not a tax invoice — for review only" : "Original for recipient"}
+          </p>
         </div>
         <div className="text-right">
+          {!proforma && (
+            <p>
+              <span className="text-neutral-500">{credit ? "Credit note no." : "Invoice no."}</span>{" "}
+              <span className="font-semibold">{invoice.invoiceNumber}</span>
+            </p>
+          )}
           <p>
-            <span className="text-neutral-500">{credit ? "Credit note no." : "Invoice no."}</span>{" "}
-            <span className="font-semibold">{invoice.invoiceNumber}</span>
-          </p>
-          <p>
-            <span className="text-neutral-500">{credit ? "Date" : "Invoice date"}</span>{" "}
+            <span className="text-neutral-500">
+              {proforma ? "Pro forma date" : credit ? "Date" : "Invoice date"}
+            </span>{" "}
             {formatIsoDate(invoice.issueDate)}
           </p>
           {/* The second date: when the charge itself was taken (setup fee / wallet recharge). */}
@@ -157,7 +180,7 @@ export function InvoiceDocument({
               <span className="text-neutral-500">Against invoice</span> {credit.againstNumber}{" "}
               <span className="text-neutral-500">dated</span> {formatIsoDate(credit.againstDate)}
             </p>
-          ) : (
+          ) : proforma ? null : (
             <p>
               <span className="text-neutral-500">Due date</span> {formatIsoDate(invoice.dueDate)}
             </p>
@@ -335,8 +358,15 @@ export function InvoiceDocument({
         </div>
       )}
 
+      {proforma && (
+        <p className="relative mt-4 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+          {PROFORMA_NOTE}
+        </p>
+      )}
+
       <p className="relative mt-4 text-center text-[10px] text-neutral-400">
-        This is a computer-generated {credit ? "credit note" : "invoice"}.
+        This is a computer-generated{" "}
+        {proforma ? "pro forma invoice" : credit ? "credit note" : "invoice"}.
       </p>
 
       {lh && <LetterheadFooter s={s} />}
@@ -446,6 +476,51 @@ export function PrintButton({
         createPortal(<div className="invoice-print-root">{children}</div>, document.body)}
     </>
   );
+}
+
+/** Opens the print dialog (Save as PDF) for `children` as soon as it mounts, then calls `onDone`.
+ *  Same print portal as PrintButton, for documents built on click (the pro forma invoice). */
+export function PrintNow({
+  fileTitle,
+  children,
+  onDone,
+}: {
+  fileTitle: string;
+  children: React.ReactNode;
+  onDone: () => void;
+}) {
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = fileTitle.replace(/\//g, "-");
+    document.body.classList.add("printing-invoice");
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      document.body.classList.remove("printing-invoice");
+      document.title = prevTitle;
+      window.removeEventListener("afterprint", done);
+      onDone();
+    };
+    window.addEventListener("afterprint", done);
+    const raf = requestAnimationFrame(() => window.print());
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("afterprint", done);
+      if (!finished) {
+        document.body.classList.remove("printing-invoice");
+        document.title = prevTitle;
+      }
+    };
+    // Runs once per mount: the parent unmounts it in onDone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return createPortal(<div className="invoice-print-root">{children}</div>, document.body);
+}
+
+/** The PDF file name for a pro forma invoice. */
+export function proformaFileTitle(invoice: InvoiceRecord): string {
+  return `Pro forma invoice - ${invoice.recipient.legalName} - ${invoice.issueDate}`;
 }
 
 export function InvoicePrintButton({ invoice }: { invoice: InvoiceRecord }) {

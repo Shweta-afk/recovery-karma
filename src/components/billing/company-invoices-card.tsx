@@ -19,6 +19,7 @@ import {
   Search,
   Settings2,
   AlertTriangle,
+  FileDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -75,7 +76,13 @@ import { todayIstKey } from "@/lib/date-filter";
 import { istDayKey } from "@/lib/monthly-trend";
 import { CompanyDetailsForm } from "@/components/company-details-form";
 import { InvoiceTable } from "./invoice-list";
-import { formatIsoDate, formatRupees } from "./invoice-document";
+import {
+  formatIsoDate,
+  formatRupees,
+  InvoiceDocument,
+  PrintNow,
+  proformaFileTitle,
+} from "./invoice-document";
 import { CompanyPriceListCard } from "./company-price-list-card";
 import { InvoicePreviewDialog } from "./invoice-preview-dialog";
 import { SendInvoiceDialog } from "./send-invoice-dialog";
@@ -229,6 +236,7 @@ export function CompanyInvoicesCard({
 
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ draft: Draft; invoice: InvoiceRecord } | null>(null);
+  const [proforma, setProforma] = useState<InvoiceRecord | null>(null);
   const [sendFor, setSendFor] = useState<InvoiceRecord | null>(null);
 
   const load = useCallback(async () => {
@@ -411,6 +419,22 @@ export function CompanyInvoicesCard({
     }
   };
 
+  /** Pro forma: the same invoice as Preview (nothing saved, no number used), downloaded as a
+   *  PDF to share before the price is agreed. */
+  const downloadProforma = async (draft: Draft) => {
+    setBusy(`proforma:${draft.kind}`);
+    try {
+      const invoice = await createInvoice({
+        data: { accessToken: await getAccessToken(), clientId, ...draft, preview: true },
+      });
+      setProforma(invoice);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not build the pro forma invoice");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const issue = async (draft: Draft) => {
     setBusy(`issue:${draft.kind}`);
     try {
@@ -448,6 +472,21 @@ export function CompanyInvoicesCard({
           <Eye className="h-3.5 w-3.5" />
         )}
         Preview
+      </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-8 gap-1.5 text-xs"
+        disabled={!draft || !!disabledReason || busy !== null}
+        onClick={() => draft && downloadProforma(draft)}
+        title="Download a pro forma invoice (PDF) to share before issuing — nothing is saved"
+      >
+        {busy === `proforma:${draft?.kind}` ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <FileDown className="h-3.5 w-3.5" />
+        )}
+        Pro forma
       </Button>
       <Button
         size="sm"
@@ -866,6 +905,16 @@ export function CompanyInvoicesCard({
                           </Button>
                           <Button
                             size="sm"
+                            variant="outline"
+                            className="h-7 gap-1 text-xs"
+                            disabled={!!blocked || !!dateProblem || busy !== null}
+                            onClick={() => downloadProforma(draft)}
+                            title="Download a pro forma invoice (PDF) — nothing is saved"
+                          >
+                            <FileDown className="h-3 w-3" /> Pro forma
+                          </Button>
+                          <Button
+                            size="sm"
                             className="h-7 text-xs"
                             disabled={!!blocked || !!dateProblem || busy !== null}
                             onClick={() => {
@@ -1193,6 +1242,11 @@ export function CompanyInvoicesCard({
         </CardContent>
       </Card>
 
+      {proforma && (
+        <PrintNow fileTitle={proformaFileTitle(proforma)} onDone={() => setProforma(null)}>
+          <InvoiceDocument invoice={proforma} proforma />
+        </PrintNow>
+      )}
       <InvoicePreviewDialog
         invoice={preview?.invoice ?? null}
         issuing={busy?.startsWith("issue:") ?? false}

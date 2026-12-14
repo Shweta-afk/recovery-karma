@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { InvoiceRecord } from "@/lib/invoice-math";
-import { InvoiceDocument } from "./invoice-document";
+import { InvoiceDocument, PrintButton, proformaFileTitle } from "./invoice-document";
 
 export function InvoicePreviewDialog({
   invoice,
@@ -45,6 +45,11 @@ export function InvoicePreviewDialog({
           <Button variant="ghost" size="sm" onClick={onClose}>
             Back to edit
           </Button>
+          {invoice && (
+            <PrintButton fileTitle={proformaFileTitle(invoice)} label="Download pro forma">
+              <InvoiceDocument invoice={invoice} proforma />
+            </PrintButton>
+          )}
           <Button size="sm" disabled={issuing} onClick={onIssue}>
             {issuing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Issue this invoice"}
           </Button>
