@@ -1,11 +1,13 @@
 // Calling invoices (user, 2026-12-12; managers priced by whether they call, 2026-12-14): seats, admins/managers, recording storage, calling
-// numbers and daily fresh numbers, each quantity × monthly price.
+// numbers and daily fresh numbers, each quantity × monthly price. Each agent seat includes a set
+// number of DIDs (2–3, we decide); only numbers beyond that are billed, as "Extra DIDs" (2026-12-14).
 import { describe, expect, test } from "bun:test";
 import {
   EMPTY_PRICE_LIST,
   billingPeriodOf,
   billingPeriodProblem,
   bytesToGb,
+  extraDids,
   monthRange,
   callingInvoiceLines,
   invoiceDisclaimer,
@@ -22,6 +24,7 @@ const prices = {
   storagePerGb: 20,
   perNumber: 250,
   perFreshNumber: 400,
+  didsPerAgent: 0,
 };
 const P = { from: "2026-11-01", to: "2026-11-30" };
 
@@ -41,7 +44,7 @@ describe("callingInvoiceLines", () => {
       ["Admin seats — 01 Nov 2026 to 30 Nov 2026", 1, 300, 300],
       ["Manager seats (reports only) — 01 Nov 2026 to 30 Nov 2026", 2, 200, 400],
       ["Call recording storage — 01 Nov 2026 to 30 Nov 2026", 12.5, 20, 250],
-      ["Calling numbers (DIDs) — 01 Nov 2026 to 30 Nov 2026", 20, 250, 5000],
+      ["Extra DIDs — 01 Nov 2026 to 30 Nov 2026", 20, 250, 5000],
       ["Daily fresh numbers — 01 Nov 2026 to 30 Nov 2026", 10, 400, 4000],
     ]);
     expect(sumLines(lines)).toBe(18950);
@@ -98,8 +101,41 @@ test("an old single admin & manager price fills the three seats not yet set", ()
 test("a calling price change is listed for the contract update", () => {
   const after = { ...EMPTY_PRICE_LIST, calling: { ...EMPTY_PRICE_LIST.calling, perNumber: 250 } };
   expect(priceListChanges(EMPTY_PRICE_LIST, after)).toEqual([
-    "Calling — Calling number (DID) per number per month: ₹0 → ₹250",
+    "Calling — Extra DID per number per month: ₹0 → ₹250",
   ]);
+  const three = { ...EMPTY_PRICE_LIST, calling: { ...EMPTY_PRICE_LIST.calling, didsPerAgent: 3 } };
+  expect(priceListChanges(EMPTY_PRICE_LIST, three)).toEqual([
+    "Calling — DIDs included per agent seat: 0 → 3",
+  ]);
+});
+
+describe("DIDs included with agent seats", () => {
+  test("extra DIDs = numbers held beyond agents × DIDs per agent, never below 0", () => {
+    expect(extraDids(50, 18, 2)).toBe(14);
+    expect(extraDids(50, 18, 3)).toBe(0);
+    expect(extraDids(50, 0, 3)).toBe(50);
+    expect(extraDids(50, 18, 0)).toBe(50);
+  });
+  test("the agent line says how many DIDs each seat includes; the DIDs line says extra", () => {
+    const lines = callingInvoiceLines(
+      prices,
+      "2026-11",
+      { agents: 18, admins: 0, managers: 0, storageGb: 0, numbers: 14, freshNumbers: 0 },
+      P,
+      false,
+      2,
+    );
+    expect(lines.map((l) => [l.description, l.quantity])).toEqual([
+      ["Agent seats (2 DIDs included per agent, 36 DIDs in all) — 01 Nov 2026 to 30 Nov 2026", 18],
+      ["Extra DIDs (beyond 2 per agent seat) — 01 Nov 2026 to 30 Nov 2026", 14],
+    ]);
+  });
+  test("DIDs per agent is read as a whole number, 0–20", () => {
+    expect(toCallingPrices({ didsPerAgent: 3 }).didsPerAgent).toBe(3);
+    expect(toCallingPrices({ didsPerAgent: 2.7 }).didsPerAgent).toBe(2);
+    expect(toCallingPrices({ didsPerAgent: 99 }).didsPerAgent).toBe(20);
+    expect(toCallingPrices({}).didsPerAgent).toBe(0);
+  });
 });
 
 test("calling invoices carry their own terms", () => {

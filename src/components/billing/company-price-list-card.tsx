@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   CALLING_PRICE_FIELDS,
+  MAX_DIDS_PER_AGENT,
   SETUP_LINE_ITEMS,
   setupLine,
   setupPackage,
@@ -127,17 +128,23 @@ export function CompanyPriceListCard({
     );
     setPerSeat(priceList.perSeatFee ? String(priceList.perSeatFee) : "");
     setTerms(priceList.paymentTermsDays === null ? "" : String(priceList.paymentTermsDays));
-    setCalling(
-      Object.fromEntries(
+    setCalling({
+      ...(Object.fromEntries(
         CALLING_PRICE_FIELDS.map((i) => [
           i.price,
           priceList.calling[i.price] ? String(priceList.calling[i.price]) : "",
         ]),
-      ) as Record<keyof CallingPrices, string>,
-    );
+      ) as Record<keyof CallingPrices, string>),
+      didsPerAgent: priceList.calling.didsPerAgent ? String(priceList.calling.didsPerAgent) : "",
+    });
   }, [priceList]);
 
   const save = async () => {
+    const didsNum = calling.didsPerAgent?.trim() ? Number(calling.didsPerAgent) : 0;
+    if (!Number.isInteger(didsNum) || didsNum < 0 || didsNum > MAX_DIDS_PER_AGENT) {
+      toast.error(`DIDs per agent seat must be a whole number from 0 to ${MAX_DIDS_PER_AGENT}`);
+      return;
+    }
     const termsNum = terms.trim() === "" ? null : Number(terms);
     if (termsNum !== null && (!Number.isInteger(termsNum) || termsNum < 0 || termsNum > 365)) {
       toast.error("Payment terms must be a whole number of days (0–365), or blank");
@@ -158,9 +165,15 @@ export function CompanyPriceListCard({
           monthlyLines: fromDraft(monthly),
           perSeatFee: Number(perSeat) || 0,
           paymentTermsDays: termsNum,
-          calling: Object.fromEntries(
-            CALLING_PRICE_FIELDS.map((i) => [i.price, Math.max(0, Number(calling[i.price]) || 0)]),
-          ) as unknown as CallingPrices,
+          calling: {
+            ...(Object.fromEntries(
+              CALLING_PRICE_FIELDS.map((i) => [
+                i.price,
+                Math.max(0, Number(calling[i.price]) || 0),
+              ]),
+            ) as unknown as CallingPrices),
+            didsPerAgent: didsNum,
+          },
         },
       });
       if (!res.changes.length) toast.success("Price list saved (no changes)");
@@ -235,6 +248,24 @@ export function CompanyPriceListCard({
 
         <div className="space-y-2">
           <h3 className="text-xs font-semibold">Calling (monthly calling invoice)</h3>
+          <label className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-muted-foreground">
+              DIDs included with each agent seat
+              <span className="block text-[10px]">
+                Usually 2 or 3. Numbers held beyond agents × this are billed as extra DIDs.
+              </span>
+            </span>
+            <Input
+              type="number"
+              min={0}
+              max={MAX_DIDS_PER_AGENT}
+              step="1"
+              value={calling.didsPerAgent ?? ""}
+              onChange={(e) => setCalling((c) => ({ ...c, didsPerAgent: e.target.value }))}
+              placeholder="0"
+              className="h-8 w-20 text-right text-xs"
+            />
+          </label>
           <div className="grid gap-2 sm:grid-cols-2">
             {CALLING_PRICE_FIELDS.map((i) => (
               <label key={i.price} className="flex items-center justify-between gap-2 text-xs">
