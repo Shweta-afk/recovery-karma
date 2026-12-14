@@ -25,6 +25,7 @@ const prices = {
   perNumber: 250,
   perFreshNumber: 400,
   didsPerAgent: 0,
+  didsPerManager: 0,
 };
 const P = { from: "2026-11-01", to: "2026-11-30" };
 
@@ -123,12 +124,45 @@ describe("DIDs included with agent seats", () => {
       { agents: 18, admins: 0, managers: 0, storageGb: 0, numbers: 14, freshNumbers: 0 },
       P,
       false,
-      2,
+      { perAgent: 2, perManager: 2 },
     );
     expect(lines.map((l) => [l.description, l.quantity])).toEqual([
       ["Agent seats (2 DIDs included per agent, 36 DIDs in all) — 01 Nov 2026 to 30 Nov 2026", 18],
       ["Extra DIDs (beyond 2 per agent seat) — 01 Nov 2026 to 30 Nov 2026", 14],
     ]);
+  });
+  test("managers who call also include DIDs; reports-only managers don't", () => {
+    expect(extraDids(50, 18, 2, 3, 2, true)).toBe(8);
+    expect(extraDids(50, 18, 2, 3, 2, false)).toBe(14);
+    const lines = callingInvoiceLines(
+      prices,
+      "2026-11",
+      { agents: 18, admins: 0, managers: 3, storageGb: 0, numbers: 8, freshNumbers: 0 },
+      P,
+      true,
+      { perAgent: 2, perManager: 2 },
+    );
+    expect(lines.map((l) => l.description)).toEqual([
+      "Agent seats (2 DIDs included per agent, 36 DIDs in all) — 01 Nov 2026 to 30 Nov 2026",
+      "Manager seats (calling + reports, 2 DIDs included per manager, 6 DIDs in all) — 01 Nov 2026 to 30 Nov 2026",
+      "Extra DIDs (beyond 2 per agent and 2 per manager seat) — 01 Nov 2026 to 30 Nov 2026",
+    ]);
+    // Reports only: the manager line says nothing about DIDs, even with a per-manager number set.
+    const reports = callingInvoiceLines(
+      prices,
+      "2026-11",
+      { agents: 0, admins: 0, managers: 3, storageGb: 0, numbers: 0, freshNumbers: 0 },
+      P,
+      false,
+      { perManager: 2 },
+    );
+    expect(reports[0].description).toBe(
+      "Manager seats (reports only) — 01 Nov 2026 to 30 Nov 2026",
+    );
+  });
+  test("DIDs per manager starts as the per-agent number until set", () => {
+    expect(toCallingPrices({ didsPerAgent: 3 }).didsPerManager).toBe(3);
+    expect(toCallingPrices({ didsPerAgent: 3, didsPerManager: 1 }).didsPerManager).toBe(1);
   });
   test("DIDs per agent is read as a whole number, 0–20", () => {
     expect(toCallingPrices({ didsPerAgent: 3 }).didsPerAgent).toBe(3);
