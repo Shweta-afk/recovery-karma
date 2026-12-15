@@ -81,6 +81,11 @@ function AiCallsPage() {
   }, [load]);
 
   const place = async () => {
+    const problem = formProblem(form);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     setBusy(true);
     try {
       await startAiTestCall({
@@ -327,4 +332,28 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   );
+}
+
+/** What is wrong with the form, in words. The server refuses the same values, but its answer is a
+ *  technical one that the screen hides as SX-9000. */
+function formProblem(f: {
+  phone: string;
+  amountDue: string;
+  dueDate: string;
+  borrowerName: string;
+  lenderName: string;
+  loanReference: string;
+}): string | null {
+  const digits = f.phone.replace(/\D/g, "").length;
+  if (digits < 10 || digits > 12 || f.phone.trim().length > 16)
+    return "Enter one phone number, 10 digits.";
+  const amount = f.amountDue.replace(/[^\d.]/g, "");
+  if (f.amountDue.trim() && (!amount || !(Number(amount) <= 100_000_000)))
+    return "Enter the amount due as a number, such as 5250.";
+  if (f.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.dueDate))
+    return "Check the due date: the year must have 4 digits.";
+  if (f.borrowerName.trim().length > 100 || f.lenderName.trim().length > 100)
+    return "Keep the borrower and lender names under 100 letters.";
+  if (f.loanReference.trim().length > 60) return "The loan ID is too long (60 characters at most).";
+  return null;
 }

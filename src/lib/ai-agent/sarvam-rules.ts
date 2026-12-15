@@ -94,7 +94,7 @@ export type AiCallRefusal =
 export const AI_REFUSAL_MESSAGE: Record<AiCallRefusal, string> = {
   not_pilot_company: "AI calls are switched on for Axiotta Technologies only.",
   not_pilot_number:
-    "AI calls go only to the pilot test numbers for now (SARVAM_PILOT_NUMBERS on the server).",
+    "This phone number isn't on the pilot list. AI calls go only to the pilot numbers for now.",
   bad_number: "That is not a 10-digit Indian mobile number.",
   outside_window: "AI calls are only placed between 08:00 and 20:00 IST.",
   do_not_call: "This number is on the company's do-not-call list.",
