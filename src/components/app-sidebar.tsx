@@ -41,6 +41,7 @@ import {
   Gauge,
   PhoneIncoming,
   Hash,
+  Bot,
 } from "lucide-react";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import {
@@ -129,6 +130,7 @@ const superadminItems = [
   { title: "Overview", url: "/superadmin", icon: LayoutDashboard },
   { title: "Companies", url: "/superadmin/companies", icon: Building2 },
   { title: "Health Check", url: "/superadmin/health", icon: Stethoscope },
+  { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Numbers & Lines", url: "/superadmin/numbers", icon: PhoneCall },
   { title: "Insights Wallet", url: "/superadmin/wallet", icon: Wallet },
   { title: "Insights Activity", url: "/superadmin/insights", icon: Sparkles },

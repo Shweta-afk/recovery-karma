@@ -1,0 +1,212 @@
+// The AI call bridge's SamvadX side (2026-12-15). infra/ai-bridge holds the AI service's call and
+// asks us to dial: we dial the borrower on our own line into the AI's own queue, so the AI's
+// extension rings only once the borrower has picked up. Same checks as any other call
+// (prepareCall: pause, do-not-call, calling hours, free line, caller number, ledger row).
+
+import { getSupabaseAdmin } from "../supabase-admin.server";
+import { getTelephonyProvider } from "../telephony";
+import {
+  didPrefix,
+  doNotCallSet,
+  ledgerByProviderCallId,
+  prepareCall,
+  updateLedger,
+  updateLedgerIfOpen,
+} from "../telephony/guard.server";
+import { pausedServices } from "../service-pause.server";
+import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
+import { requireSarvamConfig } from "./sarvam.server";
+import {
+  BRIDGE_STALE_SECONDS,
+  bridgeBusy,
+  matchAiCall,
+  readBridgeConfig,
+  type BridgeCallRow,
+  type BridgeConfig,
+  type BridgeEvent,
+} from "./bridge-rules";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
+const db = () => getSupabaseAdmin() as any;
+
+/** The bridge gives up on us after 20 s; never dial a borrower later than this. */
+const DIAL_DEADLINE_MS = 14_000;
+
+const COLS =
+  "id, phone, status, created_at, bridge_id, bridge_started_at, bridge_ended_at, client_id, debtor_id";
+type Row = BridgeCallRow & { client_id: string; debtor_id: string | null };
+
+async function recentCalls(): Promise<Row[]> {
+  const since = new Date(Date.now() - 2 * BRIDGE_STALE_SECONDS * 1000).toISOString();
+  const { data, error } = await db()
+    .from("ai_calls")
+    .select(COLS)
+    .gt("created_at", since)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(`AI calls could not be read: ${error.message}`);
+  return (data ?? []) as Row[];
+}
+
+/** For placeAiCall: don't ask the AI service for a call the bridge would refuse. */
+export async function assertBridgeFree(): Promise<void> {
+  if (!readBridgeConfig(process.env)) return;
+  if (bridgeBusy(await recentCalls(), Date.now()))
+    throw new Error("Another AI call is running or has just ended. Try again in a minute.");
+}
+
+/** The AI's extension and queue must be nobody else's: a borrower answered in a team's queue
+ *  could reach a person instead of the AI, or the team's borrower could reach the AI. */
+async function assertLineIsTheAis(cfg: BridgeConfig): Promise<void> {
+  const [agent, team] = await Promise.all([
+    db().from("agents").select("id").eq("agent_extension", cfg.extension).limit(1),
+    db().from("teams").select("id").eq("predictive_queue", cfg.queue).limit(1),
+  ]);
+  if (agent.error || team.error) throw new Error("Could not check the AI's extension and queue.");
+  if (agent.data?.length) throw new Error(`Extension ${cfg.extension} belongs to a person.`);
+  if (team.data?.length) throw new Error(`Queue ${cfg.queue} belongs to a team.`);
+}
+
+export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
+  const began = Date.now();
+  const rows = await recentCalls();
+  if (bridgeBusy(rows, began)) throw new Error("Another AI call is running or has just ended.");
+  const call = matchAiCall(rows, e.number, began) as Row | null;
+  if (!call) throw new Error("SamvadX did not start an AI call to this number.");
+
+  // Claimed once: a repeated request can't dial the borrower twice.
+  const { data: claimed, error: claimError } = await db()
+    .from("ai_calls")
+    .update({ bridge_id: e.bridgeId, bridge_started_at: new Date().toISOString() })
+    .eq("id", call.id)
+    .is("bridge_id", null)
+    .select("id");
+  if (claimError || !claimed?.length) throw new Error("This AI call is already being dialled.");
+
+  let ledgerId = "";
+  let inQueue = false;
+  const prov = getTelephonyProvider();
+  try {
+    const pd = prov.predictive;
+    if (!pd) throw new Error("This calling service can't ring the borrower first.");
+    const [dnc, paused] = await Promise.all([
+      doNotCallSet(call.client_id, [call.phone]),
+      pausedServices(call.client_id),
+      assertLineIsTheAis(cfg),
+    ]);
+    const refusal = aiCallRefusal({
+      clientId: call.client_id,
+      phone: call.phone,
+      pilotNumbers: requireSarvamConfig().pilotNumbers,
+      onDoNotCall: dnc.size > 0,
+      callingPaused: paused.has("calling"),
+      now: new Date(),
+    });
+    if (refusal) throw new Error(AI_REFUSAL_MESSAGE[refusal]);
+
+    const prepared = await prepareCall({
+      clientId: call.client_id,
+      provider: prov.name,
+      agent: { id: "", phone: "", extension: cfg.extension },
+      debtorPhone: call.phone,
+      refId: call.id,
+      debtorId: call.debtor_id,
+      // Pilot calls go to our own phones, not to a portfolio's borrowers.
+      kind: "manual",
+      predictive: { queue: cfg.queue },
+    });
+    ledgerId = prepared.ledgerId;
+    await db()
+      .from("ai_calls")
+      .update({ ledger_id: ledgerId || null })
+      .eq("id", call.id);
+    await updateLedger(ledgerId, { provider_call_id: ledgerId });
+
+    await pd.loginQueue(cfg.extension, cfg.queue);
+    inQueue = true;
+    if (Date.now() - began > DIAL_DEADLINE_MS || (await hasEnded(call.id)))
+      throw new Error("Too late: the AI's side has already gone.");
+    await pd.startCall({
+      extension: cfg.extension,
+      queue: cfg.queue,
+      debtorNumber: call.phone,
+      requestId: ledgerId || call.id,
+      callerId: prepared.callerId,
+      callerPrefix: prepared.callerPrefix,
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    await updateLedgerIfOpen(ledgerId, {
+      ended_at: new Date().toISOString(),
+      status: "failed",
+      vendor_events: `start refused: ${reason}`.slice(0, 500),
+    });
+    if (inQueue) await leaveQueue(cfg);
+    await db()
+      .from("ai_calls")
+      .update({ failure_reason: reason.slice(0, 500), bridge_ended_at: new Date().toISOString() })
+      .eq("id", call.id);
+    throw err;
+  }
+  // The AI's side went away while the borrower was being dialled: its "ended" found nothing to hang
+  // up yet, so do it here. Outside the try: the call was placed.
+  if (await hasEnded(call.id)) await dropLine(cfg, ledgerId, false);
+}
+
+export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
+  // First "ended" only; the bridge repeats it when our answer gets lost.
+  const { data, error } = await db()
+    .from("ai_calls")
+    .update({ bridge_ended_at: new Date().toISOString() })
+    .eq("bridge_id", e.bridgeId)
+    .eq("phone", e.number)
+    .is("bridge_ended_at", null)
+    .select("ledger_id");
+  if (error) throw new Error(error.message);
+  const row = (data as { ledger_id: string | null }[] | null)?.[0];
+  if (row) await dropLine(cfg, row.ledger_id, e.joined);
+}
+
+async function hasEnded(aiCallId: string): Promise<boolean> {
+  const { data } = await db()
+    .from("ai_calls")
+    .select("bridge_ended_at")
+    .eq("id", aiCallId)
+    .maybeSingle();
+  return !!(data as { bridge_ended_at: string | null } | null)?.bridge_ended_at;
+}
+
+/** Stop the borrower's phone ringing (or end a call still up) and take the AI out of its queue. */
+async function dropLine(
+  cfg: BridgeConfig,
+  ledgerId: string | null,
+  joined: boolean,
+): Promise<void> {
+  const ledger = ledgerId ? await ledgerByProviderCallId(ledgerId).catch(() => null) : null;
+  // A row closed with no vendor call id was closed by our own 45 s clean-up (openPredictiveCalls),
+  // not by the provider: the phone may still be ringing.
+  if (ledger && (!ledger.ended_at || !ledger.vendor_callid)) {
+    // Never answered: our side gave up, so the provider's "failed" is recorded as cancelled.
+    const answered = joined || !!ledger.answered_at;
+    if (!answered && !ledger.ended_at) await updateLedger(ledger.id, { ended_by: "agent" });
+    await getTelephonyProvider().hangup(ledger.id, {
+      agentHandle: cfg.extension,
+      remotePhone: ledger.remote_phone,
+      direction: "outbound",
+      prefix: await didPrefix(ledger.did_id).catch(() => null),
+    });
+    await updateLedgerIfOpen(ledger.id, {
+      ended_at: new Date().toISOString(),
+      status: answered ? "completed" : "canceled",
+    });
+  }
+  await leaveQueue(cfg);
+}
+
+async function leaveQueue(cfg: BridgeConfig): Promise<void> {
+  await getTelephonyProvider()
+    .predictive?.logoutQueue(cfg.extension, cfg.queue)
+    .catch((e: unknown) =>
+      console.warn(`[ai-bridge] queue logout: ${e instanceof Error ? e.message : String(e)}`),
+    );
+}

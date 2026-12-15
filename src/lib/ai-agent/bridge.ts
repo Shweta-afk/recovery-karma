@@ -1,0 +1,38 @@
+// The endpoint our own call bridge (infra/ai-bridge, on the gateway server) talks to: "dial" when
+// the AI service's call is waiting, "ended" when it is over. Mounted in src/server.ts. 503 until
+// AI_BRIDGE_SECRET (32+ characters), AI_BRIDGE_EXTENSION and AI_BRIDGE_QUEUE are set.
+
+export const AI_BRIDGE_PATH = "/api/ai-agent/bridge";
+
+export async function handleAiBridge(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+  const { parseBridgeEvent, readBridgeConfig } = await import("./bridge-rules");
+  const cfg = readBridgeConfig(process.env);
+  if (!cfg) return json({ ok: false, error: "not set up" }, 503);
+
+  const { createHash, timingSafeEqual } = await import("node:crypto");
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  const given = request.headers.get("authorization") ?? "";
+  if (!timingSafeEqual(digest(given), digest(`Bearer ${cfg.secret}`)))
+    return json({ ok: false, error: "unauthorized" }, 401);
+
+  const event = parseBridgeEvent(new URLSearchParams((await request.text()).slice(0, 2000)));
+  if (!event) return json({ ok: false, error: "bad request" }, 400);
+  try {
+    const { bridgeDial, bridgeEnded } = await import("./bridge.server");
+    await (event.event === "dial" ? bridgeDial(cfg, event) : bridgeEnded(cfg, event));
+    return json({ ok: true });
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    console.error(`[ai-bridge] ${event.event} ${event.bridgeId}: ${reason}`);
+    // "ended" is worth repeating; a refused dial is final.
+    return json({ ok: false, error: reason.slice(0, 200) }, event.event === "dial" ? 409 : 500);
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
