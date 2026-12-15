@@ -140,17 +140,19 @@ describe("the zip", () => {
     const zip = new StoredZip();
     zip.add("आशा.wav", bytesOf("one"), new Date("2026-12-10T09:02:05Z"));
     zip.add("b.wav", bytesOf("second"), new Date("2026-12-10T09:02:05Z"));
-    const path = `${process.env.TMPDIR ?? "/tmp"}/recording-zip-test-${process.pid}.zip`;
-    await Bun.write(path, zip.finish());
-    const out = Bun.spawnSync([
-      "python3",
-      "-c",
-      "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print([(i.filename,z.read(i).decode(),i.date_time) for i in z.infolist()])",
-      path,
-    ]);
-    await Bun.file(path).delete();
-    if (out.exitCode === 0) {
-      expect(out.stdout.toString()).toContain("('आशा.wav', 'one', (2026, 12, 10, 14, 32, 4))");
+    // An outside reader too, where there is one. Railway's build machine has no Python.
+    if (Bun.which("python3")) {
+      const path = `${process.env.TMPDIR ?? "/tmp"}/recording-zip-test-${process.pid}.zip`;
+      await Bun.write(path, zip.finish());
+      const out = Bun.spawnSync([
+        "python3",
+        "-c",
+        "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print(ascii([(i.filename,z.read(i).decode(),i.date_time) for i in z.infolist()]))",
+        path,
+      ]);
+      await Bun.file(path).delete();
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout.toString()).toContain("'one', (2026, 12, 10, 14, 32, 4))");
     }
     const read = readZipEntries(Buffer.from(await zip.finish().arrayBuffer()));
     expect(read.map((e) => [e.name, e.data.toString()])).toEqual([
