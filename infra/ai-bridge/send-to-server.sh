@@ -5,6 +5,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SERVER="${1:-root@168.144.28.194}"
+KEY="$HOME/.ssh/samvadx-gateway"
+ssh() { command ssh -i "$KEY" -o IdentitiesOnly=yes "$@"; }
 SECRET="$(grep -E '^AI_BRIDGE_SECRET=' "$HERE/../../.env.local" | cut -d= -f2-)"
 [[ ${#SECRET} -ge 32 ]] || { echo "AI_BRIDGE_SECRET is missing in .env.local" >&2; exit 1; }
 read -r -s -p "SIP password of extension 8612: " PASS; echo

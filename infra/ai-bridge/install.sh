@@ -37,7 +37,10 @@ if ! systemctl is-active -q asterisk; then
   systemctl mask asterisk
   trap 'systemctl unmask asterisk' EXIT
   apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends asterisk curl python3
+  # needrestart would restart kamailio/coturn after an install and cut agents' calls: suspended.
+  # --no-upgrade / --no-remove: never change a package the phone gateway already uses.
+  NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive \
+    apt-get install -y -q --no-install-recommends --no-upgrade --no-remove asterisk curl python3
 fi
 
 install -m 755 "$HERE/samvadx-ai-dial" /usr/local/sbin/samvadx-ai-dial
