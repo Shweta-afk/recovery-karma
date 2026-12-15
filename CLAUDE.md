@@ -1377,6 +1377,17 @@ Admin → Users, not counted against agent/manager seats.
   (`call_logs.sentiment`, labelled "Manager's tag") is now saved by `setManagerTone`; it used to go
   through RLS, which silently saved nothing on calls with no debtor. The auditor's score is
   read-only there.
+- **Download recordings (zip)** on All Calls (2026-12-15; `components/audit/download-recordings.tsx`,
+  rules + zip writer + download loop pure in `recording-zip.ts`, tested in
+  `scripts/recording-zip.test.ts`): every call matching the filters, split into zips of ≤ 400 MB, max
+  20,000 recordings per selection, `_index.xlsx` in each. Zips are built IN THE BROWSER from 10-minute
+  signed links (`listRecordingsForZip`, `getRecordingZipLinks`; auditors + admins, own company, refused
+  while "downloads" is paused) — never build them on the server, it also runs live calling. Only
+  `recording_status='stored'` is ever given; `mismatched`/`expired`/failed ones are listed on screen and
+  in the index, never counted. All Calls' list and the zip run the same query (`auditorQuery` on
+  `call_audit_rows`); the SQL `call_audit_list` now serves only the Excel reports. Filter "Not Contacted
+  (NC)" = `NC_OUTCOMES` (`no_answer` + `voicemail`). Measured 2026-12-15 (Axiotta, 30 days): 79,430 NC
+  calls, 9,979 with a recording (12.6%), 10.7 GB — the rest were never picked up.
 - **Audit Queue** (`/auditor/queue`): `buildAuditQueue` picks a stable sample per agent of answered
   calls of at least `MIN_AUDIT_SECONDS`, up to a per-agent target (remembered per browser). Nothing
   is stored, so two auditors see one sample. Batch AI (`BatchAiButton`) runs one call at a time, at

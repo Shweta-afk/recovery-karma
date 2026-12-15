@@ -330,8 +330,17 @@ export const OUTCOME_LABEL: Record<string, string> = {
 export const isPaymentOutcome = (outcome: string | null | undefined) =>
   outcome === "paid" || outcome === "partial_paid";
 
+/** Every disposition that means Not Contacted (NC). */
+export const NC_OUTCOMES = ["no_answer", "voicemail"];
+
+/** The "Not Contacted (NC)" choice of the auditor's disposition filter: all of NC_OUTCOMES. */
+export const NC_FILTER = "nc";
+
+export const outcomesForFilter = (filter: string): string[] =>
+  filter === NC_FILTER ? NC_OUTCOMES : [filter];
+
 export const isConnectedOutcome = (outcome: string | null | undefined) =>
-  !!outcome && outcome !== "no_answer" && outcome !== "voicemail";
+  !!outcome && !NC_OUTCOMES.includes(outcome);
 
 /** Did the line connect? Telephony's answer when it has one (the company's own "Call Status" is
  *  separate from the disposition: an answered call can still be "Not Contacted"); the

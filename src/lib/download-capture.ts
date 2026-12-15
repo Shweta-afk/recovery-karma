@@ -23,7 +23,8 @@ export function downloadBlob(filename: string, blob: Blob): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  // A minute, not a second: a 400 MB recordings zip takes a while to be written to disk.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Returns true when the file was captured (the caller must not download it). */
