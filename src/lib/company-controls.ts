@@ -31,7 +31,7 @@ export const COMPANY_SERVICES: { id: CompanyService; label: string; detail: stri
   {
     id: "downloads",
     label: "Downloads & exports",
-    detail: "Excel / PDF downloads, Feedback Files, MIS and report emails.",
+    detail: "Excel / PDF downloads, recording zips, Feedback Files, MIS and report emails.",
   },
 ];
 

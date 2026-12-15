@@ -16,6 +16,7 @@ import {
   buildTeamPerformance,
   computeScore,
   istRangeBounds,
+  outcomesForFilter,
   type AuditCallRow,
   type PerformanceRow,
   type QueueCall,
@@ -24,6 +25,9 @@ import {
   type TeamReviewRow,
 } from "./call-audit";
 import type { PtpMark } from "./portfolio-feedback";
+import { LINK_BATCH, missingReason, type ZipCall } from "./recording-zip";
+import { requireService } from "./service-pause.server";
+import { CALL_RECORDINGS_BUCKET, parseRecordingMarker } from "./telephony/recording-marker";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- these tables and functions are newer than the generated types */
 
@@ -44,6 +48,7 @@ const filterSchema = z.object({
   sort: z.enum(["newest", "oldest", "longest", "score_high", "score_low"]).optional(),
 });
 type Filters = z.infer<typeof filterSchema>;
+export type AuditFilters = Filters;
 
 async function requireViewer(accessToken: string): Promise<VerifiedCaller> {
   const caller = await verifyCaller(accessToken);
@@ -86,6 +91,47 @@ async function callList(params: Record<string, unknown>) {
   const { data, error } = await (getSupabaseAdmin() as any).rpc("call_audit_list", { p: params });
   if (error) throw appError("SX-7101", "Could not load calls.", error);
   return data as { rows: AuditCallRow[]; total: number | null };
+}
+
+/** What All Calls and the overview show for a call. */
+const AUDITOR_LIST_COLUMNS =
+  "call_id, created_at, agent_id, agent_name, team_id, team_name, manager_name, customer_name, loan_reference, outcome, outcome_reason, duration_seconds, recording_url, ai_sentiment, audit_id, final_percent, grade, fatal, exemplary";
+
+/** The auditor's filters as one query. All Calls and the recordings zip both run this, so a zip
+ *  holds exactly the calls on the page. (The Excel reports use the SQL function above.) */
+function auditorQuery(
+  clientId: string,
+  f: Filters,
+  columns: string,
+  options?: { count: "exact"; head?: boolean },
+) {
+  const b = istRangeBounds(f.from, f.to);
+  let q = (getSupabaseAdmin() as any)
+    .from("call_audit_rows")
+    .select(columns, options)
+    .eq("client_id", clientId)
+    .gte("created_at", b.from)
+    .lt("created_at", b.to);
+  if (f.teamId) q = q.eq("team_id", f.teamId);
+  if (f.managerId) q = q.eq("manager_id", f.managerId);
+  if (f.agentId) q = q.eq("agent_id", f.agentId);
+  if (f.portfolioId) q = q.eq("portfolio_id", f.portfolioId);
+  if (f.outcome) q = q.in("outcome", outcomesForFilter(f.outcome));
+  if (f.minSeconds) q = q.gte("duration_seconds", f.minSeconds);
+  if (f.recording === "yes") q = q.not("recording_url", "is", null);
+  if (f.recording === "no") q = q.is("recording_url", null);
+  if (f.connected) {
+    q = q.or(
+      "ledger_status.eq.completed,and(ledger_status.is.null,outcome.not.in.(no_answer,voicemail))",
+    );
+  }
+  if (f.audit === "pending") q = q.is("audit_id", null);
+  if (f.audit === "ai_waiting") q = q.is("audit_id", null).not("ai_sentiment", "is", null);
+  if (f.audit === "audited") q = q.not("audit_id", "is", null);
+  if (f.audit === "fatal") q = q.eq("fatal", true);
+  if (f.audit === "exemplary") q = q.eq("exemplary", true);
+  if (f.audit === "coaching") q = q.eq("coaching_required", true);
+  return searched(q, f.search);
 }
 
 /** Who and what can be filtered on: every team with its manager, every agent, every portfolio. */
@@ -145,11 +191,154 @@ export const listAuditCalls = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireViewer(data.accessToken);
-    return callList({
-      ...listParams(caller.clientId, data.filters),
-      limit: data.limit,
-      offset: data.offset,
-      with_total: data.offset === 0,
+    const {
+      data: rows,
+      error,
+      count,
+    } = await sorted(
+      auditorQuery(
+        caller.clientId,
+        data.filters,
+        AUDITOR_LIST_COLUMNS,
+        data.offset === 0 ? { count: "exact" } : undefined,
+      ),
+      data.filters.sort,
+    ).range(data.offset, data.offset + data.limit - 1);
+    if (error) throw appError("SX-7124", "Could not load calls.", error);
+    return { rows: rows as AuditCallRow[], total: (count ?? null) as number | null };
+  });
+
+/* ─── recordings as zips ────────────────────────────────────────────────────── */
+
+const LEDGER_CHUNK = 100;
+const LINK_SECONDS = 600;
+
+interface LedgerRecording {
+  id: string;
+  recording_status: string | null;
+  recording_object: string | null;
+  recording_bytes: number | null;
+}
+
+/** The ledger's word on these recordings, for this company only. */
+async function ledgerRecordings(clientId: string, ids: string[], code: string, message: string) {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += LEDGER_CHUNK) chunks.push(ids.slice(i, i + LEDGER_CHUNK));
+  const pages = await Promise.all(
+    chunks.map((chunk) =>
+      (getSupabaseAdmin() as any)
+        .from("telephony_calls")
+        .select("id, recording_status, recording_object, recording_bytes")
+        .eq("client_id", clientId)
+        .in("id", chunk),
+    ),
+  );
+  const map = new Map<string, LedgerRecording>();
+  for (const { data, error } of pages) {
+    if (error) throw appError(code, message, error);
+    for (const r of data as LedgerRecording[]) map.set(r.id, r);
+  }
+  return map;
+}
+
+/** One page of the calls behind a filter that have a recording, oldest first. The first page also
+ *  says how many calls match at all and how many of them have a recording. */
+export const listRecordingsForZip = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        accessToken: tokenSchema,
+        filters: filterSchema,
+        limit: limitSchema,
+        offset: offsetSchema,
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireViewer(data.accessToken);
+    await requireService(caller.clientId, "downloads");
+    const message = "Could not load the recordings.";
+    const first = data.offset === 0;
+    // "No recording" contradicts the download: it matches calls, none of them with a file.
+    const none = data.filters.recording === "no";
+    const [all, page] = await Promise.all([
+      first
+        ? auditorQuery(caller.clientId, data.filters, "call_id", { count: "exact", head: true })
+        : { count: null, error: null },
+      none
+        ? { data: [], count: 0, error: null }
+        : auditorQuery(
+            caller.clientId,
+            { ...data.filters, recording: "yes" },
+            "call_id, created_at, agent_name, team_name, manager_name, customer_name, customer_phone, loan_reference, portfolio_name, outcome, outcome_reason, duration_seconds, final_percent, recording_url",
+            first ? { count: "exact" } : undefined,
+          )
+            .order("created_at")
+            .order("call_id")
+            .range(data.offset, data.offset + data.limit - 1),
+    ]);
+    const failed = all.error ?? page.error;
+    if (failed) throw appError("SX-7122", message, failed);
+
+    const rows = page.data as AuditCallRow[];
+    const ids = rows.map((r) => parseRecordingMarker(r.recording_url)).filter((x) => x !== null);
+    const ledger = await ledgerRecordings(caller.clientId, ids, "SX-7122", message);
+    const calls = rows.map((r): ZipCall => {
+      const recordingId = parseRecordingMarker(r.recording_url);
+      const rec = recordingId ? ledger.get(recordingId) : undefined;
+      return {
+        callId: r.call_id,
+        recordingId,
+        createdAt: r.created_at,
+        agent: r.agent_name,
+        team: r.team_name,
+        manager: r.manager_name,
+        customer: r.customer_name,
+        phone: r.customer_phone,
+        loan: r.loan_reference,
+        portfolio: r.portfolio_name,
+        outcome: r.outcome,
+        reason: r.outcome_reason,
+        seconds: r.duration_seconds,
+        score: r.final_percent,
+        bytes: rec?.recording_bytes ?? 0,
+        ext: rec?.recording_object?.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? "wav",
+        missing: missingReason(rec),
+      };
+    });
+    return {
+      calls,
+      matching: all.count as number | null,
+      withRecording: first ? ((page.count ?? 0) as number) : null,
+    };
+  });
+
+/** Short-lived links for a few recordings of the caller's company. Checked again here: a recording
+ *  withdrawn or deleted since the list was made is simply left out. */
+export const getRecordingZipLinks = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({ accessToken: tokenSchema, recordingIds: z.array(idSchema).min(1).max(LINK_BATCH) })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireViewer(data.accessToken);
+    await requireService(caller.clientId, "downloads");
+    const message = "Could not get these recordings.";
+    const ledger = await ledgerRecordings(caller.clientId, data.recordingIds, "SX-7123", message);
+    const usable = [...ledger.values()].filter((r) => missingReason(r) === null);
+    if (!usable.length) return [];
+    const { data: signed, error } = await getSupabaseAdmin()
+      .storage.from(CALL_RECORDINGS_BUCKET)
+      .createSignedUrls(
+        usable.map((r) => r.recording_object as string),
+        LINK_SECONDS,
+      );
+    if (error) throw appError("SX-7123", message, error);
+    const urlByPath = new Map(signed.map((s) => [s.path, s.signedUrl]));
+    return usable.flatMap((r) => {
+      const url = urlByPath.get(r.recording_object);
+      return url ? [{ recordingId: r.id, url }] : [];
     });
   });
 
@@ -736,16 +925,18 @@ function managerQuery(
     q = q.gte("dpd", low);
     if (high !== null) q = q.lte("dpd", high);
   }
-  // Characters that mean something to the filter syntax are dropped, not escaped.
-  const search = f.search?.replace(/[,()*%"\\:.]/g, " ").trim();
-  if (search) {
-    q = q.or(
-      ["customer_name", "customer_phone", "loan_reference", "agent_name"]
-        .map((c) => `${c}.ilike.*${search}*`)
-        .join(","),
-    );
-  }
-  return q;
+  return searched(q, f.search);
+}
+
+function searched(q: any, text: string | undefined) {
+  // Characters that mean something to the filter syntax match anything instead of being escaped.
+  const search = text?.replace(/[,()*%"\\:.]+/g, "*").trim();
+  if (!search?.replace(/\*/g, "")) return q;
+  return q.or(
+    ["customer_name", "customer_phone", "loan_reference", "agent_name"]
+      .map((c) => `${c}.ilike.*${search}*`)
+      .join(","),
+  );
 }
 
 function sorted(q: any, sort: ManagerFilters["sort"]) {

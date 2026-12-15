@@ -8,6 +8,10 @@ export const RECORDING_MARKER_PREFIX = "samvadx-recording:";
 /** Private Storage bucket holding the audio (created by the importer on first use). */
 export const CALL_RECORDINGS_BUCKET = "call-recordings";
 
+/** SamvadX keeps its own copy of a recording this long, then deletes it (user, 2026-11-20:
+ *  "3 or 4 months" — 4 chosen). SkyCRM keeps its own original under its own terms. */
+export const RECORDING_RETENTION_DAYS = 120;
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function recordingMarker(ledgerId: string): string {

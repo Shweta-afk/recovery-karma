@@ -25,6 +25,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { CallReviewSheet } from "@/components/audit/call-review-sheet";
 import { BatchAiButton } from "@/components/audit/batch-ai-button";
+import { DownloadRecordingsButton } from "@/components/audit/download-recordings";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { DateRange } from "@/lib/date-filter";
 import { errorText } from "@/lib/app-error";
@@ -34,6 +35,8 @@ import {
   dispositionLabel,
   fmtSeconds,
   istDayKeyDaysAgo,
+  NC_FILTER,
+  NC_OUTCOMES,
   OUTCOME_LABEL,
   type AuditCallRow,
   type AuditQueueFilter,
@@ -58,6 +61,15 @@ export const Route = createFileRoute("/auditor/calls")({
 
 const PAGE_SIZE = 50;
 const ALL = "all";
+/** Not Contacted as one choice, its two kinds under it, then every other disposition. */
+const DISPOSITION_OPTIONS = [
+  { value: NC_FILTER, label: "Not Contacted (NC)" },
+  { value: "no_answer", label: "NC: no answer" },
+  { value: "voicemail", label: "NC: voicemail" },
+  ...Object.keys(OUTCOME_LABEL)
+    .filter((value) => !NC_OUTCOMES.includes(value))
+    .map((value) => ({ value, label: OUTCOME_LABEL[value] })),
+];
 type Org = Awaited<ReturnType<typeof getAuditOrg>>;
 type SortKey = "newest" | "oldest" | "longest" | "score_high" | "score_low";
 
@@ -252,11 +264,8 @@ function AuditorCalls() {
             value={outcome}
             onChange={setOutcome}
             all="All dispositions"
-            width="w-36"
-            options={Object.keys(OUTCOME_LABEL).map((value) => ({
-              value,
-              label: value === "voicemail" ? "Voicemail" : OUTCOME_LABEL[value],
-            }))}
+            width="w-44"
+            options={DISPOSITION_OPTIONS}
           />
           <Picker
             value={recording}
@@ -292,7 +301,22 @@ function AuditorCalls() {
           <span className="ml-auto text-xs text-muted-foreground">
             {total === null ? "" : `${total.toLocaleString("en-IN")} calls`}
           </span>
+          <DownloadRecordingsButton filters={filters} />
         </div>
+
+        {(outcome === NC_FILTER || NC_OUTCOMES.includes(outcome)) && recording !== "yes" && (
+          <p className="text-xs text-muted-foreground">
+            Most Not Contacted calls have no recording, because nobody picked up. Choose{" "}
+            <button
+              type="button"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+              onClick={() => setRecording("yes")}
+            >
+              Has recording
+            </button>{" "}
+            to see only the ones you can listen to.
+          </p>
+        )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}
 
