@@ -763,6 +763,10 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   and queue 3106 must belong to no person/team or every dial is refused.
   One call at a time, 60 s gap. Rules `ai-agent/bridge-rules.ts` (tested in
   `scripts/ai-bridge.test.ts`); go-live steps and the unproven parts are in its README.
+- **Languages:** 11 (`ai-agent/languages.ts`, browser-safe). Keep in step with the CHECK on
+  `ai_calls.language` (`migrations/20261216_ai_calls_all_languages.sql`, live); a test pins it.
+- **Agent v3 (user, 2026-12-16):** "Shraddha", voice Simran; what it may say and why is in
+  `docs/AI_AGENT_INSTRUCTIONS.md`. Live calls use the version in `SARVAM_APP_VERSION` (Railway).
 - AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never
   a payment.
 - Never name the vendor on company screens.

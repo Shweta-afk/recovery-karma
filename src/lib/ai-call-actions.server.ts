@@ -6,6 +6,7 @@ import { getSupabaseAdmin, verifySuperadminCaller } from "./supabase-admin.serve
 import { todayIstKey } from "./date-filter";
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { listAiCalls, placeAiCall, sarvamConfig, type AiCallRow } from "./ai-agent/sarvam.server";
+import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
 import { AI_PILOT_COMPANY_IDS, AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
 
 async function requireSuperadmin(token: string) {
@@ -65,11 +66,12 @@ export const startAiTestCall = createServerFn({ method: "POST" })
         accessToken: tokenSchema,
         clientId: idSchema,
         phone: z.string().trim().min(10).max(16),
-        language: z.enum(["hi", "en", "mr"]),
+        language: z.enum(AI_LANGUAGE_CODES),
         borrowerName: z.string().trim().min(1).max(100),
         lenderName: z.string().trim().min(1).max(100),
         amountDue: z.number().finite().nonnegative().max(100_000_000).nullable(),
         settlementOffer: z.number().finite().positive().max(100_000_000).nullable(),
+        principalOutstanding: z.number().finite().positive().max(1_000_000_000).nullable(),
         dueDate: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -98,6 +100,7 @@ export const startAiTestCall = createServerFn({ method: "POST" })
         amountDue: data.amountDue,
         dueDate: data.dueDate,
         settlementOffer: data.settlementOffer,
+        principalOutstanding: data.principalOutstanding,
         loanReference: data.loanReference,
         language: data.language,
         purpose: data.purpose,

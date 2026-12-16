@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
+import { AI_LANGUAGES, AI_LANGUAGE_CODES, type AiLanguage } from "@/lib/ai-agent/languages";
 import {
   getAiCallsOverview,
   startAiTestCall,
@@ -39,11 +40,7 @@ const when = (iso: string | null) =>
       })
     : "—";
 
-const LANGS = [
-  { v: "hi", l: "Hindi" },
-  { v: "en", l: "English" },
-  { v: "mr", l: "Marathi" },
-] as const;
+const LANGS = AI_LANGUAGE_CODES.map((v) => ({ v, l: AI_LANGUAGES[v] }));
 
 function AiCallsPage() {
   const [data, setData] = useState<AiCallsOverview | null>(null);
@@ -52,11 +49,12 @@ function AiCallsPage() {
   const [form, setForm] = useState({
     clientId: "",
     phone: "",
-    language: "hi" as "hi" | "en" | "mr",
+    language: "hi" as AiLanguage,
     borrowerName: "",
     lenderName: "",
     amountDue: "",
     settlementOffer: "",
+    principalOutstanding: "",
     dueDate: "",
     loanReference: "",
     purpose: "overdue" as "reminder" | "overdue" | "broken_ptp",
@@ -100,6 +98,9 @@ function AiCallsPage() {
           amountDue: form.amountDue ? Number(form.amountDue.replace(/[^\d.]/g, "")) : null,
           settlementOffer: form.settlementOffer
             ? Number(form.settlementOffer.replace(/[^\d.]/g, ""))
+            : null,
+          principalOutstanding: form.principalOutstanding
+            ? Number(form.principalOutstanding.replace(/[^\d.]/g, ""))
             : null,
           dueDate: form.dueDate || null,
           loanReference: form.loanReference || null,
@@ -222,6 +223,14 @@ function AiCallsPage() {
               onChange={(e) => set("settlementOffer", e.target.value)}
               inputMode="decimal"
               placeholder="Blank = the AI names no amount"
+            />
+          </Field>
+          <Field label="Principal outstanding / POS (₹, optional)">
+            <Input
+              value={form.principalOutstanding}
+              onChange={(e) => set("principalOutstanding", e.target.value)}
+              inputMode="decimal"
+              placeholder="Blank = the AI says it doesn't have it"
             />
           </Field>
           <Field label="Due date">
@@ -352,6 +361,7 @@ function formProblem(f: {
   phone: string;
   amountDue: string;
   settlementOffer: string;
+  principalOutstanding: string;
   dueDate: string;
   borrowerName: string;
   lenderName: string;
@@ -368,6 +378,9 @@ function formProblem(f: {
     return "Enter the first settlement offer as a number, such as 4000.";
   if (offer > 0 && !(offer < Number(amount)))
     return "The first settlement offer must be less than the amount due.";
+  const pos = Number(f.principalOutstanding.replace(/[^\d.]/g, ""));
+  if (f.principalOutstanding.trim() && !(pos > 0 && pos <= 1_000_000_000))
+    return "Enter the principal outstanding as a number, such as 185000.";
   if (f.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.dueDate))
     return "Check the due date: the year must have 4 digits.";
   if (f.borrowerName.trim().length > 100 || f.lenderName.trim().length > 100)

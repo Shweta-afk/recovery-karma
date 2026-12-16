@@ -6,6 +6,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
 
+import { AI_LANGUAGES, type AiLanguage } from "./languages";
 import { AI_AGENT_WEBHOOK_PATH as SARVAM_WEBHOOK_PATH } from "./webhook";
 export const SARVAM_API_BASE = "https://apps.sarvam.ai/api";
 /** Where the vendor posts results. The webhook path is served on every SamvadX address. */
@@ -20,13 +21,6 @@ export const AI_CALL_WINDOW = { start: "08:00", end: "20:00" } as const;
 export const AI_PILOT_COMPANY_IDS: ReadonlySet<string> = new Set([
   "0a3aedc6-4227-455c-8c89-6821194e2442", // Axiotta Technologies Private Limited
 ]);
-
-export type AiLanguage = "hi" | "en" | "mr";
-export const AI_LANGUAGES: Record<AiLanguage, string> = {
-  hi: "Hindi",
-  en: "English",
-  mr: "Marathi",
-};
 
 export interface SarvamConfig {
   apiKey: string;
@@ -129,6 +123,8 @@ export interface AiCallVariablesInput {
   dueDate: string | null; // YYYY-MM-DD
   /** The first (and only) settlement amount the AI may name, set by a person. Null = it names none. */
   settlementOffer: number | null;
+  /** POS: the main loan amount still left. */
+  principalOutstanding: number | null;
   loanReference: string | null;
   language: AiLanguage;
   purpose: "reminder" | "overdue" | "broken_ptp";
@@ -161,11 +157,13 @@ export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<
     agency_name: v.agencyName.trim(),
     amount_due: rupees(v.amountDue),
     settlement_offer: rupees(v.settlementOffer),
+    principal_outstanding: rupees(v.principalOutstanding),
     due_date: due
       ? `${due[2]} ${MONTHS[due[1] - 1]} ${due[0]}, ${dueWords(daysBetween(today, v.dueDate!))}`
       : NOT_KNOWN,
     loan_last4: ref.slice(-4) || NOT_KNOWN,
-    preferred_language: v.language,
+    // The name, not the code: "Start in or." reads as nonsense for Odia.
+    preferred_language: AI_LANGUAGES[v.language],
     call_purpose: v.purpose,
     human_available: v.humanAvailable ? "yes" : "no",
     calendar: calendarWords(today),

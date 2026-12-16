@@ -3,6 +3,7 @@
 // (migrations/20261207_ai_calls.sql, server-only). Rules are pure in sarvam-rules.ts.
 // Nothing here runs unless SARVAM_* is set on the server; see docs/AI_AGENT_INSTRUCTIONS.md.
 
+import type { AiLanguage } from "./languages";
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { doNotCallSet } from "../telephony/guard.server";
 import { pausedServices } from "../service-pause.server";
@@ -16,7 +17,6 @@ import {
   outboundRequest,
   parseSarvamWebhook,
   readSarvamConfig,
-  type AiLanguage,
   type SarvamConfig,
 } from "./sarvam-rules";
 

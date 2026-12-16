@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { AI_LANGUAGE_CODES } from "../src/lib/ai-agent/languages";
 import { describe, expect, test } from "bun:test";
 import {
   aiCallRefusal,
@@ -85,6 +87,7 @@ describe("request to the vendor", () => {
         amountDue: 12450.4,
         dueDate: "2026-12-05",
         settlementOffer: null,
+        principalOutstanding: null,
         loanReference: "AUL 0000 4821",
         language: "mr",
         purpose: "overdue",
@@ -94,6 +97,7 @@ describe("request to the vendor", () => {
     );
     expect(v.amount_due).toBe("12,450");
     expect(v.settlement_offer).toBe("not available");
+    expect(v.principal_outstanding).toBe("not available");
     expect(v.due_date).toBe("5 December 2026, which was 10 days ago");
     expect(v.loan_last4).toBe("4821");
     expect(v.human_available).toBe("no");
@@ -108,6 +112,7 @@ describe("request to the vendor", () => {
         amountDue: null,
         dueDate: null,
         settlementOffer: null,
+        principalOutstanding: null,
         loanReference: null,
         language: "hi",
         purpose: "reminder",
@@ -129,6 +134,7 @@ describe("request to the vendor", () => {
           amountDue: null,
           dueDate,
           settlementOffer: null,
+          principalOutstanding: null,
           loanReference: null,
           language: "hi",
           purpose: "reminder",
@@ -274,5 +280,13 @@ describe("webhook", () => {
   test("billing rounds connected calls up to whole minutes", () => {
     expect(billedMinutes(result({}, "connected", 35))).toBe(1);
     expect(billedMinutes(result({}, "connected", 61))).toBe(2);
+  });
+});
+
+describe("languages", () => {
+  test("the database accepts every language the form offers", () => {
+    const sql = readFileSync("src/supabase/migrations/20261216_ai_calls_all_languages.sql", "utf8");
+    const allowed = [...sql.matchAll(/'([a-z]{2})'/g)].map((m) => m[1]).sort();
+    expect(allowed).toEqual([...AI_LANGUAGE_CODES].sort());
   });
 });
