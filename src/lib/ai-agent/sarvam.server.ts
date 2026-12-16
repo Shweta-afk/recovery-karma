@@ -160,6 +160,9 @@ export async function recordAiCallResult(aiCallId: string, body: unknown): Promi
     })
     .eq("id", aiCallId);
   if (error) throw new Error(error.message);
+  // Imported here: queue.server.ts places its calls through this file.
+  const { saveOnBorrower } = await import("./queue.server");
+  await saveOnBorrower(aiCallId, r, o);
   return true;
 }
 

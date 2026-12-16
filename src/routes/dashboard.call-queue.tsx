@@ -16,6 +16,7 @@ import {
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
+  BotMessageSquare,
   Square,
   ChevronDown,
   X,
@@ -67,6 +68,7 @@ import {
   findDebtorByLoanReference,
 } from "@/lib/portfolio-store";
 import { formatISTDate } from "@/lib/agent-time-stats";
+import { AiCallsPanel, useAiQueue } from "@/components/call-queue/ai-calls";
 import { useDialerRun } from "@/lib/dialer/use-dialer-run";
 import { useProgressiveDial } from "@/lib/dialer/use-progressive-dial";
 import { ProgressiveStrip } from "@/components/call-queue/progressive-strip";
@@ -199,6 +201,9 @@ export const Route = createFileRoute("/dashboard/call-queue")({
  * route — which is exactly what the manager's Agent Live View does — throws
  * "Invariant failed" and takes the whole page down. The wrapper is the only place that is
  * guaranteed to be on this route, so the search param is read here and passed down. */
+/** Accounts one press of "AI Calls" hands over; the server refuses more than 20. */
+const AI_QUEUE_PICK = 20;
+
 function CallQueuePage() {
   const { filter } = Route.useSearch();
   return <CallQueueContent initialFilter={filter} />;
@@ -511,6 +516,8 @@ export function CallQueueContent({
   // Legs progress through the actual call state machine; mode: "server" later moves it
   // server-side for true background dialing with no change here.
   const dialer = useDialerRun();
+  const aiQueue = useAiQueue();
+  const [aiStarting, setAiStarting] = useState(false);
   // Which floating board to show while the dialer is running: Predictive opens several lines
   // at once (DialingBoard); Productive works one debtor at a time in list order
   // (ProductiveDialBoard). Both share the same useDialerRun instance/legs — this only tracks
@@ -1677,9 +1684,47 @@ export function CallQueueContent({
                   </>
                 )}
               </Button>
+
+              {/* AI calls (pilot): only where SamvadX switched them on for the portfolio. */}
+              {aiQueue.available && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-sm"
+                  disabled={aiStarting}
+                  title={`The AI calls the first ${AI_QUEUE_PICK} accounts of this list, one at a time`}
+                  onClick={async () => {
+                    setAiStarting(true);
+                    try {
+                      const rows = (await fetchAllDebtorRows(queueQuery)).filter((d) =>
+                        aiQueue.isOn(d.portfolioId),
+                      );
+                      if (!rows.length) toast("No accounts in this list can be called by the AI.");
+                      else await aiQueue.add(rows.slice(0, AI_QUEUE_PICK).map((d) => d.id));
+                    } catch (e) {
+                      toast.error(errorText(e, "Could not start the AI calls"));
+                    } finally {
+                      setAiStarting(false);
+                    }
+                  }}
+                >
+                  {aiStarting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <BotMessageSquare className="h-3.5 w-3.5" />
+                  )}
+                  AI Calls
+                </Button>
+              )}
             </div>
           )}
         </div>
+
+        <AiCallsPanel
+          items={aiQueue.items}
+          running={aiQueue.running}
+          onStop={() => void aiQueue.stop()}
+        />
 
         {/* ── Retained debtors — collapsible ── */}
         {(() => {
@@ -2446,6 +2491,9 @@ export function CallQueueContent({
                         d={d}
                         index={i}
                         onCall={startCall}
+                        onAiCall={
+                          aiQueue.isOn(d.portfolioId) ? (x) => void aiQueue.add([x.id]) : undefined
+                        }
                         onView={setProfileDebtor}
                         loggedOutcome={loggedOutcomes[d.id]}
                         extraColumns={extraColumns}
@@ -2646,6 +2694,7 @@ function QueueRow({
   d,
   index,
   onCall,
+  onAiCall,
   onView,
   loggedOutcome,
   extraColumns,
@@ -2653,6 +2702,8 @@ function QueueRow({
   d: QueueDebtor;
   index: number;
   onCall: (d: QueueDebtor) => void;
+  /** Set only where AI calls are on for this account's portfolio. */
+  onAiCall?: (d: QueueDebtor) => void;
   onView: (d: QueueDebtor) => void;
   loggedOutcome?: { outcome: CallOutcome; time: string };
   extraColumns: string[];
@@ -2813,6 +2864,18 @@ function QueueRow({
             <Phone className="h-3 w-3" />
             Call
           </Button>
+          {onAiCall && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-xs"
+              title="Let the AI call this borrower"
+              onClick={() => onAiCall(d)}
+            >
+              <BotMessageSquare className="h-3 w-3" />
+              AI
+            </Button>
+          )}
           <Button
             size="sm"
             className="h-7 px-2 text-xs gap-1 bg-success text-success-foreground hover:bg-success/90 active:scale-95"

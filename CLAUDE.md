@@ -767,8 +767,18 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   `ai_calls.language` (`migrations/20261216_ai_calls_all_languages.sql`, live); a test pins it.
 - **Agent v3 (user, 2026-12-16):** "Shraddha", voice Simran; what it may say and why is in
   `docs/AI_AGENT_INSTRUCTIONS.md`. Live calls use the version in `SARVAM_APP_VERSION` (Railway).
-- AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never
-  a payment.
+- **AI calls from Call Queue (2026-12-16).** "AI" on a row / "AI Calls" above the list (first 20 of
+  the filtered list) show only for portfolios in server-only `ai_call_portfolios` (insert a row by
+  hand; `bank_name` = the bank the AI says). Accounts wait in `ai_call_queue` and
+  `ai-agent/queue.server.ts` calls them one at a time (10 s timer, live server only), through
+  `placeAiCall`, so every pilot limit still applies. The result becomes a `call_logs` row with
+  `call_type 'bot'` and NO agent (the AI's calls never count in anyone's figures) plus reminders for
+  the assigned agent. "Paid" is the borrower's word: saved as a callback to check, never Paid and
+  never a payment; a settlement is only noted as needing approval. The AI is told the file's
+  `Amount Due`, `Due Date`, `POS`, `Settlement Offer`, `Language` columns (`queue-rules.ts`, tested
+  in `scripts/ai-call-queue.test.ts`). Test portfolio: Axiotta "AI Calls Test", 5 made-up
+  borrowers on pilot phones, assigned to the admin Saurabh Yadav. Superadmin test calls still
+  belong to no borrower and write no call log.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
 

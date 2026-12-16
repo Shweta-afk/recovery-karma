@@ -14,6 +14,7 @@ import { startReportSchedules } from "./lib/report-schedule-runner.server";
 import { startAgentDayStats } from "./lib/agent-day-stats.server";
 import { startCaseAlerts } from "./lib/case-alerts.server";
 import { startCompanyErasure } from "./lib/company-erasure.server";
+import { startAiCallQueue } from "./lib/ai-agent/queue.server";
 import { startDailyNumbers } from "./lib/telephony/daily-number.server";
 import { RECORDING_LINK_PATH_PREFIX, handleRecordingLink } from "./lib/recording-share-link.server";
 
@@ -31,6 +32,9 @@ startCaseAlerts();
 
 // Each company's daily fresh Manual Dial number, picked from 07:30 IST (daily-number.server.ts).
 startDailyNumbers();
+
+// Accounts handed to the AI from Call Queue, one call at a time (ai-agent/queue.server.ts).
+startAiCallQueue();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
