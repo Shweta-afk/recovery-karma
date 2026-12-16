@@ -839,6 +839,11 @@ is told "The Insights server is down right now. Nothing was charged — please t
 (`showLookupError`, `lookup-error-toast.ts`), never a red error. Detection: `PROVIDER_BALANCE_LOW`
 (`provider-balance.ts`); tested in `scripts/server-down-error.test.ts`. The raw reply stays in
 the server log and the lookup row's `error`, for us.
+**Mobile → UAN can answer a LIST (2026-12-16).** Since 16 Dec the provider may return `data.uan`
+as `[{ uan, name }, …]` (one person, several EPFO accounts) instead of one string. `String()` on it
+showed "[object Object],[object Object]" and sent that as the employment lookups' UAN → HTTP 500
+(SX-1904, not charged). `uanList` (catalogue.ts, tested in `scripts/uan-list.test.ts`): display
+lists every UAN; Employment Latest/History use the first.
 **Charges report** (Reports → Insights → "Charges report", `components/profilex/charges-report.tsx`,
 server `insights-charges.server.ts`, pure `lib/profilex/charges-report.ts`): admins see every
 lookup their company paid for, managers only their own — found vs not found per service, each

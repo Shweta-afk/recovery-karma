@@ -98,7 +98,22 @@ export interface ProfilexService {
   awaitingEndpoint?: boolean;
 }
 
-const readUan = (d: Record<string, unknown>) => (d?.uan ? String(d.uan) : null);
+/** Every UAN in a Mobile → UAN payload's `uan` field. Until 2026-12-16 it was one string; since
+ *  then the provider can answer a LIST of `{ uan, name }` (one person, several EPFO accounts).
+ *  `String()` on that list gave "[object Object],[object Object]", which was shown as the UAN and
+ *  sent to the employment lookups as their input — so both failed with HTTP 500. */
+export function uanList(value: unknown): string[] {
+  const one = (v: unknown): string | null => {
+    if (typeof v === "string" || typeof v === "number") return String(v).trim() || null;
+    if (v && typeof v === "object") return one((v as { uan?: unknown }).uan);
+    return null;
+  };
+  const all = Array.isArray(value) ? value.map(one) : [one(value)];
+  return [...new Set(all.filter((u): u is string => !!u))];
+}
+
+// The employment lookups take ONE UAN: the first the provider lists.
+const readUan = (d: Record<string, unknown>) => uanList(d?.uan)[0] ?? null;
 
 // `result` is a list of GSTINs for the number; the first is the one to resolve contacts for.
 const readGstin = (d: Record<string, unknown>) => {

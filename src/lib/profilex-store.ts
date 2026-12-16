@@ -12,7 +12,7 @@
 import { supabase } from "./supabase";
 import { getAccessToken } from "./access-token";
 import { getEarlierLookups } from "./earlier-lookups.server";
-import { RETIRED_SERVICE_LABELS, getService } from "./profilex/catalogue";
+import { RETIRED_SERVICE_LABELS, getService, uanList } from "./profilex/catalogue";
 
 /** A ProfileX response body. Untyped on purpose — the provider's shape differs per service and
  *  is not under our control, so readers narrow what they need rather than pretending to a schema. */
@@ -138,8 +138,11 @@ function readDataField(response: TraceResponse | null, field: string): string | 
   return value === undefined || value === null || value === "" ? null : String(value);
 }
 
+/** The UAN(s) for display — several are listed, comma-separated (see uanList). */
 export function readUan(response: TraceResponse | null): string | null {
-  return readDataField(response, "uan");
+  const data = response?.data as Record<string, unknown> | undefined;
+  const list = uanList(data?.uan);
+  return list.length ? list.join(", ") : null;
 }
 
 export function readPrefill(response: TraceResponse | null): {
