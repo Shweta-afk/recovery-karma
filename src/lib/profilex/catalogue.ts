@@ -50,7 +50,13 @@ export interface DerivedFrom {
    *  bundle (Skip Tracing V2) returns the same blocks as the standalone services: a manager who
    *  already paid for the bundle should not have to pay again for Mobile to UAN to unlock
    *  Employment History. */
-  sources: { service: string; extract: (data: Record<string, unknown>) => string | null }[];
+  sources: {
+    service: string;
+    extract: (data: Record<string, unknown>) => string | null;
+    /** Every value the source holds, when it can hold several (a person with more than one
+     *  UAN). `extract` is the default the lookup uses; these are what a manager may pick from. */
+    extractAll?: (data: Record<string, unknown>) => string[];
+  }[];
 }
 
 export interface ProfilexService {
@@ -114,6 +120,7 @@ export function uanList(value: unknown): string[] {
 
 // The employment lookups take ONE UAN: the first the provider lists.
 const readUan = (d: Record<string, unknown>) => uanList(d?.uan)[0] ?? null;
+const readUans = (d: Record<string, unknown>) => uanList(d?.uan);
 
 // `result` is a list of GSTINs for the number; the first is the one to resolve contacts for.
 const readGstin = (d: Record<string, unknown>) => {
@@ -135,8 +142,15 @@ export const SKIP_TRACING_SERVICE = "skip-tracing";
 const UAN_FROM_MOBILE: DerivedFrom = {
   label: "Mobile to UAN",
   sources: [
-    { service: "mobile-to-uan", extract: readUan },
-    { service: SKIP_TRACING_SERVICE, extract: inBundle("vreMobileToUan", readUan) },
+    { service: "mobile-to-uan", extract: readUan, extractAll: readUans },
+    {
+      service: SKIP_TRACING_SERVICE,
+      extract: inBundle("vreMobileToUan", readUan),
+      extractAll: (d) => {
+        const block = d?.vreMobileToUan;
+        return block && typeof block === "object" ? readUans(block as Record<string, unknown>) : [];
+      },
+    },
   ],
 };
 

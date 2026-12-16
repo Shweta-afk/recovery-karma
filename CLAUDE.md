@@ -843,7 +843,12 @@ the server log and the lookup row's `error`, for us.
 as `[{ uan, name }, …]` (one person, several EPFO accounts) instead of one string. `String()` on it
 showed "[object Object],[object Object]" and sent that as the employment lookups' UAN → HTTP 500
 (SX-1904, not charged). `uanList` (catalogue.ts, tested in `scripts/uan-list.test.ts`): display
-lists every UAN; Employment Latest/History use the first.
+lists every UAN; Employment Latest/History use the first by default.
+**Which UAN? (user, 2026-12-16):** when the borrower's Mobile → UAN (or the skip-tracing bundle) returned
+several, the Run dialog asks which one (`uanChoices` / `pickUan`, `profilex/uan-choice.ts`, tested in
+`scripts/uan-choice.test.ts`). The server re-reads the stored lookups and refuses a UAN not in them; the
+trace's `response.requestedUan` records the UAN used, the cache only reuses a result on the same UAN, and
+the card shows the newest result per UAN ("UAN used: …"). Each UAN is a separate paid lookup.
 **Charges report** (Reports → Insights → "Charges report", `components/profilex/charges-report.tsx`,
 server `insights-charges.server.ts`, pure `lib/profilex/charges-report.ts`): admins see every
 lookup their company paid for, managers only their own — found vs not found per service, each
