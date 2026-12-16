@@ -77,22 +77,70 @@ describe("who an AI call may go to", () => {
 
 describe("request to the vendor", () => {
   test("variables are formatted for speech and never carry the full loan ID", () => {
-    const v = aiCallVariables({
-      borrowerName: " Rohit Tambe ",
-      lenderName: "AU Bank",
-      agencyName: "Axiotta",
-      amountDue: 12450.4,
-      dueDate: "2026-12-05",
-      loanReference: "AUL 0000 4821",
-      language: "mr",
-      purpose: "overdue",
-      humanAvailable: false,
-    });
+    const v = aiCallVariables(
+      {
+        borrowerName: " Rohit Tambe ",
+        lenderName: "AU Bank",
+        agencyName: "Axiotta",
+        amountDue: 12450.4,
+        dueDate: "2026-12-05",
+        settlementOffer: null,
+        loanReference: "AUL 0000 4821",
+        language: "mr",
+        purpose: "overdue",
+        humanAvailable: false,
+      },
+      "2026-12-15",
+    );
     expect(v.amount_due).toBe("12,450");
-    expect(v.due_date).toBe("5 December 2026");
+    expect(v.settlement_offer).toBe("not available");
+    expect(v.due_date).toBe("5 December 2026, which was 10 days ago");
     expect(v.loan_last4).toBe("4821");
     expect(v.human_available).toBe("no");
     expect(v.borrower_name).toBe("Rohit Tambe");
+  });
+  test("the next two weeks go with their weekdays, so 'Friday' is never guessed", () => {
+    const { calendar } = aiCallVariables(
+      {
+        borrowerName: "A",
+        lenderName: "B",
+        agencyName: "C",
+        amountDue: null,
+        dueDate: null,
+        settlementOffer: null,
+        loanReference: null,
+        language: "hi",
+        purpose: "reminder",
+        humanAvailable: false,
+      },
+      "2026-12-18",
+    );
+    expect(calendar).toStartWith("Friday 2026-12-18 (today), Saturday 2026-12-19 (tomorrow), ");
+    expect(calendar).toEndWith("Friday 2027-01-01");
+    expect(calendar.split(", ")).toHaveLength(15);
+  });
+  test("the due date says where it falls, so tomorrow is never spoken of as past", () => {
+    const due = (dueDate: string | null) =>
+      aiCallVariables(
+        {
+          borrowerName: "A",
+          lenderName: "B",
+          agencyName: "C",
+          amountDue: null,
+          dueDate,
+          settlementOffer: null,
+          loanReference: null,
+          language: "hi",
+          purpose: "reminder",
+          humanAvailable: false,
+        },
+        "2026-12-31",
+      ).due_date;
+    expect(due("2027-01-01")).toBe("1 January 2027, which is tomorrow");
+    expect(due("2026-12-31")).toBe("31 December 2026, which is today");
+    expect(due("2027-01-05")).toBe("5 January 2027, which is 5 days from now");
+    expect(due("2026-12-30")).toBe("30 December 2026, which was yesterday");
+    expect(due(null)).toBe("not available");
   });
   test("outbound body carries +91 number, language and a signed webhook", () => {
     const r = outboundRequest(cfg, {
@@ -163,12 +211,58 @@ describe("webhook", () => {
     });
   });
   test("wrong person and transfers are flagged", () => {
+    // "He'll be home at seven": the AI says it will call then, so the time must survive.
+    expect(
+      aiOutcome(result({ outcome: "not_borrower", callback_time: "2026-12-17 19:00" }), today),
+    ).toMatchObject({ outcome: "no_answer", callbackAt: "2026-12-17 19:00", needsHuman: true });
+    expect(
+      aiOutcome(result({ outcome: "dispute", callback_time: "2026-12-17 11:00" }), today),
+    ).toMatchObject({ outcome: "dispute", callbackAt: "2026-12-17 11:00" });
     expect(aiOutcome(result({ outcome: "not_borrower" }), today)).toMatchObject({
       outcome: "no_answer",
       needsHuman: true,
     });
     expect(aiOutcome(result({ outcome: "transferred" }), today)).toMatchObject({
       outcome: "callback",
+      needsHuman: true,
+    });
+  });
+  test("answered, spoke, then hung up: a callback for a person, not a no answer", () => {
+    const call = (interaction_transcript: unknown) =>
+      aiOutcome(
+        parseSarvamWebhook({
+          attempt_id: "a1",
+          status: "connected",
+          duration: 20,
+          final_agent_variables: { outcome: "no_conversation" },
+          interaction_transcript,
+        })!,
+        today,
+      );
+    const agent = { role: "agent", en_text: "Hello", indic_text: "नमस्ते" };
+    expect(call([agent, { role: "user", en_text: "Yes", indic_text: "हाँ" }])).toMatchObject({
+      outcome: "callback",
+      aiOutcome: "ended_early",
+      needsHuman: true,
+    });
+    for (const t of [[agent], [agent, { role: "user", indic_text: " " }], null])
+      expect(call(t)).toMatchObject({ outcome: "no_answer", aiOutcome: "no_conversation" });
+  });
+  test("an accepted first settlement offer always goes to a person to approve", () => {
+    expect(
+      aiOutcome(
+        result({ outcome: "settlement", ptp_amount: "4000", ptp_date: "2026-12-12" }),
+        today,
+      ),
+    ).toMatchObject({
+      outcome: "settlement",
+      promiseAmount: 4000,
+      promiseDate: "2026-12-12",
+      needsHuman: true,
+    });
+    expect(aiOutcome(result({ outcome: "settlement" }), today)).toMatchObject({
+      outcome: "callback",
+      aiOutcome: "settlement_unclear",
       needsHuman: true,
     });
   });

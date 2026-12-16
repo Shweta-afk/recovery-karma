@@ -56,6 +56,7 @@ function AiCallsPage() {
     borrowerName: "",
     lenderName: "",
     amountDue: "",
+    settlementOffer: "",
     dueDate: "",
     loanReference: "",
     purpose: "overdue" as "reminder" | "overdue" | "broken_ptp",
@@ -97,6 +98,9 @@ function AiCallsPage() {
           borrowerName: form.borrowerName,
           lenderName: form.lenderName,
           amountDue: form.amountDue ? Number(form.amountDue.replace(/[^\d.]/g, "")) : null,
+          settlementOffer: form.settlementOffer
+            ? Number(form.settlementOffer.replace(/[^\d.]/g, ""))
+            : null,
           dueDate: form.dueDate || null,
           loanReference: form.loanReference || null,
           purpose: form.purpose,
@@ -210,6 +214,14 @@ function AiCallsPage() {
               value={form.amountDue}
               onChange={(e) => set("amountDue", e.target.value)}
               inputMode="decimal"
+            />
+          </Field>
+          <Field label="First settlement offer (₹, optional)">
+            <Input
+              value={form.settlementOffer}
+              onChange={(e) => set("settlementOffer", e.target.value)}
+              inputMode="decimal"
+              placeholder="Blank = the AI names no amount"
             />
           </Field>
           <Field label="Due date">
@@ -339,6 +351,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function formProblem(f: {
   phone: string;
   amountDue: string;
+  settlementOffer: string;
   dueDate: string;
   borrowerName: string;
   lenderName: string;
@@ -350,6 +363,11 @@ function formProblem(f: {
   const amount = f.amountDue.replace(/[^\d.]/g, "");
   if (f.amountDue.trim() && (!amount || !(Number(amount) <= 100_000_000)))
     return "Enter the amount due as a number, such as 5250.";
+  const offer = Number(f.settlementOffer.replace(/[^\d.]/g, ""));
+  if (f.settlementOffer.trim() && !(offer > 0))
+    return "Enter the first settlement offer as a number, such as 4000.";
+  if (offer > 0 && !(offer < Number(amount)))
+    return "The first settlement offer must be less than the amount due.";
   if (f.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.dueDate))
     return "Check the due date: the year must have 4 digits.";
   if (f.borrowerName.trim().length > 100 || f.lenderName.trim().length > 100)

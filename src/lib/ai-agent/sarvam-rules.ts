@@ -127,6 +127,8 @@ export interface AiCallVariablesInput {
   agencyName: string;
   amountDue: number | null;
   dueDate: string | null; // YYYY-MM-DD
+  /** The first (and only) settlement amount the AI may name, set by a person. Null = it names none. */
+  settlementOffer: number | null;
   loanReference: string | null;
   language: AiLanguage;
   purpose: "reminder" | "overdue" | "broken_ptp";
@@ -149,7 +151,7 @@ const MONTHS = [
 ];
 
 /** The `agent_variables` the instructions in docs/AI_AGENT_INSTRUCTIONS.md expect. All strings. */
-export function aiCallVariables(v: AiCallVariablesInput): Record<string, string> {
+export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<string, string> {
   const due =
     v.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(v.dueDate) ? v.dueDate.split("-").map(Number) : null;
   const ref = (v.loanReference ?? "").replace(/\s+/g, "");
@@ -157,16 +159,47 @@ export function aiCallVariables(v: AiCallVariablesInput): Record<string, string>
     borrower_name: v.borrowerName.trim(),
     lender_name: v.lenderName.trim(),
     agency_name: v.agencyName.trim(),
-    amount_due:
-      v.amountDue != null && Number.isFinite(v.amountDue)
-        ? Math.round(v.amountDue).toLocaleString("en-IN")
-        : "",
-    due_date: due ? `${due[2]} ${MONTHS[due[1] - 1]} ${due[0]}` : "",
-    loan_last4: ref.slice(-4),
+    amount_due: rupees(v.amountDue),
+    settlement_offer: rupees(v.settlementOffer),
+    due_date: due
+      ? `${due[2]} ${MONTHS[due[1] - 1]} ${due[0]}, ${dueWords(daysBetween(today, v.dueDate!))}`
+      : NOT_KNOWN,
+    loan_last4: ref.slice(-4) || NOT_KNOWN,
     preferred_language: v.language,
     call_purpose: v.purpose,
     human_available: v.humanAvailable ? "yes" : "no",
+    calendar: calendarWords(today),
   };
+}
+
+/** Sent for a fact we don't have. Never left blank: each variable has a sample default in the
+ *  vendor's console (₹5,250, "4821"…), and an unsent one is filled with it. */
+const NOT_KNOWN = "not available";
+
+const rupees = (n: number | null) =>
+  n != null && Number.isFinite(n) ? Math.round(n).toLocaleString("en-IN") : NOT_KNOWN;
+
+/** The due date's place in time, worked out here: left to itself the AI told a borrower that
+ *  tomorrow's date "was" the due date (first call, 2026-12-15). */
+function dueWords(days: number): string {
+  if (days === 0) return "which is today";
+  if (days === 1) return "which is tomorrow";
+  if (days > 1) return `which is ${days} days from now`;
+  if (days === -1) return "which was yesterday";
+  return `which was ${-days} days ago`;
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The next two weeks with their weekdays. The vendor's own date has no weekday, so the AI guessed:
+ *  "I'll pay on Friday" was saved as Saturday's date (test chat, 2026-12-16). */
+function calendarWords(today: string): string {
+  const start = Date.parse(`${today}T00:00:00Z`);
+  return Array.from({ length: 15 }, (_, i) => {
+    const d = new Date(start + i * 86_400_000);
+    const note = i === 0 ? " (today)" : i === 1 ? " (tomorrow)" : "";
+    return `${WEEKDAYS[d.getUTCDay()]} ${d.toISOString().slice(0, 10)}${note}`;
+  }).join(", ");
 }
 
 /** HMAC of the call id, put in the webhook URL so a webhook can't be forged for another call. */
@@ -260,7 +293,7 @@ export function parseSarvamWebhook(body: unknown): SarvamResult | null {
 /** What the AI call amounts to, in SamvadX's own outcome words (CallOutcome) plus the fields a
  *  disposition carries. A promise outside 1..30 days or without an amount is not trusted as a PTP. */
 export interface AiOutcome {
-  outcome: "promised" | "paid" | "callback" | "dispute" | "refused" | "no_answer";
+  outcome: "promised" | "settlement" | "paid" | "callback" | "dispute" | "refused" | "no_answer";
   /** The AI's own word, kept for the report ("not_borrower", "transferred", …). */
   aiOutcome: string;
   promiseAmount: number | null;
@@ -282,8 +315,14 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     summary: (v.summary ?? "").slice(0, 1000),
   };
   if (r.status !== "connected") return { ...base, outcome: "no_answer" };
+  // Kept whatever the outcome: the AI also agrees a time on a dispute, and with whoever picks up
+  // when the borrower is out.
+  const callbackAt = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.callback_time ?? "")
+    ? v.callback_time
+    : null;
   switch (word) {
-    case "ptp": {
+    case "ptp":
+    case "settlement": {
       const amount = Number((v.ptp_amount ?? "").replace(/[^\d.]/g, ""));
       const date = v.ptp_date ?? "";
       const ok =
@@ -291,31 +330,47 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
         /^\d{4}-\d{2}-\d{2}$/.test(date) &&
         daysBetween(today, date) >= 0 &&
         daysBetween(today, date) <= 30;
-      return ok
-        ? { ...base, outcome: "promised", promiseAmount: amount, promiseDate: date }
-        : { ...base, outcome: "callback", needsHuman: true, aiOutcome: "ptp_unclear" };
+      if (!ok)
+        return { ...base, outcome: "callback", needsHuman: true, aiOutcome: `${word}_unclear` };
+      const agreed = { ...base, promiseAmount: amount, promiseDate: date };
+      // The borrower accepted the first offer. Only a person can approve a settlement.
+      return word === "settlement"
+        ? { ...agreed, outcome: "settlement", needsHuman: true }
+        : { ...agreed, outcome: "promised" };
     }
     case "paid":
       // The borrower's word only — never a payment row. A person checks it.
       return { ...base, outcome: "paid", needsHuman: true };
-    case "callback": {
-      const at = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.callback_time ?? "")
-        ? v.callback_time
-        : null;
-      return { ...base, outcome: "callback", callbackAt: at };
-    }
+    case "callback":
+      return { ...base, outcome: "callback", callbackAt };
     case "dispute":
-      return { ...base, outcome: "dispute", needsHuman: true };
+      return { ...base, outcome: "dispute", callbackAt, needsHuman: true };
     case "refused":
-      return { ...base, outcome: "refused", needsHuman: true };
+      return { ...base, outcome: "refused", callbackAt, needsHuman: true };
     case "transferred":
-      return { ...base, outcome: "callback", needsHuman: true };
+      return { ...base, outcome: "callback", callbackAt, needsHuman: true };
     case "wrong_number":
-    case "not_borrower":
       return { ...base, outcome: "no_answer", needsHuman: true };
+    case "not_borrower":
+      return { ...base, outcome: "no_answer", callbackAt, needsHuman: true };
     default:
-      return { ...base, outcome: "no_answer" };
+      // They picked up, spoke, and the call ended before anything was agreed. That is not "no
+      // answer": someone should call them back.
+      return borrowerSpoke(r.transcript)
+        ? { ...base, outcome: "callback", needsHuman: true, aiOutcome: "ended_early" }
+        : { ...base, outcome: "no_answer" };
   }
+}
+
+/** The transcript has at least one line from the person who picked up. */
+function borrowerSpoke(transcript: unknown): boolean {
+  return (
+    Array.isArray(transcript) &&
+    transcript.some((t) => {
+      const line = t as { role?: unknown; en_text?: unknown; indic_text?: unknown } | null;
+      return line?.role === "user" && !!String(line.indic_text ?? line.en_text ?? "").trim();
+    })
+  );
 }
 
 function daysBetween(fromYmd: string, toYmd: string): number {

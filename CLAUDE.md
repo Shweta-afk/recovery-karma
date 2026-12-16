@@ -742,7 +742,7 @@ a human), and our own model built alongside it. Superadmin → **AI Calls (pilot
 `ai-agent/sarvam.server.ts`, pure rules `ai-agent/sarvam-rules.ts` (tested in
 `scripts/sarvam-ai-call.test.ts`). Results arrive at `/api/ai-agent/webhook`; each call's URL
 carries its own HMAC token, and the endpoint returns 503 without `SARVAM_WEBHOOK_SECRET`. Results
-are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, **NOT LIVE**; also added
+are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, live 2026-12-15; also added
 to `erase_company_data`). Agent instructions and the vendor console setup are in
 `docs/AI_AGENT_INSTRUCTIONS.md`.
 
@@ -751,11 +751,16 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.
-- **Call bridge (built 2026-12-15, NOT installed or deployed):** `infra/ai-bridge` (Asterisk on the
+- **Agent version 2 (2026-12-16)**: greeting doesn't mention AI (only when asked), one first settlement
+  offer (`settlement_offer`, typed per call), weekdays from `calendar`. Versions live in the vendor's
+  console; live calls use `SARVAM_APP_VERSION`, and v2 needs this code live. Dropping the AI
+  disclosure conflicts with the vendor's BFSI terms: settle in writing before real borrowers.
+  Rerun the test list in the instructions doc before publishing a version.
+- **Call bridge (built and installed 2026-12-15; first call worked that evening):** `infra/ai-bridge` (Asterisk on the
   gateway server) puts AI calls on our own Tata line. It holds the AI service's call, asks
   `/api/ai-agent/bridge` to dial, and SamvadX dials with `predictive_call` into the AI's own queue,
   so extension 8612 rings only after pickup (`dialing_phone` sends no answer event). Extension 8612
-  and queue 3106 (to be taken from UNI PC 2) must belong to no person/team or every dial is refused.
+  and queue 3106 must belong to no person/team or every dial is refused.
   One call at a time, 60 s gap. Rules `ai-agent/bridge-rules.ts` (tested in
   `scripts/ai-bridge.test.ts`); go-live steps and the unproven parts are in its README.
 - AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never

@@ -3,6 +3,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifySuperadminCaller } from "./supabase-admin.server";
+import { todayIstKey } from "./date-filter";
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { listAiCalls, placeAiCall, sarvamConfig, type AiCallRow } from "./ai-agent/sarvam.server";
 import { AI_PILOT_COMPANY_IDS, AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
@@ -68,6 +69,7 @@ export const startAiTestCall = createServerFn({ method: "POST" })
         borrowerName: z.string().trim().min(1).max(100),
         lenderName: z.string().trim().min(1).max(100),
         amountDue: z.number().finite().nonnegative().max(100_000_000).nullable(),
+        settlementOffer: z.number().finite().positive().max(100_000_000).nullable(),
         dueDate: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -88,17 +90,21 @@ export const startAiTestCall = createServerFn({ method: "POST" })
       .eq("id", data.clientId)
       .maybeSingle();
     if (!client) throw new Error("Company not found.");
-    const variables = aiCallVariables({
-      borrowerName: data.borrowerName,
-      lenderName: data.lenderName,
-      agencyName: (client as { company_name: string }).company_name,
-      amountDue: data.amountDue,
-      dueDate: data.dueDate,
-      loanReference: data.loanReference,
-      language: data.language,
-      purpose: data.purpose,
-      humanAvailable: data.humanAvailable,
-    });
+    const variables = aiCallVariables(
+      {
+        borrowerName: data.borrowerName,
+        lenderName: data.lenderName,
+        agencyName: (client as { company_name: string }).company_name,
+        amountDue: data.amountDue,
+        dueDate: data.dueDate,
+        settlementOffer: data.settlementOffer,
+        loanReference: data.loanReference,
+        language: data.language,
+        purpose: data.purpose,
+        humanAvailable: data.humanAvailable,
+      },
+      todayIstKey(),
+    );
     const result = await placeAiCall({
       clientId: data.clientId,
       phone: data.phone,
