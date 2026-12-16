@@ -71,7 +71,15 @@ export const startAiTestCall = createServerFn({ method: "POST" })
         lenderName: z.string().trim().min(1).max(100),
         amountDue: z.number().finite().nonnegative().max(100_000_000).nullable(),
         settlementOffer: z.number().finite().positive().max(100_000_000).nullable(),
-        principalOutstanding: z.number().finite().positive().max(1_000_000_000).nullable(),
+        // May be missing: a page opened before the deploy that added it doesn't send it, and every
+        // call from such a page was refused (2026-12-16).
+        principalOutstanding: z
+          .number()
+          .finite()
+          .positive()
+          .max(1_000_000_000)
+          .nullable()
+          .default(null),
         dueDate: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
