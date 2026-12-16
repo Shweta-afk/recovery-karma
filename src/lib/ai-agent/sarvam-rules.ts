@@ -329,12 +329,19 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
         daysBetween(today, date) >= 0 &&
         daysBetween(today, date) <= 30;
       if (!ok)
-        return { ...base, outcome: "callback", needsHuman: true, aiOutcome: `${word}_unclear` };
-      const agreed = { ...base, promiseAmount: amount, promiseDate: date };
+        return {
+          ...base,
+          outcome: "callback",
+          callbackAt,
+          needsHuman: true,
+          aiOutcome: `${word}_unclear`,
+        };
+      // A part payment can come with an agreed call about the rest (dropped until 2026-12-16).
+      const agreed = { ...base, promiseAmount: amount, promiseDate: date, callbackAt };
       // The borrower accepted the first offer. Only a person can approve a settlement.
       return word === "settlement"
         ? { ...agreed, outcome: "settlement", needsHuman: true }
-        : { ...agreed, outcome: "promised" };
+        : { ...agreed, outcome: "promised", needsHuman: callbackAt !== null };
     }
     case "paid":
       // The borrower's word only — never a payment row. A person checks it.

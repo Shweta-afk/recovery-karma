@@ -233,6 +233,23 @@ describe("webhook", () => {
       needsHuman: true,
     });
   });
+  test("a promise that also agreed a call back keeps the time and needs a person", () => {
+    const promise = { outcome: "ptp", ptp_amount: "5000", ptp_date: today };
+    expect(
+      aiOutcome(result({ ...promise, callback_time: "2026-12-17 14:00" }), today),
+    ).toMatchObject({
+      outcome: "promised",
+      promiseAmount: 5000,
+      callbackAt: "2026-12-17 14:00",
+      needsHuman: true,
+    });
+    expect(aiOutcome(result(promise), today)).toMatchObject({
+      outcome: "promised",
+      callbackAt: null,
+      needsHuman: false,
+    });
+  });
+
   test("answered, spoke, then hung up: a callback for a person, not a no answer", () => {
     const call = (interaction_transcript: unknown) =>
       aiOutcome(
