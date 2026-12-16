@@ -32,8 +32,10 @@ import {
   SKIP_TRACING_SERVICE,
   type ProfilexService,
 } from "@/lib/profilex/catalogue";
+import { latestPerUan, uanChoices } from "@/lib/profilex/uan-choice";
 import {
   TRACES_UPDATED,
+  getTraces,
   latestByService,
   mergeTrace,
   readEmployment,
@@ -409,6 +411,8 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
   const [, bump] = useState(0);
   const [running, setRunning] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<ProfilexService | null>(null);
+  // Employment lookups: which of the borrower's UANs the confirm dialog will run on.
+  const [chosenUan, setChosenUan] = useState<string | null>(null);
   // Agent side: the service whose "Request from manager" is in flight.
   const [requesting, setRequesting] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -515,8 +519,46 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
     });
     return satisfied ? null : from.label;
   };
+  // A UAN-taking service: every UAN this borrower's own lookups returned (first = default). The
+  // server re-reads them and refuses any other, so this list is only what to offer.
+  const uanOptions = (service: ProfilexService): string[] => {
+    const from = service.derivedFrom;
+    if (service.input !== "uan" || !from) return [];
+    return uanChoices(
+      from,
+      from.sources.map((src) => {
+        const t = latest.get(src.service);
+        if (!t || t.earlierFrom) return undefined;
+        return (t.response as Record<string, unknown> | null)?.data as
+          Record<string, unknown> | undefined;
+      }),
+    );
+  };
+  const askToRun = (service: ProfilexService) => {
+    setChosenUan(uanOptions(service)[0] ?? null);
+    setConfirming(service);
+  };
 
-  async function run(service: ProfilexService) {
+  // What a card shows: the newest result, or — for a UAN-taking service run on more than one of
+  // the borrower's UANs — the newest result per UAN, each labelled.
+  const resultsFor = (
+    service: ProfilexService,
+    newest: TraceRecord,
+  ): { uan: string | null; trace: TraceRecord }[] => {
+    if (service.input !== "uan") return [{ uan: null, trace: newest }];
+    const options = uanOptions(service);
+    const perUan = latestPerUan(
+      getTraces(debtorId).filter((t) => t.state === "done" && t.serviceId === service.id),
+      options[0] ?? null,
+    );
+    if (perUan.length === 0) return [{ uan: null, trace: newest }];
+    // Name the UAN only when there is a choice to tell apart.
+    return options.length > 1 || perUan.length > 1
+      ? perUan
+      : [{ uan: null, trace: perUan[0].trace }];
+  };
+
+  async function run(service: ProfilexService, uan?: string | null) {
     setConfirming(null);
     setRunning(service.id);
     try {
@@ -526,7 +568,12 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
       if (!session) throw new Error("Your session expired — sign in again");
 
       const result = await runProfilexTrace({
-        data: { accessToken: session.access_token, debtorId, serviceId: service.id },
+        data: {
+          accessToken: session.access_token,
+          debtorId,
+          serviceId: service.id,
+          ...(uan ? { uan } : {}),
+        },
       });
       if (result.trace) mergeTrace(result.trace);
       // Close any open agent request on this debtor (the DB then notifies the agent).
@@ -695,7 +742,7 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
                   size="sm"
                   variant={trace ? "outline" : "default"}
                   disabled={running !== null || !!needsSource}
-                  onClick={() => setConfirming(service)}
+                  onClick={() => askToRun(service)}
                   className="flex-shrink-0 h-7 text-xs"
                   title={needsSource ? `Run ${needsSource} first` : service.blurb}
                 >
@@ -740,35 +787,40 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
               </p>
             )}
 
-            {trace ? (
-              <div>
-                {/* Bordered only when the summary has rows — a bare "No record found" line stays plain. */}
-                <div className="overflow-hidden has-[>div]:rounded-md has-[>div]:border has-[>div]:border-border">
-                  <ResultBody trace={trace} />
-                </div>
-                <FullReport trace={trace} label={service.label} />
-                <div className="flex items-center justify-between gap-2 mt-2">
-                  <p className="text-[10px] text-muted-foreground">
-                    {new Date(trace.createdAt).toLocaleString("en-IN")}
-                    {trace.earlierFrom
-                      ? ` · from the earlier upload "${trace.earlierFrom}"`
-                      : showCost && trace.billable && ` · ₹${trace.cost.toFixed(2)}`}
-                  </p>
-                  {/* Admins can save any single lookup as a PDF (not one from an earlier upload:
-                      the PDF reads this borrower row's own lookups). */}
-                  {user?.role === "admin" && !trace.earlierFrom && (
-                    <InsightsPdfButton
-                      scope={{ kind: "borrower", debtorId, traceId: trace.id }}
-                      label="PDF"
-                    />
-                  )}
-                </div>
-              </div>
-            ) : (
-              (runnable || requestable) && (
-                <p className="text-xs text-muted-foreground italic">Not looked up yet.</p>
-              )
-            )}
+            {trace
+              ? resultsFor(service, trace).map(({ uan, trace }) => (
+                  <div key={trace.id} className="mt-2 first:mt-0">
+                    {uan && (
+                      <p className="text-[11px] font-medium text-foreground mb-1">
+                        UAN used: {uan}
+                      </p>
+                    )}
+                    {/* Bordered only when the summary has rows — a bare "No record found" line stays plain. */}
+                    <div className="overflow-hidden has-[>div]:rounded-md has-[>div]:border has-[>div]:border-border">
+                      <ResultBody trace={trace} />
+                    </div>
+                    <FullReport trace={trace} label={service.label} />
+                    <div className="flex items-center justify-between gap-2 mt-2">
+                      <p className="text-[10px] text-muted-foreground">
+                        {new Date(trace.createdAt).toLocaleString("en-IN")}
+                        {trace.earlierFrom
+                          ? ` · from the earlier upload "${trace.earlierFrom}"`
+                          : showCost && trace.billable && ` · ₹${trace.cost.toFixed(2)}`}
+                      </p>
+                      {/* Admins can save any single lookup as a PDF (not one from an earlier upload:
+                          the PDF reads this borrower row's own lookups). */}
+                      {user?.role === "admin" && !trace.earlierFrom && (
+                        <InsightsPdfButton
+                          scope={{ kind: "borrower", debtorId, traceId: trace.id }}
+                          label="PDF"
+                        />
+                      )}
+                    </div>
+                  </div>
+                ))
+              : (runnable || requestable) && (
+                  <p className="text-xs text-muted-foreground italic">Not looked up yet.</p>
+                )}
           </div>
         );
       })}
@@ -786,9 +838,36 @@ function LookupsPanel({ debtorId, debtorName }: { debtorId: string; debtorName: 
                 " A recent result is already stored — if it is still within the cache window this will be served free."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {confirming && uanOptions(confirming).length > 1 && (
+            <fieldset className="space-y-1.5">
+              <legend className="text-xs font-semibold text-foreground mb-1">Which UAN?</legend>
+              <p className="text-[11px] text-muted-foreground mb-1">
+                {debtorName}'s Mobile to UAN lookup returned more than one. Each UAN is a separate
+                lookup.
+              </p>
+              {uanOptions(confirming).map((u, i) => (
+                <label key={u} className="flex items-center gap-2 text-xs cursor-pointer">
+                  <input
+                    type="radio"
+                    name="which-uan"
+                    value={u}
+                    checked={chosenUan === u}
+                    onChange={() => setChosenUan(u)}
+                  />
+                  <span className="font-mono">{u}</span>
+                  {i === 0 && <span className="text-muted-foreground">(first listed)</span>}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => confirming && run(confirming)}>
+            <AlertDialogAction
+              onClick={() =>
+                confirming &&
+                run(confirming, uanOptions(confirming).length > 1 ? chosenUan : undefined)
+              }
+            >
               Run lookup
             </AlertDialogAction>
           </AlertDialogFooter>
