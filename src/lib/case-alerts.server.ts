@@ -86,6 +86,24 @@ export async function notify(
   if (error) throw error;
 }
 
+/** Made-up borrowers of an AI test portfolio: nobody needs telling about their promises. */
+async function testBorrowers(ids: string[]): Promise<Set<string>> {
+  const { data: pfs } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id")
+    .eq("is_test", true);
+  if (!ids.length || !pfs?.length) return new Set();
+  const { data } = await db()
+    .from("debtors")
+    .select("id")
+    .in(
+      "portfolio_id",
+      pfs.map((p: { portfolio_id: string }) => p.portfolio_id),
+    )
+    .limit(5000);
+  return new Set(((data ?? []) as { id: string }[]).map((d) => d.id));
+}
+
 const DAYS_BACK = 7;
 
 export async function sendMissedAlerts(): Promise<number> {
@@ -95,7 +113,10 @@ export async function sendMissedAlerts(): Promise<number> {
   if (error) throw error;
   const people = new Map<string, CompanyPeople>();
   let sent = 0;
-  for (const m of (data ?? []) as MissedCommitment[]) {
+  const missed = (data ?? []) as MissedCommitment[];
+  const tests = await testBorrowers(missed.map((m) => m.debtor_id));
+  for (const m of missed) {
+    if (tests.has(m.debtor_id)) continue;
     const level = nextAlert(m, today, istDayKey);
     if (!level) continue;
     if (!people.has(m.client_id)) people.set(m.client_id, await companyPeople(m.client_id));

@@ -3,6 +3,7 @@
 //
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
+import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
 
@@ -14,13 +15,6 @@ export const DEFAULT_PUBLIC_URL = "https://app.samvadx.com";
 
 /** Hard calling window for AI calls, whatever the company's own window (RBI guidance + ours). */
 export const AI_CALL_WINDOW = { start: "08:00", end: "20:00" } as const;
-
-/** The only companies AI calls may be made for during the pilot (user, 2026-12-15: Axiotta
- *  Technologies only; nothing about it shows on any company's own screens). Checked on the server
- *  when a call is placed and again when it is dialled. */
-export const AI_PILOT_COMPANY_IDS: ReadonlySet<string> = new Set([
-  "0a3aedc6-4227-455c-8c89-6821194e2442", // Axiotta Technologies Private Limited
-]);
 
 export interface SarvamConfig {
   apiKey: string;

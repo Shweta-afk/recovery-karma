@@ -7,7 +7,8 @@ import { todayIstKey } from "./date-filter";
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { listAiCalls, placeAiCall, sarvamConfig, type AiCallRow } from "./ai-agent/sarvam.server";
 import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
-import { AI_PILOT_COMPANY_IDS, AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
+import { AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
+import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
 
 async function requireSuperadmin(token: string) {
   const caller = await verifySuperadminCaller(token);

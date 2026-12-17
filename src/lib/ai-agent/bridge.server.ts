@@ -9,6 +9,7 @@ import {
   didPrefix,
   doNotCallSet,
   ledgerByProviderCallId,
+  portfolioNumberIds,
   prepareCall,
   updateLedger,
   updateLedgerIfOpen,
@@ -16,6 +17,7 @@ import {
 import { pausedServices } from "../service-pause.server";
 import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
 import { requireSarvamConfig } from "./sarvam.server";
+import { aiNumbers } from "./test-people.server";
 import {
   BRIDGE_STALE_SECONDS,
   bridgeBusy,
@@ -67,6 +69,18 @@ async function assertLineIsTheAis(cfg: BridgeConfig): Promise<void> {
   if (team.data?.length) throw new Error(`Queue ${cfg.queue} belongs to a team.`);
 }
 
+/** The borrower's portfolio, if calling numbers were picked for it. */
+async function portfolioWithNumbers(debtorId: string | null): Promise<string | null> {
+  if (!debtorId) return null;
+  const { data } = await db()
+    .from("debtors")
+    .select("portfolio_id")
+    .eq("id", debtorId)
+    .maybeSingle();
+  const id = (data as { portfolio_id: string | null } | null)?.portfolio_id;
+  return id && (await portfolioNumberIds(id)).size ? id : null;
+}
+
 export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
   const began = Date.now();
   const rows = await recentCalls();
@@ -89,15 +103,17 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   try {
     const pd = prov.predictive;
     if (!pd) throw new Error("This calling service can't ring the borrower first.");
-    const [dnc, paused] = await Promise.all([
+    const [dnc, paused, pilotNumbers, portfolioId] = await Promise.all([
       doNotCallSet(call.client_id, [call.phone]),
       pausedServices(call.client_id),
+      aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers),
+      portfolioWithNumbers(call.debtor_id),
       assertLineIsTheAis(cfg),
     ]);
     const refusal = aiCallRefusal({
       clientId: call.client_id,
       phone: call.phone,
-      pilotNumbers: requireSarvamConfig().pilotNumbers,
+      pilotNumbers,
       onDoNotCall: dnc.size > 0,
       callingPaused: paused.has("calling"),
       now: new Date(),
@@ -111,8 +127,10 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
       debtorPhone: call.phone,
       refId: call.id,
       debtorId: call.debtor_id,
-      // Pilot calls go to our own phones, not to a portfolio's borrowers.
-      kind: "manual",
+      // A portfolio with its own calling numbers uses those, leaving the Manual Dial numbers to
+      // agents; a superadmin test call belongs to no portfolio.
+      kind: portfolioId ? "queue" : "manual",
+      portfolioId,
       predictive: { queue: cfg.queue },
     });
     ledgerId = prepared.ledgerId;

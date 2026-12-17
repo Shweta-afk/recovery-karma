@@ -9,6 +9,7 @@ import { doNotCallSet } from "../telephony/guard.server";
 import { pausedServices } from "../service-pause.server";
 import { normalisePhone } from "../telephony/guard-rules";
 import { todayIstKey } from "../date-filter";
+import { aiNumbers } from "./test-people.server";
 import {
   AI_REFUSAL_MESSAGE,
   aiCallRefusal,
@@ -52,14 +53,15 @@ export async function placeAiCall(
   const { assertBridgeFree } = await import("./bridge.server");
   await assertBridgeFree();
   const phone = normalisePhone(input.phone);
-  const [dnc, paused] = await Promise.all([
+  const [dnc, paused, pilotNumbers] = await Promise.all([
     doNotCallSet(input.clientId, [phone]),
     pausedServices(input.clientId),
+    aiNumbers(input.clientId, cfg.pilotNumbers),
   ]);
   const refusal = aiCallRefusal({
     clientId: input.clientId,
     phone,
-    pilotNumbers: cfg.pilotNumbers,
+    pilotNumbers,
     onDoNotCall: dnc.size > 0,
     callingPaused: paused.has("calling"),
     now: new Date(),

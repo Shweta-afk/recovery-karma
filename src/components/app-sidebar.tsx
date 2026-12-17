@@ -96,6 +96,8 @@ const adminItems = [
   { title: "Overview", url: "/admin", icon: LayoutDashboard },
   { title: "Live Calls", url: "/admin/live-calls", icon: RadioTower },
   { title: "Incoming Calls", url: "/admin/incoming-calls", icon: PhoneIncoming },
+  // Pilot company only (features.aiCalls).
+  { title: "AI Calls", url: "/admin/ai-calls", icon: Bot },
   { title: "Number Usage", url: "/admin/number-usage", icon: Hash },
   { title: "Users", url: "/admin/users", icon: UserCog },
   { title: "Teams", url: "/admin/teams", icon: Users },
@@ -160,7 +162,9 @@ const salesAdminItems = [
 export function AppSidebar({ role }: { role: Role }) {
   // Sellable features stay out of the menu for companies that don't have them.
   const features = useCompanyFeatures();
-  const showItem = (item: { url: string }) => !item.url.endsWith("/mis") || features.misReports;
+  const showItem = (item: { url: string }) =>
+    (!item.url.endsWith("/mis") || features.misReports) &&
+    (item.url !== "/admin/ai-calls" || features.aiCalls);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isActive = (url: string) =>

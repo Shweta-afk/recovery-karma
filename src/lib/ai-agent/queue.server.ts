@@ -6,14 +6,9 @@
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
 import { assertBridgeFree } from "./bridge.server";
+import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
-import {
-  AI_CALL_WINDOW,
-  AI_PILOT_COMPANY_IDS,
-  aiCallVariables,
-  type AiOutcome,
-  type SarvamResult,
-} from "./sarvam-rules";
+import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
 import {
   accountInput,

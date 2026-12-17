@@ -7,7 +7,8 @@ import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
 import { istDayKey } from "./monthly-trend";
 import { todayIstKey } from "./date-filter";
-import { AI_CALL_WINDOW, AI_PILOT_COMPANY_IDS } from "./ai-agent/sarvam-rules";
+import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
+import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
 
@@ -153,20 +154,24 @@ export const addToAiQueue = createServerFn({ method: "POST" })
     if (!ids.length) throw new Error("AI calls are not switched on for these accounts.");
     let added = 0;
     const createdAt = new Date().toISOString();
-    for (const [position, id] of ids.entries()) {
-      const { error: e } = await db()
-        .from("ai_call_queue")
-        .insert({
-          client_id: caller.clientId,
-          portfolio_id: byId.get(id),
-          debtor_id: id,
-          requested_by: caller.agentId,
-          position,
-          created_at: createdAt,
-        });
-      if (!e) added++;
-      else if (e.code !== "23505") throw new Error("Could not add these accounts.");
-    }
+    const rows = ids.map((id, position) => ({
+      client_id: caller.clientId,
+      portfolio_id: byId.get(id),
+      debtor_id: id,
+      requested_by: caller.agentId,
+      position,
+      created_at: createdAt,
+    }));
+    // All at once; one by one only when some are already waiting.
+    const { error: all } = await db().from("ai_call_queue").insert(rows);
+    if (!all) added = rows.length;
+    else if (all.code !== "23505") throw new Error("Could not add these accounts.");
+    else
+      for (const row of rows) {
+        const { error: e } = await db().from("ai_call_queue").insert(row);
+        if (!e) added++;
+        else if (e.code !== "23505") throw new Error("Could not add these accounts.");
+      }
     return { added, alreadyWaiting: ids.length - added };
   });
 
