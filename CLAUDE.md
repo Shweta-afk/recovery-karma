@@ -815,6 +815,11 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   off) never say "you asked us". A call back due today may be made although they were spoken to today
   (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
   TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Left to a person (2026-12-18, after the first real calls).** `leaveToPeople` (`ai-agent/history.ts`) skips,
+  when its turn comes, anyone who paid on a settlement and anyone whose promise isn't due yet (unless they
+  asked for a call); the reason shows on the AI Queue row. A voicemail is saved as Voicemail, never a call
+  back (`isVoicemail`), and "wrong number" from someone who had said it was paid or settled goes to a person
+  as `wrong_number_unclear` instead of marking the number wrong. Agent v9 carries the matching wording.
 - The AI never rings a borrower somebody is on a call with (`callAccount`, open `telephony_calls` row).
 - **After an AI call (user, 2026-12-18; `migrations/20261218_ai_handoffs.sql`, live).** Borrower profile
   → **AI calls** tab (only when there are any): summary, outcome, full words + English. A settlement the

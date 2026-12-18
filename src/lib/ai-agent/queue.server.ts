@@ -19,7 +19,7 @@ import {
   type RunningCall,
 } from "./queue-rules";
 import { recordingsOf } from "./access.server";
-import { brokePromise, callbackDueNow, followUp, historyWords } from "./history";
+import { brokePromise, callbackDueNow, followUp, historyWords, leaveToPeople } from "./history";
 import { loadBorrowerHistory } from "./history.server";
 import { handoffReason } from "./handoff-rules";
 import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
@@ -184,6 +184,8 @@ async function callAccount(row: Waiting): Promise<string> {
     if (error) throw new Error("Could not check today's calls to them.");
     const enough = enoughForToday(calls, callbackDueNow(history, today, now));
     if (enough) throw new Error(enough);
+    const leave = leaveToPeople(history, today);
+    if (leave) throw new Error(leave);
   }
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
   input.history = historyWords(history, today, now);

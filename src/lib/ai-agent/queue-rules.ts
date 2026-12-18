@@ -100,7 +100,14 @@ export function enoughForToday(
 
 export interface AiCallLog {
   outcome:
-    "promised" | "settlement" | "callback" | "dispute" | "refused" | "wrong_number" | "no_answer";
+    | "promised"
+    | "settlement"
+    | "callback"
+    | "dispute"
+    | "refused"
+    | "wrong_number"
+    | "no_answer"
+    | "voicemail";
   reason: string | null;
   promiseAmount: number | null;
   promiseDate: string | null;
@@ -139,6 +146,7 @@ export function callLogFor(status: SarvamCallStatus, o: AiOutcome): AiCallLog | 
   });
   if (status === "busy") return { ...log, reason: "Busy" };
   if (status === "no_answer") return { ...log, reason: "Ringing" };
+  if (o.aiOutcome === "voicemail") return { ...log, outcome: "voicemail" };
   if (o.aiOutcome === "wrong_number") return { ...log, outcome: "wrong_number" };
   if (o.aiOutcome === "not_borrower") return callBack("Third Party Call Back");
   switch (o.outcome) {
@@ -153,7 +161,8 @@ export function callLogFor(status: SarvamCallStatus, o: AiOutcome): AiCallLog | 
     case "paid":
       return {
         ...callBack("Supervisor Follow Up"),
-        notes: `AI call. Says it is already paid: please check. ${said.join(" ")}`.trim(),
+        notes:
+          `AI call. Says it is already paid${o.aiOutcome === "wrong_number_unclear" ? ", then said wrong number" : ""}: please check. ${said.join(" ")}`.trim(),
       };
     case "callback":
       return callBack(

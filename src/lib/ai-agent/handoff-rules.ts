@@ -13,6 +13,8 @@ export function handoffReason(
 ): HandoffReason | null {
   if (status !== "connected") return null;
   if (o.aiOutcome === "wrong_number" || o.aiOutcome === "not_borrower") return null;
+  // Before settlement: "it is settled" also names one.
+  if (o.outcome === "paid") return "paid";
   if (
     o.outcome === "settlement" ||
     o.aiOutcome === "settlement_unclear" ||
@@ -20,7 +22,6 @@ export function handoffReason(
   )
     return "settlement";
   if (o.outcome === "dispute") return "dispute";
-  if (o.outcome === "paid") return "paid";
   if (o.callbackAt || o.aiOutcome === "transferred") return "callback";
   return null;
 }

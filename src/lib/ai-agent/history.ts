@@ -137,6 +137,30 @@ export function brokePromise(h: BorrowerHistory, today: string): boolean {
   return last?.state === "missed" && !h.payments.some((p) => paidOn(p) >= last.made);
 }
 
+/** Why this borrower is better rung by a person, or not yet, or null (2026-12-18: the AI asked for the
+ *  full amount from someone whose settlement payment we had recorded). */
+export function leaveToPeople(h: BorrowerHistory, today: string): string | null {
+  const talks = h.calls.filter((c) => !NO_TALK.has(c.outcome));
+  const isPaid = (c: HistoryCall) => c.outcome === "paid" || c.outcome === "partial_paid";
+  const settled = talks.findIndex(
+    (c) =>
+      c.outcome_reason === "Already Settled" ||
+      (isPaid(c) && /settl|\bstl\b/i.test(c.raw_notes ?? "")),
+  );
+  const asked = talks.findIndex((c) => c.outcome === "settlement");
+  const since = asked < 0 ? null : istDayKey(talks[asked].created_at);
+  const paidSince =
+    since !== null &&
+    (h.payments.some((p) => paidOn(p) >= since) || talks.slice(0, asked).some(isPaid));
+  if (settled >= 0 || paidSince) return "Paid on a settlement: a person should call.";
+
+  // Asked for something since: that call back or settlement is why we ring.
+  const last = promises(h, today)[0];
+  if (last?.state === "open" && last.due > today && !followUp(h, today, "23:59"))
+    return `Promised to pay by ${day(last.due)}: not due yet.`;
+  return null;
+}
+
 /** "16:30" as "4:30 pm"; nothing for a time we can't read. */
 function clockWords(t: string | null | undefined): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(t ?? "");

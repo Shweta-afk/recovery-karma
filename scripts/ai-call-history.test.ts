@@ -5,6 +5,7 @@ import {
   callbackDueNow,
   followUp,
   historyWords,
+  leaveToPeople,
   safeNote,
   type BorrowerHistory,
   type HistoryCall,
@@ -140,5 +141,37 @@ describe("calling again because the borrower asked", () => {
     expect(
       followUp({ ...due, payments: [pay("2026-12-16T06:00:00Z")] }, TODAY, "17:00"),
     ).toBeNull();
+  });
+});
+
+describe("who the AI leaves to a person", () => {
+  const settle = call({ outcome: "settlement", created_at: "2026-12-08T10:00:00Z" });
+  const paidNote = call({
+    outcome: "paid",
+    created_at: "2026-12-14T09:45:00Z",
+    raw_notes: "Customer paid the settlement amount 15k",
+  });
+  test("someone who paid on a settlement, from the payment, the call or the note", () => {
+    const said = "Paid on a settlement: a person should call.";
+    expect(leaveToPeople(h({ calls: [paidNote, settle] }), TODAY)).toBe(said);
+    expect(leaveToPeople(h({ calls: [paidNote] }), TODAY)).toBe(said);
+    const p = [pay("2026-12-14T06:00:00Z")];
+    expect(leaveToPeople(h({ calls: [settle], payments: p }), TODAY)).toBe(said);
+  });
+  test("asking for a settlement, or an ordinary payment, doesn't stop the call", () => {
+    const before = [pay("2026-12-01T06:00:00Z")];
+    expect(leaveToPeople(h({ calls: [settle], payments: before }), TODAY)).toBeNull();
+    expect(leaveToPeople(h({ calls: [call({ outcome: "paid" })] }), TODAY)).toBeNull();
+  });
+  test("a promise is left alone until its day, unless they asked for a call", () => {
+    const p = (promise_date: string) =>
+      call({ outcome: "promised", promise_amount: 500, promise_date });
+    expect(leaveToPeople(h({ calls: [p("2026-12-20")] }), TODAY)).toBe(
+      "Promised to pay by 20 December: not due yet.",
+    );
+    expect(leaveToPeople(h({ calls: [p(TODAY)] }), TODAY)).toBeNull();
+    expect(leaveToPeople(h({ calls: [p("2026-12-14")] }), TODAY)).toBeNull();
+    const asked = call({ outcome: "callback", outcome_reason: "Call Back", callback_date: TODAY });
+    expect(leaveToPeople(h({ calls: [asked, p("2026-12-20")] }), TODAY)).toBeNull();
   });
 });

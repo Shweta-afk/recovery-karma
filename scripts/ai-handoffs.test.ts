@@ -29,6 +29,8 @@ describe("who needs a person", () => {
     expect(handoffReason("connected", o({ callbackAt: "2026-12-19 10:00" }), [])).toBe("callback");
     expect(handoffReason("connected", o({ outcome: "dispute" }), [])).toBe("dispute");
     expect(handoffReason("connected", o({ outcome: "paid" }), [])).toBe("paid");
+    const done = [said("user", "The settlement has been paid.")];
+    expect(handoffReason("connected", o({ outcome: "paid" }), done)).toBe("paid");
     const other = o({ aiOutcome: "not_borrower", callbackAt: "2026-12-19 10:00" });
     expect(handoffReason("connected", other, [])).toBeNull();
     expect(handoffReason("no_answer", o({}), [])).toBeNull();

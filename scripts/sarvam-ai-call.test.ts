@@ -271,6 +271,41 @@ describe("webhook", () => {
     for (const t of [[agent], [agent, { role: "user", indic_text: " " }], null])
       expect(call(t)).toMatchObject({ outcome: "no_answer", aiOutcome: "no_conversation" });
   });
+  const said = (word: string, ...lines: string[]) =>
+    aiOutcome(
+      parseSarvamWebhook({
+        attempt_id: "a1",
+        status: "connected",
+        duration: 20,
+        final_agent_variables: { outcome: word },
+        interaction_transcript: [
+          { role: "agent", en_text: "Hello" },
+          ...lines.map((en_text) => ({ role: "user", en_text })),
+        ],
+      })!,
+      today,
+    );
+  test("a voicemail is nobody, whatever the AI called it", () => {
+    for (const t of [
+      "At the tone, please record your message. When you have finished recording, you may hang up.",
+      "Record your message. When you have finished recording, you may hang up.",
+    ])
+      expect(said("no_conversation", t)).toMatchObject({
+        outcome: "no_answer",
+        aiOutcome: "voicemail",
+        needsHuman: false,
+      });
+    expect(said("callback", "Yes, I'll record it, call later").aiOutcome).toBe("callback");
+  });
+  test("'wrong number' from someone who knew of the settlement is checked by a person", () => {
+    expect(
+      said("wrong_number", "Yes, tell me", "A settlement has been made.", "Wrong number."),
+    ).toMatchObject({ outcome: "paid", aiOutcome: "wrong_number_unclear", needsHuman: true });
+    expect(said("wrong_number", "Who? Wrong number.").aiOutcome).toBe("wrong_number");
+    expect(said("wrong_number", "I have not paid anything, wrong number").aiOutcome).toBe(
+      "wrong_number",
+    );
+  });
   test("an accepted first settlement offer always goes to a person to approve", () => {
     expect(
       aiOutcome(

@@ -3,6 +3,7 @@
 //
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
+import { isVoicemail, saidAlreadyPaid } from "./transcript";
 import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
@@ -310,6 +311,8 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     summary: (v.summary ?? "").slice(0, 1000),
   };
   if (r.status !== "connected") return { ...base, outcome: "no_answer" };
+  // Nobody was there, whatever the AI called it (two were saved as call backs, 2026-12-18).
+  if (isVoicemail(r.transcript)) return { ...base, outcome: "no_answer", aiOutcome: "voicemail" };
   // Kept whatever the outcome: the AI also agrees a time on a dispute, and with whoever picks up
   // when the borrower is out.
   const callbackAt = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.callback_time ?? "")
@@ -352,6 +355,10 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     case "transferred":
       return { ...base, outcome: "callback", callbackAt, needsHuman: true };
     case "wrong_number":
+      // Someone who knew about a payment or a settlement is not a wrong number: a person checks, and
+      // the number is not marked wrong (2026-12-18).
+      if (saidAlreadyPaid(r.transcript))
+        return { ...base, outcome: "paid", needsHuman: true, aiOutcome: "wrong_number_unclear" };
       return { ...base, outcome: "no_answer", needsHuman: true };
     case "not_borrower":
       return { ...base, outcome: "no_answer", callbackAt, needsHuman: true };

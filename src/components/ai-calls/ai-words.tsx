@@ -15,6 +15,8 @@ const RESULT: Record<string, string> = {
   not_borrower: "Someone else answered",
   wrong_number: "Wrong number",
   ended_early: "Cut off early",
+  voicemail: "Voicemail",
+  wrong_number_unclear: "Says paid, then wrong number",
   no_conversation: "Nothing said",
   requested: "Calling",
   placed: "Calling",
