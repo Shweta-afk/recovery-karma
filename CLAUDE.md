@@ -793,6 +793,22 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   in `scripts/ai-call-queue.test.ts`). Test portfolio: Axiotta "AI Calls Test", 5 made-up
   borrowers on pilot phones, now assigned to Priyanka N. Gaikwad. Superadmin test calls still
   belong to no borrower and write no call log.
+- **AI Queue = the Call Queue screen in AI mode, and the AI's work on every manager page (user,
+  2026-12-18).** `CallQueueContent` with `aiPortfolio` set: same filters, cards and columns, plus tick
+  boxes, "AI call N selected" (max 200, confirm says REAL or test) and today's results
+  (`ai-calls/ai-queue-panel.tsx`). Add a filter once and both tabs have it; never fork the screen again.
+  Its Disposition filter counts the AI's agent-less calls through `debtor_list`'s `p.with_ai`
+  (`migrations/20261218_debtor_list_ai_outcomes.sql`).
+  `AiQueueProvider` (`ai-calls/ai-live.tsx`, in `manager.tsx`) holds the one copy of the AI's state,
+  polling `getAiLive` every 3 s while the AI works, 20 s otherwise, never where AI calls are off. It
+  draws the bar (green = the borrower is talking), the pick-up alert, and the live window.
+- **Listening to and reading an AI call live.** Not SkyCRM's Listen: the manager's phone stays free. The
+  bridge records the call into three growing files and `infra/ai-bridge/samvadx-ai-audio` posts them
+  once a second to `/api/ai-agent/audio` (same `AI_BRIDGE_SECRET`); `ai-agent/live.server.ts` keeps them
+  in memory only, for the length of the call. Words come from Groq Whisper only while somebody is
+  watching; they are a rough live copy, never stored. The saved transcript is the record. Rules pure in
+  `ai-agent/live-rules.ts` (tested in `scripts/ai-live.test.ts`). No sound arriving = the window says so.
+- The AI never rings a borrower somebody is on a call with (`callAccount`, open `telephony_calls` row).
 - **After an AI call (user, 2026-12-18; `migrations/20261218_ai_handoffs.sql`, live).** Borrower profile
   → **AI calls** tab (only when there are any): summary, outcome, full words + English. A settlement the
   borrower accepted becomes a `settlement_requests` row (`ai_call_id`, no `requested_by`) for the manager

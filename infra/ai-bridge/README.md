@@ -44,6 +44,14 @@ refuses while the extension belongs to a person or the queue to a team.
 
 Undo: `sudo ./install.sh remove`, unset `AI_BRIDGE_*`, give queue 3106 back to UNI PC 2.
 
+## Live sound (2026-12-18)
+
+While a call is joined, `MixMonitor` writes three files in `/run/samvadx-ai` (both voices, the AI, the
+borrower) and `samvadx-ai-audio` sends what is new to SamvadX once a second, then deletes them. It
+never touches the call: if sending fails, only listening stops. Check with
+`ls /run/samvadx-ai` (three files during a call, empty between calls). To update the server, run
+`send-to-server.sh --update` with no AI call going on (it restarts Asterisk, not the agents' phones).
+
 ## If the test call fails
 
 `sudo tail -f /var/log/asterisk/messages` during the call, then:

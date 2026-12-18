@@ -70,6 +70,7 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<ListedDebtor | null>(null);
   const [sound, setSound] = useState<LiveSound | null>(null);
   const [windowOpen, setWindowOpen] = useState(false);
+  const told = useRef("");
 
   const openBorrower = useCallback((debtorId: string) => {
     void fetchDebtorRows({ ids: [debtorId], queue: true }, 0, 1)
@@ -87,21 +88,20 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
     }),
   );
 
-  const stopSound = useCallback(
-    () =>
-      setSound((s) => {
-        s?.close();
-        return null;
-      }),
-    [],
+  const stopSound = () => {
+    sound?.close();
+    setSound(null);
+  };
+  const openLive = useCallback(
+    (listen: boolean) => {
+      setWindowOpen(true);
+      if (told.current) toast.dismiss(`ai-${told.current}`);
+      if (listen && !sound) setSound(new LiveSound());
+    },
+    [sound],
   );
-  const openLive = useCallback((listen: boolean) => {
-    setWindowOpen(true);
-    if (listen) setSound((s) => s ?? new LiveSound());
-  }, []);
 
   // Told once per call, the moment the borrower picks up.
-  const told = useRef("");
   const call = queue.live;
   const talking = call?.phase === "talking";
   useEffect(() => {
@@ -179,7 +179,7 @@ export function AiLiveBar() {
       className={cn(
         "sticky top-0 z-30 mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-2.5 text-sm shadow-sm",
         talking
-          ? "border-success bg-[color-mix(in_oklch,var(--success)_16%,var(--card))]"
+          ? "border-success bg-[color-mix(in_oklab,var(--success)_16%,var(--card))]"
           : "border-border bg-card",
       )}
     >
@@ -320,7 +320,10 @@ function LiveWindow({
       clearTimeout(timer);
     };
   }, [callId, debtorId, sound]);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [lines.length]);
+  useEffect(() => {
+    // Braces matter: newer Chrome returns a promise here, which React would take for a clean-up.
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [lines.length]);
 
   const now = useNow(live);
   const age = live && call.answeredAt ? (now - Date.parse(call.answeredAt)) / 1000 : 0;

@@ -48,26 +48,27 @@ export function AiHandoffs({ refreshKey }: { refreshKey: string }) {
   };
 
   return (
-    <Card className="p-4">
+    <Card className={view.rows.length ? "p-4" : "px-4 py-2.5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Needs an agent ({view.rows.length})</h2>
+        <h2 className="text-sm font-semibold">Needs an agent ({view.rows.length})</h2>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={view.automatic} onCheckedChange={(on) => void setAutomatic(on)} />
           Give to the suggested agent automatically
         </label>
       </div>
-      <p className="mb-2 text-sm text-muted-foreground">
-        Borrowers who asked the AI for a settlement or a person. The agent gets the account, the
-        call back and a message.
-      </p>
-      <div className="divide-y divide-border">
-        {view.rows.map((r) => (
-          <Row key={r.id} row={r} onDone={load} />
-        ))}
-        {!view.rows.length && (
-          <p className="py-3 text-sm text-muted-foreground">Nobody is waiting.</p>
-        )}
-      </div>
+      {view.rows.length > 0 && (
+        <>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Borrowers who asked the AI for a settlement or a person. The agent gets the account, the
+            call back and a message.
+          </p>
+          <div className="divide-y divide-border">
+            {view.rows.map((r) => (
+              <Row key={r.id} row={r} onDone={load} />
+            ))}
+          </div>
+        </>
+      )}
     </Card>
   );
 }

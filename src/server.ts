@@ -5,7 +5,12 @@ import { renderErrorPage } from "./lib/error-page";
 import { CSP_REPORT_PATH, buildCspReportOnly, handleCspReport } from "./lib/csp";
 import { TELEPHONY_WEBHOOK_PATH, handleTelephonyWebhook } from "./lib/telephony/webhook-handler";
 import { AI_AGENT_WEBHOOK_PATH, handleAiAgentWebhook } from "./lib/ai-agent/webhook";
-import { AI_AUDIO_PATH, AI_BRIDGE_PATH, handleAiAudio, handleAiBridge } from "./lib/ai-agent/bridge";
+import {
+  AI_AUDIO_PATH,
+  AI_BRIDGE_PATH,
+  handleAiAudio,
+  handleAiBridge,
+} from "./lib/ai-agent/bridge";
 import { ARCHIVE_CRON_PATH, handleArchiveCron } from "./lib/archive-cron.server";
 import { APP_PING_BODY, APP_PING_PATH } from "./lib/company-address";
 import { SALES_LEAD_PATH, handleSalesLead } from "./lib/sales-lead-endpoint.server";

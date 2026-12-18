@@ -1907,51 +1907,53 @@ export function CallQueueContent({
         })()}
 
         {/* Currently ringing — sits directly above the queue */}
-        <div className="mt-3 flex items-center gap-3 rounded-xl border border-blue-400/25 bg-blue-500/5 px-4 py-2.5">
-          <span className="h-3 w-3 rounded-full bg-blue-400 animate-pulse flex-shrink-0" />
-          <span className="text-sm font-semibold text-blue-500">
-            Currently Ringing:{" "}
-            {dialer.running ? dialer.legs.filter((c) => c.status === "ringing").length : 0}
-          </span>
-          <span className="text-xs text-muted-foreground">outbound calls active right now</span>
-          {/* Who is ringing — each name opens that borrower's profile. */}
-          {dialer.running && (
-            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              {dialer.legs
-                .filter((c) => c.status === "ringing")
-                .map((c) => {
-                  const debtor = findQueueDebtor(c.loanId);
-                  return debtor ? (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setProfileDebtor(debtor)}
-                      title="Open this borrower's profile"
-                      className="rounded-full border border-blue-400/30 bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
-                    >
-                      {debtor.name}
-                    </button>
-                  ) : (
-                    <span
-                      key={c.id}
-                      className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                    >
-                      {c.debtor}
-                    </span>
-                  );
-                })}
-            </div>
-          )}
-          {prodFilter !== "all" && (
-            <button
-              type="button"
-              onClick={() => setProdFilter("all")}
-              className="ml-auto text-xs text-primary hover:underline"
-            >
-              Clear filter ({prodFilter === "productive" ? "Productive" : "Non-Productive"}) ×
-            </button>
-          )}
-        </div>
+        {!aiMode && (
+          <div className="mt-3 flex items-center gap-3 rounded-xl border border-blue-400/25 bg-blue-500/5 px-4 py-2.5">
+            <span className="h-3 w-3 rounded-full bg-blue-400 animate-pulse flex-shrink-0" />
+            <span className="text-sm font-semibold text-blue-500">
+              Currently Ringing:{" "}
+              {dialer.running ? dialer.legs.filter((c) => c.status === "ringing").length : 0}
+            </span>
+            <span className="text-xs text-muted-foreground">outbound calls active right now</span>
+            {/* Who is ringing — each name opens that borrower's profile. */}
+            {dialer.running && (
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                {dialer.legs
+                  .filter((c) => c.status === "ringing")
+                  .map((c) => {
+                    const debtor = findQueueDebtor(c.loanId);
+                    return debtor ? (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setProfileDebtor(debtor)}
+                        title="Open this borrower's profile"
+                        className="rounded-full border border-blue-400/30 bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
+                      >
+                        {debtor.name}
+                      </button>
+                    ) : (
+                      <span
+                        key={c.id}
+                        className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                      >
+                        {c.debtor}
+                      </span>
+                    );
+                  })}
+              </div>
+            )}
+            {prodFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setProdFilter("all")}
+                className="ml-auto text-xs text-primary hover:underline"
+              >
+                Clear filter ({prodFilter === "productive" ? "Productive" : "Non-Productive"}) ×
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Status filter pills — never wraps; the pills scroll horizontally on their own so
             they always stay on one line. The overflow-x-auto that does that lives on THIS
@@ -2833,9 +2835,9 @@ function QueueRow({
           "sticky left-0 z-10 w-[190px] max-w-[190px] overflow-hidden shadow-[1px_0_0_0_var(--border)]",
           onPick && "w-[230px] max-w-[230px]",
           aiTalking
-            ? "bg-[color-mix(in_oklch,var(--success)_18%,var(--card))]"
+            ? "bg-[color-mix(in_oklab,var(--success)_18%,var(--card))]"
             : loggedOutcome
-              ? "bg-[color-mix(in_oklch,var(--success)_5%,var(--card))]"
+              ? "bg-[color-mix(in_oklab,var(--success)_5%,var(--card))]"
               : "bg-card",
         )}
       >
@@ -2953,7 +2955,7 @@ function QueueRow({
       <TableCell
         className={cn(
           "sticky right-0 z-10 shadow-[-1px_0_0_0_var(--border)]",
-          loggedOutcome ? "bg-[color-mix(in_oklch,var(--success)_5%,var(--card))]" : "bg-card",
+          loggedOutcome ? "bg-[color-mix(in_oklab,var(--success)_5%,var(--card))]" : "bg-card",
         )}
       >
         <div className="flex items-center justify-end gap-1">

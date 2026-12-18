@@ -25,7 +25,8 @@ export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
   const { queue } = useAiWork();
   if (!item) return null;
   if (item.status === "calling") {
-    const talking = queue.live?.debtorId === item.debtorId && queue.live.phase === "talking";
+    const phase = queue.live?.debtorId === item.debtorId ? queue.live.phase : null;
+    const talking = phase === "talking";
     return (
       <span
         className={cn(
@@ -36,7 +37,7 @@ export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
         )}
       >
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
-        {talking ? "AI talking now" : "AI ringing"}
+        {talking ? "AI talking now" : phase === "saving" ? "AI: saving result" : "AI ringing"}
       </span>
     );
   }
@@ -137,7 +138,7 @@ export function AiProgress({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
           <Card key={t.label}>
-            <CardContent className="p-4">
+            <CardContent className="px-4 py-3">
               <div className={cn("text-xl font-bold tabular-nums", t.cls)}>{t.value}</div>
               <div className="mt-0.5 text-xs font-medium">{t.label}</div>
               <div className="text-[11px] text-muted-foreground">{t.sub}</div>
@@ -191,7 +192,7 @@ export function AiProgress({
                   );
                 })}
               </div>
-              <div className="max-h-64 divide-y divide-border overflow-y-auto border-t border-border">
+              <div className="max-h-40 divide-y divide-border overflow-y-auto border-t border-border">
                 {shown.map((i) => (
                   <button
                     key={i.id}
