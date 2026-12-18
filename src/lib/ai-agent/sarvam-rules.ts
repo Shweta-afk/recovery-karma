@@ -3,7 +3,7 @@
 //
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
-import { isVoicemail, saidAlreadyPaid } from "./transcript";
+import { isVoicemail, onlyCallScreening, saidAlreadyPaid } from "./transcript";
 import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
@@ -313,6 +313,14 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
   if (r.status !== "connected") return { ...base, outcome: "no_answer" };
   // Nobody was there, whatever the AI called it (two were saved as call backs, 2026-12-18).
   if (isVoicemail(r.transcript)) return { ...base, outcome: "no_answer", aiOutcome: "voicemail" };
+  // "Please stay on the line" was the phone talking, not a borrower asking for a call back.
+  if (onlyCallScreening(r.transcript))
+    return {
+      ...base,
+      outcome: "no_answer",
+      aiOutcome: "call_screening",
+      summary: "The phone's automatic call screening answered. Nobody came on the line.",
+    };
   // Kept whatever the outcome: the AI also agrees a time on a dispute, and with whoever picks up
   // when the borrower is out.
   const callbackAt = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.callback_time ?? "")

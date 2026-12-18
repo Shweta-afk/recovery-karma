@@ -297,6 +297,24 @@ describe("webhook", () => {
       });
     expect(said("callback", "Yes, I'll record it, call later").aiOutcome).toBe("callback");
   });
+  test("a phone's call screening is nobody, until a person comes on", () => {
+    const stay = "Thanks. Please stay on the line.";
+    const ask =
+      "Hi, if you record your name and reason for calling, I'll see if this person is available.";
+    for (const lines of [[stay], [ask, stay]])
+      expect(said("callback", ...lines)).toMatchObject({
+        outcome: "no_answer",
+        aiOutcome: "call_screening",
+        needsHuman: false,
+      });
+    expect(said("no_conversation", stay, "Hello, who is this?").aiOutcome).toBe("ended_early");
+    expect(said("callback", ask, "Yes, call me at four").aiOutcome).toBe("callback");
+    expect(said("callback", stay, "At the tone, please record your message").aiOutcome).toBe(
+      "voicemail",
+    );
+    // A person asking to hold is not a machine.
+    expect(said("no_conversation", "Please hold on one minute").aiOutcome).toBe("ended_early");
+  });
   test("'wrong number' from someone who knew of the settlement is checked by a person", () => {
     expect(
       said("wrong_number", "Yes, tell me", "A settlement has been made.", "Wrong number."),

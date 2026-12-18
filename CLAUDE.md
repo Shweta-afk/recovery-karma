@@ -815,6 +815,9 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   off) never say "you asked us". A call back due today may be made although they were spoken to today
   (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
   TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Call screening (2026-12-19).** A phone's own assistant ("Thanks. Please stay on the line.") is not
+  a person: `onlyCallScreening` (transcript.ts) → `call_screening`, no answer, no call back. Agent
+  version 10 tells it who is calling and waits for the person.
 - **Four groups for a finished AI call (2026-12-18):** Conversation / Picked up, no conversation /
   Voicemail / No answer (`aiCallGroup`, live-rules.ts). Every AI screen counts and filters by it; never
   add a plain "picked up" number, which mixed voicemails and hang-ups with conversations. Read

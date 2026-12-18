@@ -152,6 +152,7 @@ export const NO_TALK = new Set([
   "wrong_number",
   "ended_early",
   "no_conversation",
+  "call_screening",
   "no_answer",
   "voicemail",
 ]);

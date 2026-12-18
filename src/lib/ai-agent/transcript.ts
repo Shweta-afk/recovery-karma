@@ -35,7 +35,18 @@ const VOICEMAIL =
 
 /** A voicemail or a recorded announcement picked up, not a person. */
 export function isVoicemail(raw: unknown): boolean {
-  return VOICEMAIL.test(personSaid(raw)[0] ?? "");
+  return VOICEMAIL.test(personSaid(raw).find((t) => !SCREENING.test(t)) ?? "");
+}
+
+/** What a phone's automatic call screening says before it rings the person: the iPhone's and
+ *  Google's words, and any assistant that asks for a name and a reason. */
+const SCREENING =
+  /record your name|(say|state) your name and (why|the reason)|reason for (calling|your call)|(call )?screening (service|assistant)|see if (this|the) person is available|thank(s| you)[.,!]? please stay on the line/i;
+
+/** The phone's call screening answered and no person ever came on the line. */
+export function onlyCallScreening(raw: unknown): boolean {
+  const said = personSaid(raw);
+  return said.length > 0 && said.every((t) => SCREENING.test(t));
 }
 
 /** They said it is paid or settled already. Only asking for a settlement doesn't count. */

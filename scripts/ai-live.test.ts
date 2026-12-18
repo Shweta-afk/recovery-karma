@@ -143,6 +143,7 @@ test("a picked-up call always says why it came to nothing", () => {
 test("a finished call is in exactly one of four groups", () => {
   expect(aiCallGroup(false, "no_answer")).toBe("no_answer");
   expect(aiCallGroup(true, "no_conversation")).toBe("no_talk");
+  expect(aiCallGroup(true, "call_screening")).toBe("no_talk");
   expect(aiCallGroup(true, null)).toBe("no_talk");
   expect(aiCallGroup(true, "not_borrower")).toBe("no_talk");
   expect(aiCallGroup(true, "voicemail")).toBe("voicemail");
