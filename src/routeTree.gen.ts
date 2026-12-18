@@ -23,7 +23,6 @@ import { Route as SuperadminRouteImport } from './routes/superadmin'
 import { Route as SuperadminSetupRouteImport } from './routes/superadmin-setup'
 import { Route as WebphoneTestRouteImport } from './routes/webphone-test'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as AdminAiCallsRouteImport } from './routes/admin.ai-calls'
 import { Route as AdminArchiveRouteImport } from './routes/admin.archive'
 import { Route as AdminBillingRouteImport } from './routes/admin.billing'
 import { Route as AdminContractsRouteImport } from './routes/admin.contracts'
@@ -57,6 +56,7 @@ import { Route as DashboardSettingsRouteImport } from './routes/dashboard.settin
 import { Route as DemoFeedbackTokenRouteImport } from './routes/demo-feedback.$token'
 import { Route as ManagerIndexRouteImport } from './routes/manager.index'
 import { Route as ManagerActivityRouteImport } from './routes/manager.activity'
+import { Route as ManagerAiCallsRouteImport } from './routes/manager.ai-calls'
 import { Route as ManagerAuditRouteImport } from './routes/manager.audit'
 import { Route as ManagerFeedbackFileRouteImport } from './routes/manager.feedback-file'
 import { Route as ManagerIncomingCallsRouteImport } from './routes/manager.incoming-calls'
@@ -162,11 +162,6 @@ const WebphoneTestRoute = WebphoneTestRouteImport.update({
 const AdminIndexRoute = AdminIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AdminRoute,
-} as any)
-const AdminAiCallsRoute = AdminAiCallsRouteImport.update({
-  id: '/ai-calls',
-  path: '/ai-calls',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminArchiveRoute = AdminArchiveRouteImport.update({
@@ -332,6 +327,11 @@ const ManagerIndexRoute = ManagerIndexRouteImport.update({
 const ManagerActivityRoute = ManagerActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => ManagerRoute,
+} as any)
+const ManagerAiCallsRoute = ManagerAiCallsRouteImport.update({
+  id: '/ai-calls',
+  path: '/ai-calls',
   getParentRoute: () => ManagerRoute,
 } as any)
 const ManagerAuditRoute = ManagerAuditRouteImport.update({
@@ -531,7 +531,6 @@ export interface FileRoutesByFullPath {
   '/superadmin': typeof SuperadminRouteWithChildren
   '/superadmin-setup': typeof SuperadminSetupRoute
   '/webphone-test': typeof WebphoneTestRoute
-  '/admin/ai-calls': typeof AdminAiCallsRoute
   '/admin/archive': typeof AdminArchiveRoute
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
@@ -562,6 +561,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -611,7 +611,6 @@ export interface FileRoutesByTo {
   '/setup-confirm': typeof SetupConfirmRoute
   '/superadmin-setup': typeof SuperadminSetupRoute
   '/webphone-test': typeof WebphoneTestRoute
-  '/admin/ai-calls': typeof AdminAiCallsRoute
   '/admin/archive': typeof AdminArchiveRoute
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
@@ -642,6 +641,7 @@ export interface FileRoutesByTo {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -698,7 +698,6 @@ export interface FileRoutesById {
   '/superadmin': typeof SuperadminRouteWithChildren
   '/superadmin-setup': typeof SuperadminSetupRoute
   '/webphone-test': typeof WebphoneTestRoute
-  '/admin/ai-calls': typeof AdminAiCallsRoute
   '/admin/archive': typeof AdminArchiveRoute
   '/admin/billing': typeof AdminBillingRoute
   '/admin/contracts': typeof AdminContractsRoute
@@ -729,6 +728,7 @@ export interface FileRoutesById {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -786,7 +786,6 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/superadmin-setup'
     | '/webphone-test'
-    | '/admin/ai-calls'
     | '/admin/archive'
     | '/admin/billing'
     | '/admin/contracts'
@@ -817,6 +816,7 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -866,7 +866,6 @@ export interface FileRouteTypes {
     | '/setup-confirm'
     | '/superadmin-setup'
     | '/webphone-test'
-    | '/admin/ai-calls'
     | '/admin/archive'
     | '/admin/billing'
     | '/admin/contracts'
@@ -897,6 +896,7 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -952,7 +952,6 @@ export interface FileRouteTypes {
     | '/superadmin'
     | '/superadmin-setup'
     | '/webphone-test'
-    | '/admin/ai-calls'
     | '/admin/archive'
     | '/admin/billing'
     | '/admin/contracts'
@@ -983,6 +982,7 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -1141,13 +1141,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
-      parentRoute: typeof AdminRoute
-    }
-    '/admin/ai-calls': {
-      id: '/admin/ai-calls'
-      path: '/ai-calls'
-      fullPath: '/admin/ai-calls'
-      preLoaderRoute: typeof AdminAiCallsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/archive': {
@@ -1379,6 +1372,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/manager/activity'
       preLoaderRoute: typeof ManagerActivityRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/manager/ai-calls': {
+      id: '/manager/ai-calls'
+      path: '/ai-calls'
+      fullPath: '/manager/ai-calls'
+      preLoaderRoute: typeof ManagerAiCallsRouteImport
       parentRoute: typeof ManagerRoute
     }
     '/manager/audit': {
@@ -1637,7 +1637,6 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
-  AdminAiCallsRoute: typeof AdminAiCallsRoute
   AdminArchiveRoute: typeof AdminArchiveRoute
   AdminBillingRoute: typeof AdminBillingRoute
   AdminContractsRoute: typeof AdminContractsRoute
@@ -1658,7 +1657,6 @@ interface AdminRouteChildren {
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
-  AdminAiCallsRoute: AdminAiCallsRoute,
   AdminArchiveRoute: AdminArchiveRoute,
   AdminBillingRoute: AdminBillingRoute,
   AdminContractsRoute: AdminContractsRoute,
@@ -1729,6 +1727,7 @@ const DashboardRouteWithChildren = DashboardRoute._addFileChildren(
 
 interface ManagerRouteChildren {
   ManagerActivityRoute: typeof ManagerActivityRoute
+  ManagerAiCallsRoute: typeof ManagerAiCallsRoute
   ManagerAuditRoute: typeof ManagerAuditRoute
   ManagerFeedbackFileRoute: typeof ManagerFeedbackFileRoute
   ManagerIncomingCallsRoute: typeof ManagerIncomingCallsRoute
@@ -1744,6 +1743,7 @@ interface ManagerRouteChildren {
 
 const ManagerRouteChildren: ManagerRouteChildren = {
   ManagerActivityRoute: ManagerActivityRoute,
+  ManagerAiCallsRoute: ManagerAiCallsRoute,
   ManagerAuditRoute: ManagerAuditRoute,
   ManagerFeedbackFileRoute: ManagerFeedbackFileRoute,
   ManagerIncomingCallsRoute: ManagerIncomingCallsRoute,

@@ -71,6 +71,8 @@ const agentItems = [
 const managerItems = [
   { title: "Dashboard", url: "/manager", icon: BarChart3 },
   { title: "Call Queue", url: "/manager/queue", icon: PhoneCall },
+  // Only the manager of the AI test portfolio (features.aiCalls).
+  { title: "AI Calls", url: "/manager/ai-calls", icon: Bot },
   { title: "Live Calls", url: "/manager/live-calls", icon: RadioTower },
   { title: "Incoming Calls", url: "/manager/incoming-calls", icon: PhoneIncoming },
   { title: "Number Usage", url: "/manager/number-usage", icon: Hash },
@@ -96,8 +98,6 @@ const adminItems = [
   { title: "Overview", url: "/admin", icon: LayoutDashboard },
   { title: "Live Calls", url: "/admin/live-calls", icon: RadioTower },
   { title: "Incoming Calls", url: "/admin/incoming-calls", icon: PhoneIncoming },
-  // Pilot company only (features.aiCalls).
-  { title: "AI Calls", url: "/admin/ai-calls", icon: Bot },
   { title: "Number Usage", url: "/admin/number-usage", icon: Hash },
   { title: "Users", url: "/admin/users", icon: UserCog },
   { title: "Teams", url: "/admin/teams", icon: Users },
@@ -164,7 +164,7 @@ export function AppSidebar({ role }: { role: Role }) {
   const features = useCompanyFeatures();
   const showItem = (item: { url: string }) =>
     (!item.url.endsWith("/mis") || features.misReports) &&
-    (item.url !== "/admin/ai-calls" || features.aiCalls);
+    (item.url !== "/manager/ai-calls" || features.aiCalls);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isActive = (url: string) =>

@@ -3,11 +3,11 @@ export interface CompanyFeatures {
   misReports: boolean;
   /** "Email a report", recipient lists and scheduled MIS emails. */
   reportEmails: boolean;
-  /** Admin → AI Calls (pilot company only, AI_PILOT_COMPANY_IDS). */
+  /** Manager → AI Calls: the signed-in person manages the AI test portfolio. */
   aiCalls: boolean;
 }
 
-/** The switches a superadmin sets (aiCalls isn't one: the pilot company is fixed in the code). */
+/** The switches a superadmin sets (aiCalls isn't one: it follows the AI test portfolio's manager). */
 export type FeatureKey = "misReports" | "reportEmails";
 
 export const NO_FEATURES: CompanyFeatures = {

@@ -767,16 +767,20 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   `ai_calls.language` (`migrations/20261216_ai_calls_all_languages.sql`, live); a test pins it.
 - **Agent v3 (user, 2026-12-16):** "Shraddha", voice Simran; what it may say and why is in
   `docs/AI_AGENT_INSTRUCTIONS.md`. Live calls use the version in `SARVAM_APP_VERSION` (Railway).
-- **Admin → AI Calls (2026-12-17, Axiotta's admins only; `features.aiCalls`, `AI_PILOT_COMPANY_IDS` in
-  `ai-agent/pilot.ts`).** The admin pastes our own team's phones (`parseTestPeople`); each becomes a
-  made-up borrower in the AI test portfolio and a row in server-only `ai_test_numbers`
-  (`migrations/20261217_ai_test_people.sql`, live), which the pilot check reads beside
-  `SARVAM_PILOT_NUMBERS` (`aiNumbers`). A phone that is on a real borrower is refused. The page shows
-  free lines, numbers, each call's words, and a Good / Needs fixing mark with a note
-  (`ai_calls.review`): read those notes before changing the agent's instructions. A portfolio with
-  its own calling numbers uses them for AI calls (the test one has Axiotta's 30 Call Queue numbers).
-  Missed promises on a test portfolio alert nobody. One AI call at a time is the limit of one
-  extension (8612), not of lines or numbers; the voice service's basic plan allows 4 at once.
+- **Manager → AI Calls (user, 2026-12-18: on a manager's page, not admin's).** Only the manager whose
+  id is `portfolios.manager_id` of the AI test portfolio sees it (`managesAiCalls` / `testPortfolio`,
+  `features.aiCalls`): Priyanka N. Gaikwad. To move it, change that `manager_id` and the test
+  borrowers' `assigned_agent_id`. She pastes our own team's phones (`parseTestPeople`); each becomes a
+  made-up borrower assigned to her (so it is also in Call Queue → My accounts, with the AI buttons)
+  and a row in server-only `ai_test_numbers` (`migrations/20261217_ai_test_people.sql`, live), which
+  the pilot check reads beside `SARVAM_PILOT_NUMBERS` (`aiNumbers`). A phone on a real borrower is
+  refused. The page shows free lines, numbers, each call's words, and a Good / Needs fixing mark with
+  a note (`ai_calls.review`): read those notes before changing the agent's instructions. A portfolio
+  with its own calling numbers uses them for AI calls (the test one has Axiotta's 30 Call Queue
+  numbers). Test portfolios (`ai_call_portfolios.is_test`) raise no missed-promise alerts and are left
+  out of the Manager Scorecard (`20261218_scorecard_skips_ai_tests.sql`, live); keep `team_id` NULL,
+  or they enter Collection MIS. One AI call at a time is the limit of one extension (8612), not of
+  lines or numbers; the voice service's basic plan allows 4 at once.
 - **AI calls from Call Queue (2026-12-16).** "AI" on a row / "AI Calls" above the list (first 20 of
   the filtered list) show only for portfolios in server-only `ai_call_portfolios` (insert a row by
   hand; `bank_name` = the bank the AI says). Accounts wait in `ai_call_queue` and
@@ -787,7 +791,7 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   never a payment; a settlement is only noted as needing approval. The AI is told the file's
   `Amount Due`, `Due Date`, `POS`, `Settlement Offer`, `Language` columns (`queue-rules.ts`, tested
   in `scripts/ai-call-queue.test.ts`). Test portfolio: Axiotta "AI Calls Test", 5 made-up
-  borrowers on pilot phones, assigned to the admin Saurabh Yadav. Superadmin test calls still
+  borrowers on pilot phones, now assigned to Priyanka N. Gaikwad. Superadmin test calls still
   belong to no borrower and write no call log.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).

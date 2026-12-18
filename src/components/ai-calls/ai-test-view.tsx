@@ -1,4 +1,4 @@
-// Admin → AI Calls (pilot, 2026-12-17): our own team's phones with made-up loans, the AI ringing
+// Manager → AI Calls (pilot, 2026-12-18): our own team's phones with made-up loans, the AI ringing
 // them one at a time, and each call's words to read and mark. Server: ai-test-actions.server.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotMessageSquare, Loader2, Trash2 } from "lucide-react";
@@ -96,11 +96,7 @@ export function AiTestView() {
       <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
     );
   if (view === null)
-    return (
-      <p className="text-sm text-muted-foreground">
-        AI calls are not switched on for your company.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">AI calls are not switched on for you.</p>;
 
   const list = parseTestPeople(text);
   const waiting = new Set(
@@ -186,7 +182,6 @@ export function AiTestView() {
           onChange={(e) => setText(e.target.value)}
           placeholder="Name, 10-digit number, Marathi"
           aria-label="People to add"
-          disabled={!view.portfolioReady}
         />
         {list.problems.length > 0 && (
           <ul className="text-xs text-destructive">
@@ -195,17 +190,10 @@ export function AiTestView() {
             ))}
           </ul>
         )}
-        <Button
-          size="sm"
-          onClick={() => void add()}
-          disabled={busy || !list.people.length || !view.portfolioReady}
-        >
+        <Button size="sm" onClick={() => void add()} disabled={busy || !list.people.length}>
           {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
           Add {list.people.length || ""} {list.people.length === 1 ? "person" : "people"}
         </Button>
-        {!view.portfolioReady && (
-          <p className="text-xs text-destructive">The test portfolio is closed.</p>
-        )}
       </Card>
 
       <Card className="p-4">

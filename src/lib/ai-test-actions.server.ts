@@ -1,12 +1,11 @@
-// Admin → AI Calls (pilot, 2026-12-17): the pilot company's admin keeps the list of our own team's
-// phones, sees how many lines and numbers are free, and reads and marks each AI call. Every other
-// company is answered "off" and never sees the page in the menu.
+// Manager → AI Calls (pilot, 2026-12-18): the AI test portfolio's manager keeps the list of our own team's
+// phones, sees how many lines and numbers are free, and reads and marks each AI call. Everyone
+// else is answered "off" and never sees the page in the menu.
 import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
 import { todayIstKey } from "./date-filter";
-import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
 import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
 import { madeUpLoan, TEST_PEOPLE_MAX } from "./ai-agent/test-people";
 import { testPortfolio } from "./ai-agent/test-people.server";
@@ -15,15 +14,19 @@ import { channelsFor, loadCompanyDids, loadTelephonySettings } from "./telephony
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
 
-async function pilotAdmin(token: string): Promise<(VerifiedCaller & { agentId: string }) | null> {
+type TestManager = VerifiedCaller & { agentId: string; portfolioId: string };
+
+/** The manager who owns the AI test portfolio; null for everyone else. */
+async function testManager(token: string): Promise<TestManager | null> {
   const c = await verifyCaller(token);
-  if (!c?.agentId || c.role !== "admin" || !AI_PILOT_COMPANY_IDS.has(c.clientId)) return null;
-  return { ...c, agentId: c.agentId };
+  if (!c?.agentId || c.role !== "manager") return null;
+  const pf = await testPortfolio(c.clientId, c.agentId);
+  return pf && { ...c, agentId: c.agentId, portfolioId: pf.id };
 }
 
-async function requirePilotAdmin(token: string) {
-  const c = await pilotAdmin(token);
-  if (!c) throw new Error("AI calls are not switched on for your company.");
+async function requireTestManager(token: string): Promise<TestManager> {
+  const c = await testManager(token);
+  if (!c) throw new Error("AI calls are not switched on for you.");
   return c;
 }
 
@@ -56,7 +59,6 @@ export interface AiTestCall {
 }
 
 export interface AiTestView {
-  portfolioReady: boolean;
   people: AiTestPersonRow[];
   calls: AiTestCall[];
   lines: { limit: number | null; free: number };
@@ -81,49 +83,48 @@ function transcriptLines(raw: unknown): AiTranscriptLine[] {
   });
 }
 
-/** null for everyone but the pilot company's admins. */
+/** null for everyone but the manager of the AI test portfolio. */
 export const getAiTestView = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
   .handler(async ({ data }): Promise<AiTestView | null> => {
-    const c = await pilotAdmin(data.accessToken);
+    const c = await testManager(data.accessToken);
     if (!c) return null;
-    const pf = await testPortfolio(c.clientId);
     const settings = await loadTelephonySettings(c.clientId);
     const dayStart = new Date(`${todayIstKey()}T00:00:00+05:30`).toISOString();
     const [people, calls, today, lines, dids, chosen] = await Promise.all([
-      pf
-        ? db()
-            .from("debtors")
-            .select("id, name, phone_primary, extra")
-            .eq("portfolio_id", pf.id)
-            .eq("status", "active")
-            .order("loan_reference", { ascending: true })
-            .limit(TEST_PEOPLE_MAX)
-        : { data: [], error: null },
+      db()
+        .from("debtors")
+        .select("id, name, phone_primary, extra")
+        .eq("portfolio_id", c.portfolioId)
+        .eq("status", "active")
+        .order("loan_reference", { ascending: true })
+        .limit(TEST_PEOPLE_MAX),
       db()
         .from("ai_calls")
         .select(
           "id, created_at, variables, status, outcome, ai_outcome, duration_seconds, summary, transcript, review, review_note, debtors(name)",
         )
         .eq("client_id", c.clientId)
+        // Not the superadmin page's own test calls: those belong to no borrower.
+        .not("debtor_id", "is", null)
         .order("created_at", { ascending: false })
         .limit(50),
       db()
         .from("ai_calls")
         .select("status, billed_minutes")
         .eq("client_id", c.clientId)
+        .not("debtor_id", "is", null)
         .gte("created_at", dayStart)
         .limit(1000),
       channelsFor(c.clientId, settings),
       loadCompanyDids(c.clientId),
-      pf ? db().from("portfolio_dids").select("did_id").eq("portfolio_id", pf.id) : { data: [] },
+      db().from("portfolio_dids").select("did_id").eq("portfolio_id", c.portfolioId),
     ]);
     if (people.error || calls.error || today.error)
       throw new Error("Could not load the AI calls. Please try again.");
     const rows = (today.data ?? []) as { status: string; billed_minutes: number | null }[];
     const manual = dids.filter((d) => d.manual && !d.rotation).length;
     return {
-      portfolioReady: !!pf,
       people: (
         (people.data ?? []) as {
           id: string;
@@ -203,15 +204,13 @@ export const addAiTestPeople = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }): Promise<{ added: number; refused: string[] }> => {
-    const c = await requirePilotAdmin(data.accessToken);
+    const c = await requireTestManager(data.accessToken);
     enforceRateLimit(`ai-test-people:${c.authUserId}`, 20, 60_000);
-    const pf = await testPortfolio(c.clientId);
-    if (!pf) throw new Error("The AI test portfolio is closed. Ask SamvadX to open one.");
     const phones = [...new Set(data.people.map((p) => p.phone))];
     const [real, have, all] = await Promise.all([
-      realBorrowerPhones(c.clientId, pf.id, phones),
+      realBorrowerPhones(c.clientId, c.portfolioId, phones),
       db().from("ai_test_numbers").select("phone").eq("client_id", c.clientId).in("phone", phones),
-      db().from("debtors").select("id, status").eq("portfolio_id", pf.id).limit(5000),
+      db().from("debtors").select("id, status").eq("portfolio_id", c.portfolioId).limit(5000),
     ]);
     if (have.error || all.error) throw new Error("Could not check these phones. Please try again.");
     const already = new Set((have.data as { phone: string }[]).map((r) => r.phone));
@@ -237,7 +236,7 @@ export const addAiTestPeople = createServerFn({ method: "POST" })
         fresh.map((p, i) => ({
           ...madeUpLoan(existing.length + i, p, today),
           client_id: c.clientId,
-          portfolio_id: pf.id,
+          portfolio_id: c.portfolioId,
           assigned_agent_id: c.agentId,
         })),
       )
@@ -267,7 +266,7 @@ export const addAiTestPeople = createServerFn({ method: "POST" })
     await db()
       .from("portfolios")
       .update({ total_accounts: active + fresh.length })
-      .eq("id", pf.id);
+      .eq("id", c.portfolioId);
     return { added: fresh.length, refused };
   });
 
@@ -302,14 +301,12 @@ export const removeAiTestPerson = createServerFn({ method: "POST" })
     z.object({ accessToken: tokenSchema, debtorId: idSchema }).parse(d),
   )
   .handler(async ({ data }) => {
-    const c = await requirePilotAdmin(data.accessToken);
-    const pf = await testPortfolio(c.clientId);
-    if (!pf) throw new Error("The AI test portfolio is closed.");
+    const c = await requireTestManager(data.accessToken);
     const { data: d, error } = await db()
       .from("debtors")
       .update({ status: "removed" })
       .eq("id", data.debtorId)
-      .eq("portfolio_id", pf.id)
+      .eq("portfolio_id", c.portfolioId)
       .eq("client_id", c.clientId)
       .select("id");
     if (error || !d?.length) throw new Error("Could not remove this person.");
@@ -341,7 +338,7 @@ export const reviewAiCall = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ data }) => {
-    const c = await requirePilotAdmin(data.accessToken);
+    const c = await requireTestManager(data.accessToken);
     const { data: rows, error } = await db()
       .from("ai_calls")
       .update({
