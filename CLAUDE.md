@@ -771,18 +771,18 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   id is `portfolios.manager_id` of the AI test portfolio sees it (`managesAiCalls` / `testPortfolio`,
   `features.aiCalls`): Priyanka N. Gaikwad. To move it, change that `manager_id` and the test
   borrowers' `assigned_agent_id`. She pastes our own team's phones (`parseTestPeople`); each becomes a
-  made-up borrower assigned to her (so it is also in Call Queue → My accounts, with the AI buttons)
+  made-up borrower assigned to her (shown in Call Queue → AI Queue)
   and a row in server-only `ai_test_numbers` (`migrations/20261217_ai_test_people.sql`, live), which
   the pilot check reads beside `SARVAM_PILOT_NUMBERS` (`aiNumbers`). A phone on a real borrower is
-  refused. The page shows free lines, numbers, each call's words, and a Good / Needs fixing mark with
+  refused. The page shows each call's words and recording, and a Good / Needs fixing mark with
   a note (`ai_calls.review`): read those notes before changing the agent's instructions. A portfolio
   with its own calling numbers uses them for AI calls (the test one has Axiotta's 30 Call Queue
   numbers). Test portfolios (`ai_call_portfolios.is_test`) raise no missed-promise alerts and are left
   out of the Manager Scorecard (`20261218_scorecard_skips_ai_tests.sql`, live); keep `team_id` NULL,
   or they enter Collection MIS. One AI call at a time is the limit of one extension (8612), not of
   lines or numbers; the voice service's basic plan allows 4 at once.
-- **AI calls from Call Queue (2026-12-16).** "AI" on a row / "AI Calls" above the list (first 20 of
-  the filtered list) show only for portfolios in server-only `ai_call_portfolios` (insert a row by
+- **AI calls from Call Queue (2026-12-16).** The AI Queue tab lists only
+  portfolios in server-only `ai_call_portfolios` (insert a row by
   hand; `bank_name` = the bank the AI says). Accounts wait in `ai_call_queue` and
   `ai-agent/queue.server.ts` calls them one at a time (10 s timer, live server only), through
   `placeAiCall`, so every pilot limit still applies. The result becomes a `call_logs` row with
@@ -810,6 +810,13 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   `SARVAM_APP_VERSION=4`. Needs no new code.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
+- **AI Queue tab (user, 2026-12-18)**: Manager → Call Queue → AI Queue (`ai-calls/ai-queue-tab.tsx`),
+  shown only when `useAiQueue().available`. It replaced the AI button that sat in the normal queue. The
+  server runs the list on the AI's own extension, so the manager calls from My Queue at the same time.
+  AI portfolios are left out of the manager's OWN queue (`withoutPortfolios`) so both never ring one
+  borrower; agents' queues keep them, because accounts the AI hands over must appear there. Managers see
+  no line / number / "calls at once" figures (user: "of no use for the manager"). AI call recordings play
+  on the borrower's AI conversations and on AI Calls (`recordingsOf`, `ai-agent/access.server.ts`).
 
 ## What's real vs. aspirational
 
