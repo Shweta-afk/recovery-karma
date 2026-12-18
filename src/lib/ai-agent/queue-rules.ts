@@ -57,24 +57,42 @@ export function accountInput(
   bankName: string,
   agencyName: string,
 ): AiCallVariablesInput {
+  const amountDue =
+    money(column(a.extra, /^(total\s*)?(amount\s*due|due\s*amount|overdue(\s*amount)?)$/i)) ??
+    money(a.outstanding_balance) ??
+    money(a.loan_amount);
+  const principal =
+    money(a.principal_amount) ?? money(column(a.extra, /^(pos|principal(\s*outstanding)?)$/i));
   return {
     borrowerName: a.name,
     lenderName: bankName,
     agencyName,
-    amountDue:
-      money(column(a.extra, /^(total\s*)?(amount\s*due|due\s*amount|overdue(\s*amount)?)$/i)) ??
-      money(a.outstanding_balance) ??
-      money(a.loan_amount),
+    amountDue,
     dueDate: dueDateOf(column(a.extra, /^(emi\s*)?due\s*date$/i)),
     // Only an amount a person put in the file. The AI never works one out.
     settlementOffer: money(column(a.extra, /^settlement\s*(offer|amount)$/i)),
-    principalOutstanding:
-      money(a.principal_amount) ?? money(column(a.extra, /^(pos|principal(\s*outstanding)?)$/i)),
+    // Told only when it is more than the amount due. A smaller one is already inside that amount, and
+    // the AI gave a borrower both as "what is left": 35,000, then 20,000 (2026-12-18).
+    principalOutstanding: principal && principal > (amountDue ?? 0) ? principal : null,
     loanReference: a.loan_reference,
     language: languageOf(a.extra),
     purpose: (a.dpd ?? 0) > 0 ? "overdue" : "reminder",
     humanAvailable: false,
   };
+}
+
+/** Most times the AI rings a real borrower in one day. */
+export const AI_CALLS_PER_DAY = 2;
+const NOT_SPOKEN = new Set(["no_answer", "voicemail"]);
+
+/** Why a real borrower may not be rung by the AI (again) today, or null. Test accounts are exempt. */
+export function enoughForToday(
+  today: { outcome: string; call_type: string | null }[],
+): string | null {
+  if (today.some((c) => !NOT_SPOKEN.has(c.outcome))) return "Already spoken to today.";
+  if (today.filter((c) => c.call_type === "bot").length >= AI_CALLS_PER_DAY)
+    return `The AI already rang them ${AI_CALLS_PER_DAY} times today.`;
+  return null;
 }
 
 export interface AiCallLog {

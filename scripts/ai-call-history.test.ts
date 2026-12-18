@@ -36,6 +36,10 @@ describe("borrower history for the AI", () => {
       "Type: personal loan. 40 days late. EMI Rupees 4,200. This is the first call to them. No payment recorded by us yet.",
     );
   });
+  test("a card's dpd is days since the bill date, so it is never called days late", () => {
+    const t = historyWords(h({ product: "credit_card", dpd: 1, emi: null }), TODAY);
+    expect(t).toStartWith("Type: credit card. This is the first call");
+  });
   test("calls nobody answered are not a conversation", () => {
     expect(historyWords(h({ calls: [call({}), call({ outcome: "voicemail" })] }), TODAY)).toContain(
       "Called 2 times before, never answered.",

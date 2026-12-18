@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 const isOpen = (i: AiQueueItem) => i.status === "waiting" || i.status === "calling";
 
 export function useAiQueue() {
-  const [view, setView] = useState<AiQueueView>({ portfolioIds: [], items: [] });
+  const [view, setView] = useState<AiQueueView>({ portfolioIds: [], portfolios: [], items: [] });
   const openIds = useRef(new Set<string>());
 
   const load = useCallback(async () => {
@@ -80,7 +80,9 @@ export function useAiQueue() {
     isOn: (portfolioId: string | undefined) =>
       !!portfolioId && view.portfolioIds.includes(portfolioId),
     available: view.portfolioIds.length > 0,
-    portfolioIds: view.portfolioIds,
+    portfolios: view.portfolios,
+    /** Made-up test accounts: only these leave the manager's own queue. */
+    testPortfolioIds: view.portfolios.filter((p) => p.isTest).map((p) => p.id),
     add,
     stop,
   };

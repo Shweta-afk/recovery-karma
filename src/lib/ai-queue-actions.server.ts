@@ -7,7 +7,7 @@ import { enforceRateLimit } from "./rate-limit.server";
 import { istDayKey } from "./monthly-trend";
 import { todayIstKey } from "./date-filter";
 import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
-import { aiPortfolios, asCaller } from "./ai-agent/access.server";
+import { aiPortfolioNames, aiPortfolios, asCaller } from "./ai-agent/access.server";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
 
@@ -31,16 +31,19 @@ export interface AiQueueItem {
 export interface AiQueueView {
   /** Portfolios whose accounts the AI may call, of those the caller can see. Empty = AI is off. */
   portfolioIds: string[];
+  /** The same, real ones first. isTest = made-up borrowers on our own phones. */
+  portfolios: { id: string; name: string; isTest: boolean }[];
   items: AiQueueItem[];
 }
 
-const OFF: AiQueueView = { portfolioIds: [], items: [] };
+const OFF: AiQueueView = { portfolioIds: [], portfolios: [], items: [] };
 
 export const getAiQueue = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
   .handler(async ({ data }): Promise<AiQueueView> => {
     const caller = await verifyCaller(data.accessToken);
-    if (!caller) return OFF;
+    // Managers and admins run the AI; an agent's Call Queue is unchanged.
+    if (!caller || caller.role === "agent") return OFF;
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
     if (!portfolioIds.length) return OFF;
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -79,6 +82,7 @@ export const getAiQueue = createServerFn({ method: "POST" })
     const visible = new Set(((open ?? []) as { id: string }[]).map((d) => d.id));
     return {
       portfolioIds,
+      portfolios: await aiPortfolioNames(portfolioIds),
       items: mine
         .filter((r) => visible.has(r.debtor_id) && istDayKey(r.created_at) === today)
         .map((r) => ({
@@ -110,6 +114,7 @@ export const addToAiQueue = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ added: number; alreadyWaiting: number }> => {
     const caller = await verifyCaller(data.accessToken);
     if (!caller?.agentId) throw new Error("Please sign in again.");
+    if (caller.role === "agent") throw new Error("Only a manager can start AI calls.");
     enforceRateLimit(`ai-queue:${caller.authUserId}`, 30, 60_000);
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
     if (!portfolioIds.length) throw new Error("AI calls are not switched on for these accounts.");
@@ -157,13 +162,12 @@ export const stopAiQueue = createServerFn({ method: "POST" })
     if (!caller?.agentId) throw new Error("Please sign in again.");
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
     if (!portfolioIds.length) return { stopped: 0 };
-    let q = db()
+    if (caller.role === "agent") return { stopped: 0 };
+    const q = db()
       .from("ai_call_queue")
       .update({ status: "stopped", reason: "Stopped", finished_at: new Date().toISOString() })
       .eq("status", "waiting")
       .in("portfolio_id", portfolioIds);
-    // An agent stops their own list; a manager or admin stops everyone's on these portfolios.
-    if (caller.role === "agent") q = q.eq("requested_by", caller.agentId);
     const { data: rows, error } = await q.select("id");
     if (error) throw new Error("Could not stop the AI calls. Please try again.");
     return { stopped: rows?.length ?? 0 };

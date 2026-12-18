@@ -111,7 +111,8 @@ export function historyWords(h: BorrowerHistory, today: string): string {
   const out: string[] = [];
   const product = (h.product ?? "").replace(/_/g, " ");
   if (product && product !== "other") out.push(`Type: ${product}.`);
-  if ((h.dpd ?? 0) > 0) out.push(`${h.dpd} days late.`);
+  // A card's dpd is days since the bill date (RBL file: "1", on cards late since 2024), not days late.
+  if ((h.dpd ?? 0) > 0 && h.product !== "credit_card") out.push(`${h.dpd} days late.`);
   if (rs(h.emi)) out.push(`EMI ${rs(h.emi)}.`);
 
   const talks = h.calls.filter((c) => !NO_TALK.has(c.outcome));

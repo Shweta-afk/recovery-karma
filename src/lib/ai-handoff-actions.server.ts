@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
-import { aiPortfolios, asCaller, recordingsOf } from "./ai-agent/access.server";
+import { aiPortfolioNames, aiPortfolios, asCaller, recordingsOf } from "./ai-agent/access.server";
 import { giveToAgent, teamFor } from "./ai-agent/handoffs.server";
 import type { HandoffReason } from "./ai-agent/handoff-rules";
 import { buildAiReport, type AiReport, type ReportCall } from "./ai-agent/report";
@@ -244,6 +244,10 @@ export const getAiReport = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<AiReport> => {
     const c = await requireManager(data.accessToken, true);
+    // Once real borrowers are called, test calls to our own phones stay out of the figures.
+    const known = await aiPortfolioNames(c.portfolioIds);
+    const real = known.filter((p) => !p.isTest).map((p) => p.id);
+    const counted = real.length ? real : c.portfolioIds;
     enforceRateLimit(`ai-report:${c.authUserId}`, 30, 60_000);
     const start = new Date(`${data.from}T00:00:00+05:30`).toISOString();
     const end = new Date(
@@ -258,7 +262,7 @@ export const getAiReport = createServerFn({ method: "POST" })
           "debtor_id, created_at, language, status, ai_outcome, outcome, promise_amount, promise_date, billed_minutes, duration_seconds, summary, transcript, debtors!inner(name, loan_reference, portfolio_id)",
         )
         .eq("client_id", c.clientId)
-        .in("debtors.portfolio_id", c.portfolioIds)
+        .in("debtors.portfolio_id", counted)
         .gte("created_at", start)
         .lt("created_at", end)
         .order("created_at", { ascending: true })

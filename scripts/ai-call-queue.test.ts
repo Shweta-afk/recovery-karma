@@ -5,6 +5,7 @@ import {
   callLogFor,
   callState,
   derivedId,
+  enoughForToday,
   dueDateOf,
   languageOf,
 } from "../src/lib/ai-agent/queue-rules";
@@ -50,6 +51,24 @@ describe("what the AI is told about an account", () => {
     expect(i.settlementOffer).toBeNull();
     expect(i.principalOutstanding).toBeNull();
     expect(i.dueDate).toBeNull();
+  });
+  test("a principal smaller than the amount due is never a second figure", () => {
+    const extra = { "Amount Due": "35000", POS: "20000" };
+    expect(accountInput({ ...account, extra }, "Axis Bank", "Agency")).toMatchObject({
+      amountDue: 35000,
+      principalOutstanding: null,
+    });
+  });
+  test("a real borrower is left alone after a conversation, or two AI calls, in a day", () => {
+    const no = (call_type: string) => ({ outcome: "no_answer", call_type });
+    expect(enoughForToday([])).toBeNull();
+    expect(enoughForToday([no("human"), no("human"), no("bot")])).toBeNull();
+    expect(enoughForToday([no("bot"), no("bot")])).toContain("2 times");
+    expect(enoughForToday([{ outcome: "callback", call_type: "human" }])).toContain("spoken to");
+  });
+  test("an old settlement column in a bank file is not our offer", () => {
+    const extra = { "Settlement Amt.": "18065" };
+    expect(accountInput({ ...account, extra }, "RBL Bank", "Agency").settlementOffer).toBeNull();
   });
   test("dates: day first, and an impossible one is unknown", () => {
     expect(dueDateOf("2026-12-05")).toBe("2026-12-05");

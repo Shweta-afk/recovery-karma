@@ -56,7 +56,7 @@ export async function placeAiCall(
   const [dnc, paused, pilotNumbers] = await Promise.all([
     doNotCallSet(input.clientId, [phone]),
     pausedServices(input.clientId),
-    aiNumbers(input.clientId, cfg.pilotNumbers),
+    aiNumbers(input.clientId, cfg.pilotNumbers, input.debtorId),
   ]);
   const refusal = aiCallRefusal({
     clientId: input.clientId,

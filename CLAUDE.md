@@ -815,6 +815,15 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   It reads `account_history` (`ai-agent/history.ts`, `history.server.ts`: calls, promises, notes, payments;
   never address, family, employer or agents' names). **Deploy this code and set `SARVAM_APP_VERSION=5`
   together, or the vendor refuses calls.**
+- **Real borrowers (user, 2026-12-18; built, off until a row is added).** An `ai_call_portfolios` row with
+  `is_test = false` lets the AI ring that portfolio's borrowers on their own phones (`aiNumbers`, by
+  debtor); deleting the row stops it at once. Planned first: Priyanka's RBL cards ("Dec2026"). AI Queue
+  picks the portfolio and "My accounts" / whole team; agents get no AI buttons; only TEST accounts leave
+  the manager's own queue. `enoughForToday`: not after a conversation that day, at most 2 AI calls a day.
+  The AI Report drops test calls once a real portfolio is on. A card's `dpd` is days since the bill date
+  (never told), and RBL's "Settlement Amt." is an old expired settlement, not an offer.
+- **Agent v6 (2026-12-18):** one amount all through (`principal_outstanding` is sent only when more than the
+  amount due), says credit card not loan, and with no settlement offer notes theirs for the team.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
 - **AI Queue tab (user, 2026-12-18)**: Manager → Call Queue → AI Queue (`ai-calls/ai-queue-tab.tsx`),

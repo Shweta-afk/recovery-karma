@@ -14,6 +14,7 @@ import {
   accountInput,
   callLogFor,
   callState,
+  enoughForToday,
   type QueueAccount,
   type RunningCall,
 } from "./queue-rules";
@@ -141,7 +142,7 @@ async function callAccount(row: Waiting): Promise<string> {
   const [{ data: on }, { data: pf }, { data: client }] = await Promise.all([
     db()
       .from("ai_call_portfolios")
-      .select("bank_name")
+      .select("bank_name, is_test")
       .eq("portfolio_id", d.portfolio_id)
       .maybeSingle(),
     db()
@@ -156,6 +157,16 @@ async function callAccount(row: Waiting): Promise<string> {
   if (!pf || pf.closed_at || pf.deleted_at || (pf.end_date && pf.end_date < today))
     throw new Error("This portfolio is closed.");
   if (!client) throw new Error("Company not found.");
+  if (!on.is_test) {
+    const { data: calls, error } = await db()
+      .from("call_logs")
+      .select("outcome, call_type")
+      .eq("debtor_id", d.id)
+      .gte("created_at", new Date(`${today}T00:00:00+05:30`).toISOString());
+    if (error) throw new Error("Could not check today's calls to them.");
+    const enough = enoughForToday(calls);
+    if (enough) throw new Error(enough);
+  }
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
   const history = await loadBorrowerHistory(d);
   input.history = historyWords(history, today);

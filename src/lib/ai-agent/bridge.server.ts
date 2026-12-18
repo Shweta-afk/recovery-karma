@@ -106,7 +106,7 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
     const [dnc, paused, pilotNumbers, portfolioId] = await Promise.all([
       doNotCallSet(call.client_id, [call.phone]),
       pausedServices(call.client_id),
-      aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers),
+      aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
       portfolioWithNumbers(call.debtor_id),
       assertLineIsTheAis(cfg),
     ]);

@@ -694,7 +694,7 @@ function ManagerQueuePage() {
           <AgentLiveViewTab
             agents={agents}
             self={canCall ? ({ id: managerId, name: managerName } as AgentRef) : undefined}
-            aiPortfolios={aiQueue.portfolioIds}
+            aiPortfolios={aiQueue.testPortfolioIds}
           />
         </TabsContent>
         <TabsContent value="my" className="mt-4">
@@ -704,12 +704,12 @@ function ManagerQueuePage() {
             startCall={startCall}
             hasActiveCall={!!activeCall}
             teamAgentIds={teamAgentIds}
-            aiPortfolios={aiQueue.portfolioIds}
+            aiPortfolios={aiQueue.testPortfolioIds}
           />
         </TabsContent>
         {aiQueue.available && (
           <TabsContent value="ai" className="mt-4">
-            <AiQueueTab queue={aiQueue} />
+            <AiQueueTab queue={aiQueue} managerId={managerId} />
           </TabsContent>
         )}
       </Tabs>

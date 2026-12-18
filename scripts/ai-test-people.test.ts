@@ -31,7 +31,7 @@ describe("the made-up loan", () => {
       amountDue: 35000,
       dueDate: "2026-11-02",
       settlementOffer: 10000,
-      principalOutstanding: 20000,
+      principalOutstanding: null, // less than the amount due: one figure only
       language: "mr",
       purpose: "overdue",
       loanReference: "AITEST0002",

@@ -36,6 +36,25 @@ export async function aiPortfolios(
   return ((seen ?? []) as { id: string }[]).map((p) => p.id);
 }
 
+/** The same portfolios with their names, and which hold made-up test borrowers. */
+export async function aiPortfolioNames(
+  ids: string[],
+): Promise<{ id: string; name: string; isTest: boolean }[]> {
+  if (!ids.length) return [];
+  const { data, error } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id, is_test, portfolios(name)")
+    .in("portfolio_id", ids);
+  if (error) throw new Error("Could not read the AI portfolios.");
+  return (data as { portfolio_id: string; is_test: boolean; portfolios: { name: string } | null }[])
+    .map((r) => ({
+      id: r.portfolio_id,
+      name: r.portfolios?.name ?? "Portfolio",
+      isTest: r.is_test,
+    }))
+    .sort((a, b) => Number(a.isTest) - Number(b.isTest) || a.name.localeCompare(b.name));
+}
+
 /** The stored recording of each call, by its telephony_calls id. Missing = none stored (yet). */
 export async function recordingsOf(
   ledgerIds: (string | null)[],
