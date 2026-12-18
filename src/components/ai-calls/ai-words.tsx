@@ -17,7 +17,7 @@ const RESULT: Record<string, string> = {
   ended_early: "Cut off early",
   voicemail: "Voicemail",
   wrong_number_unclear: "Says paid, then wrong number",
-  no_conversation: "Nothing said",
+  no_conversation: "No reply",
   requested: "Calling",
   placed: "Calling",
   connected: "Answered",

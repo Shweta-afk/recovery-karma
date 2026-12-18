@@ -7,8 +7,16 @@ import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
 import { aiResultLabel } from "@/components/ai-calls/ai-words";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { AI_PILLS, countAiDay, inAiPill, type AiPill } from "@/lib/ai-agent/live-rules";
+import { Card } from "@/components/ui/card";
+import {
+  AI_PILLS,
+  countAiDay,
+  inAiPill,
+  pickUpKind,
+  pickUpWords,
+  whyResult,
+  type AiPill,
+} from "@/lib/ai-agent/live-rules";
 import type { AiQueueItem } from "@/lib/ai-queue-actions.server";
 import { formatINR } from "@/lib/mock-debtors";
 import { cn } from "@/lib/utils";
@@ -49,10 +57,10 @@ export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
         : "AI: not called";
   return (
     <span
-      title={item.reason ?? item.summary ?? undefined}
+      title={item.reason ?? (whyResult(item) || undefined)}
       className={cn(
         "inline-flex max-w-full items-center truncate rounded border px-1 py-px text-[9px] font-bold",
-        item.status === "done" && item.answered
+        item.status === "done" && item.answered && pickUpKind(item.outcome) === "spoke"
           ? "border-success/40 bg-success/10 text-success"
           : "border-border bg-muted text-muted-foreground",
       )}
@@ -117,32 +125,42 @@ export function AiProgress({
     {
       label: "Picked up",
       value: String(day.answered),
-      sub: day.called ? `${Math.round((day.answered / day.called) * 100)}% of calls` : "",
+      sub: pickUpWords(day.pickUps),
       cls: "text-success",
+      pill: "answered" as const,
     },
     {
       label: "Promised",
       value: formatINR(day.promisedAmount),
       sub: `${day.promised} ${day.promised === 1 ? "account" : "accounts"}`,
       cls: "text-blue-500",
+      pill: "promised" as const,
     },
     {
       label: "Needs a person",
       value: String(day.person),
       sub: `${day.callback} asked for a call back`,
       cls: "text-amber-500",
+      pill: "person" as const,
     },
   ];
   return (
     <section className="space-y-3" aria-label="AI calls today">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
-          <Card key={t.label}>
-            <CardContent className="px-4 py-3">
+          <Card key={t.label} className="overflow-hidden">
+            <button
+              type="button"
+              className="block h-full w-full px-4 py-3 text-left hover:bg-muted/40"
+              onClick={() => {
+                onPill(t.pill ?? null);
+                setOpen(true);
+              }}
+            >
               <div className={cn("text-xl font-bold tabular-nums", t.cls)}>{t.value}</div>
               <div className="mt-0.5 text-xs font-medium">{t.label}</div>
               <div className="text-[11px] text-muted-foreground">{t.sub}</div>
-            </CardContent>
+            </button>
           </Card>
         ))}
       </div>
@@ -192,7 +210,7 @@ export function AiProgress({
                   );
                 })}
               </div>
-              <div className="max-h-40 divide-y divide-border overflow-y-auto border-t border-border">
+              <div className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
                 {shown.map((i) => (
                   <button
                     key={i.id}
@@ -210,9 +228,9 @@ export function AiProgress({
                         </Badge>
                       )}
                     </span>
-                    {(i.status === "done" ? i.summary : i.reason) && (
+                    {(i.status === "done" ? whyResult(i) : i.reason) && (
                       <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {i.status === "done" ? i.summary : i.reason}
+                        {i.status === "done" ? whyResult(i) : i.reason}
                       </span>
                     )}
                   </button>

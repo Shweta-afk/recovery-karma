@@ -30,6 +30,7 @@ export interface AiQueueItem {
   needsHuman: boolean;
   /** The borrower picked up. */
   answered: boolean;
+  seconds: number | null;
   finishedAt: string | null;
 }
 
@@ -77,7 +78,7 @@ export const getAiQueue = createServerFn({ method: "POST" })
     const { data: rows } = await db()
       .from("ai_call_queue")
       .select(
-        "id, debtor_id, status, reason, created_at, finished_at, position, debtors(name), ai_calls(outcome, summary, promise_amount, promise_date, callback_at, needs_human, status)",
+        "id, debtor_id, status, reason, created_at, finished_at, position, debtors(name), ai_calls(outcome, ai_outcome, duration_seconds, summary, promise_amount, promise_date, callback_at, needs_human, status)",
       )
       .in("portfolio_id", portfolioIds)
       .gt("created_at", since)
@@ -95,6 +96,8 @@ export const getAiQueue = createServerFn({ method: "POST" })
       debtors: { name: string } | null;
       ai_calls: {
         outcome: string | null;
+        ai_outcome: string | null;
+        duration_seconds: number | null;
         summary: string | null;
         promise_amount: number | null;
         promise_date: string | null;
@@ -126,13 +129,15 @@ export const getAiQueue = createServerFn({ method: "POST" })
           name: r.debtors?.name ?? "Borrower",
           status: r.status,
           reason: r.reason,
-          outcome: r.ai_calls?.outcome ?? null,
+          // The AI's own result: "outcome" calls a voicemail or a silent pick-up "no answer".
+          outcome: r.ai_calls?.ai_outcome ?? r.ai_calls?.outcome ?? null,
           summary: r.ai_calls?.summary ?? null,
           promiseAmount: r.ai_calls?.promise_amount ?? null,
           promiseDate: r.ai_calls?.promise_date ?? null,
           callbackAt: r.ai_calls?.callback_at ?? null,
           needsHuman: r.ai_calls?.needs_human ?? false,
           answered: r.ai_calls?.status === "connected",
+          seconds: r.ai_calls?.duration_seconds ?? null,
           finishedAt: r.finished_at,
         })),
     };

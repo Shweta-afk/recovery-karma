@@ -6,6 +6,8 @@ import {
   inAiPill,
   LIVE_RATE,
   madeUpWords,
+  pickUpWords,
+  whyResult,
   parseAudioPost,
   wavOf,
   type AiDayItem,
@@ -118,4 +120,33 @@ test("the day's numbers", () => {
     percent: 80,
   });
   expect(inAiPill(items[2], "answered")).toBe(false);
+});
+
+test("a picked-up call always says why it came to nothing", () => {
+  const call = (outcome: string | null, summary: string | null = null) => ({
+    answered: true,
+    outcome,
+    summary,
+    seconds: 5,
+  });
+  expect(whyResult(call("no_conversation"))).toBe(
+    "Picked up, then hung up before the greeting finished (5 s).",
+  );
+  expect(whyResult({ ...call("no_conversation"), seconds: 11 })).toBe(
+    "Picked up, but the AI heard no reply. The call ended after 11 s.",
+  );
+  expect(whyResult(call("voicemail", "Reached a recording."))).toStartWith("Voicemail answered");
+  expect(whyResult(call("refused", "Will not pay."))).toBe("Will not pay.");
+  expect(whyResult({ ...call(null), answered: false })).toBe("");
+  const item = (outcome: string): AiDayItem => ({
+    status: "done",
+    answered: true,
+    outcome,
+    promiseAmount: null,
+    callbackAt: null,
+    needsHuman: false,
+  });
+  const day = countAiDay(["no_conversation", "voicemail", "refused", "paid"].map(item));
+  expect(day.answered).toBe(4);
+  expect(pickUpWords(day.pickUps)).toBe("2 spoke, 1 no reply, 1 voicemail");
 });

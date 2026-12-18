@@ -146,6 +146,44 @@ export interface AiDayItem {
   needsHuman: boolean;
 }
 
+/** What a picked-up call came to: a person spoke, nobody did, or it was a voicemail. */
+export type PickUp = "spoke" | "silent" | "voicemail";
+export function pickUpKind(outcome: string | null): PickUp {
+  if (outcome === "voicemail") return "voicemail";
+  return !outcome || outcome === "no_conversation" || outcome === "no_answer" ? "silent" : "spoke";
+}
+
+/** Why a finished call came to what it did, in words. The AI writes a summary only when somebody
+ *  spoke, so the others are explained here. */
+export function whyResult(i: {
+  answered: boolean;
+  outcome: string | null;
+  summary: string | null;
+  seconds: number | null;
+}): string {
+  if (!i.answered) return "";
+  const after = i.seconds != null ? ` The call ended after ${i.seconds} s.` : "";
+  const kind = pickUpKind(i.outcome);
+  // The greeting takes about 6 s, and the AI never ends a call before finishing it.
+  if (kind === "silent")
+    return i.seconds != null && i.seconds < 6
+      ? `Picked up, then hung up before the greeting finished (${i.seconds} s).`
+      : `Picked up, but the AI heard no reply.${after}`;
+  if (kind === "voicemail") return `Voicemail answered, not a person.${after}`;
+  return i.summary ?? "";
+}
+
+/** "4 spoke, 7 no reply, 2 voicemail" */
+export function pickUpWords(d: Record<PickUp, number>): string {
+  return [
+    d.spoke && `${d.spoke} spoke`,
+    d.silent && `${d.silent} no reply`,
+    d.voicemail && `${d.voicemail} voicemail`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export const AI_PILLS = [
   ["waiting", "Waiting"],
   ["calling", "On call"],
@@ -182,10 +220,17 @@ export function inAiPill(i: AiDayItem, p: AiPill): boolean {
 export function countAiDay(items: AiDayItem[]) {
   const n = (p: AiPill) => items.filter((i) => inAiPill(i, p)).length;
   const called = items.filter((i) => i.status === "done").length;
+  const kind = (k: PickUp) =>
+    items.filter((i) => inAiPill(i, "answered") && pickUpKind(i.outcome) === k).length;
   return {
     called,
     waiting: n("waiting"),
     answered: n("answered"),
+    pickUps: {
+      spoke: kind("spoke"),
+      silent: kind("silent"),
+      voicemail: kind("voicemail"),
+    },
     promised: n("promised"),
     promisedAmount: items.reduce(
       (s, i) => s + (i.status === "done" ? (i.promiseAmount ?? 0) : 0),
