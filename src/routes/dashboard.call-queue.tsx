@@ -149,10 +149,12 @@ import {
   countBy,
   fetchAllDebtorRows,
   INTENSITY_BANDS,
+  SCHEDULED_FILTERS,
   sumFacets,
   useDebtorList,
   type DebtorQuery,
   type IntensityBand,
+  type ScheduledFilter,
   type FacetDim,
   type FacetGroup,
 } from "@/lib/debtor-page-store";
@@ -333,6 +335,18 @@ export function CallQueueContent({
   // "Intensity" = times the account has been called (user, 2026-11-25) — lets agents work the
   // least-called accounts first.
   const [filterIntensity, setFilterIntensity] = useState<IntensityBand | "all">("all");
+  // Phone, Scheduled and every bank-file column have a filter too (user, 2026-12-18), all done
+  // by debtor_list in SQL.
+  const [filterPhone, setFilterPhone] = useState("");
+  const [filterScheduled, setFilterScheduled] = useState<ScheduledFilter | "all">("all");
+  const [extraFilters, setExtraFilters] = useState<Record<string, string>>({});
+  const setExtraFilter = (col: string, v: string) =>
+    setExtraFilters((was) => {
+      const next = { ...was };
+      if (v.trim()) next[col] = v.trim();
+      else delete next[col];
+      return next;
+    });
   const [openColFilter, setOpenColFilter] = useState<string | null>(null);
 
   const toggleQSort = (key: QueueSortKey) => {
@@ -408,6 +422,9 @@ export function CallQueueContent({
       dpdBand: filterDpd === "all" ? undefined : filterDpd,
       scoreBand: filterScore === "all" ? undefined : filterScore,
       intensity: filterIntensity === "all" ? undefined : filterIntensity,
+      phone: filterPhone || undefined,
+      scheduled: filterScheduled === "all" ? undefined : filterScheduled,
+      extraFilters: Object.keys(extraFilters).length ? extraFilters : undefined,
       sort: qSortKey ?? undefined,
       dir: qSortKey ? qSortDir : undefined,
     }),
@@ -424,6 +441,9 @@ export function CallQueueContent({
       filterDpd,
       filterScore,
       filterIntensity,
+      filterPhone,
+      filterScheduled,
+      extraFilters,
       qSortKey,
       qSortDir,
     ],
@@ -2165,8 +2185,28 @@ export function CallQueueContent({
                         onSort={toggleQSort}
                       />
                     </TableHead>
-                    <TableHead className="text-muted-foreground text-xs font-medium uppercase tracking-wider">
-                      Phone
+                    {/* Phone — number contains */}
+                    <TableHead>
+                      <PlainColHead
+                        label="Phone"
+                        activeFilter={!!filterPhone}
+                        onFilterToggle={() =>
+                          setOpenColFilter((o) => (o === "phone" ? null : "phone"))
+                        }
+                      >
+                        {openColFilter === "phone" && (
+                          <ColTextFilter
+                            value={filterPhone}
+                            placeholder="Digits, e.g. 98765"
+                            inputMode="numeric"
+                            onApply={(v) => {
+                              setFilterPhone(v.replace(/\D/g, ""));
+                              setOpenColFilter(null);
+                            }}
+                            onClose={() => setOpenColFilter(null)}
+                          />
+                        )}
+                      </PlainColHead>
                     </TableHead>
 
                     {/* Outstanding — sort + range filter */}
@@ -2367,20 +2407,87 @@ export function CallQueueContent({
                         activeSort={qSortKey}
                         sortDir={qSortDir}
                         onSort={toggleQSort}
-                      />
+                        activeFilter={filterScheduled !== "all"}
+                        onFilterToggle={() =>
+                          setOpenColFilter((o) => (o === "scheduled" ? null : "scheduled"))
+                        }
+                      >
+                        {openColFilter === "scheduled" && (
+                          <ColFilterDropdown onClose={() => setOpenColFilter(null)}>
+                            {(
+                              [["all", "All"], ...SCHEDULED_FILTERS] as [
+                                typeof filterScheduled,
+                                string,
+                              ][]
+                            ).map(([v, l]) => (
+                              <ColFilterOption
+                                key={v}
+                                label={l}
+                                active={filterScheduled === v}
+                                onClick={() => {
+                                  setFilterScheduled(v);
+                                  setOpenColFilter(null);
+                                }}
+                              />
+                            ))}
+                          </ColFilterDropdown>
+                        )}
+                      </QColHead>
                     </TableHead>
 
-                    <TableHead className="text-muted-foreground text-xs font-medium uppercase tracking-wider min-w-[160px]">
-                      Reason
+                    {/* Reason ("Uploaded via <lender>") follows the portfolio, so its filter is
+                        the portfolio filter. */}
+                    <TableHead className="min-w-[160px]">
+                      <PlainColHead
+                        label="Reason"
+                        activeFilter={activePortfolioFilter !== "all"}
+                        onFilterToggle={() =>
+                          setOpenColFilter((o) => (o === "reason" ? null : "reason"))
+                        }
+                      >
+                        {openColFilter === "reason" && (
+                          <ColFilterDropdown onClose={() => setOpenColFilter(null)}>
+                            {[
+                              { id: "all", name: "All portfolios", count: fullQueueCount },
+                              ...portfolioOptions,
+                            ].map((o) => (
+                              <ColFilterOption
+                                key={o.id}
+                                label={`${o.name} (${o.count})`}
+                                active={activePortfolioFilter === o.id}
+                                onClick={() => {
+                                  setPortfolioFilter(o.id);
+                                  setOpenColFilter(null);
+                                }}
+                              />
+                            ))}
+                          </ColFilterDropdown>
+                        )}
+                      </PlainColHead>
                     </TableHead>
 
                     {/* Raw CSV columns — scroll past Reason to see them; see extraColumns. */}
                     {extraColumns.map((col) => (
-                      <TableHead
-                        key={col}
-                        className="text-muted-foreground text-xs font-medium uppercase tracking-wider whitespace-nowrap min-w-[120px]"
-                      >
-                        {col.replace(/_/g, " ")}
+                      <TableHead key={col} className="whitespace-nowrap min-w-[120px]">
+                        <PlainColHead
+                          label={col.replace(/_/g, " ")}
+                          activeFilter={!!extraFilters[col]}
+                          onFilterToggle={() =>
+                            setOpenColFilter((o) => (o === `x:${col}` ? null : `x:${col}`))
+                          }
+                        >
+                          {openColFilter === `x:${col}` && (
+                            <ColTextFilter
+                              value={extraFilters[col] ?? ""}
+                              placeholder="Contains…"
+                              onApply={(v) => {
+                                setExtraFilter(col, v);
+                                setOpenColFilter(null);
+                              }}
+                              onClose={() => setOpenColFilter(null)}
+                            />
+                          )}
+                        </PlainColHead>
                       </TableHead>
                     ))}
 
@@ -2391,7 +2498,10 @@ export function CallQueueContent({
                       filterDpd !== "all" ||
                       filterScore !== "all" ||
                       filterIntensity !== "all" ||
-                      filterStatus !== "all" ? (
+                      filterStatus !== "all" ||
+                      !!filterPhone ||
+                      filterScheduled !== "all" ||
+                      Object.keys(extraFilters).length > 0 ? (
                         <button
                           type="button"
                           onClick={() => {
@@ -2401,6 +2511,9 @@ export function CallQueueContent({
                             setFilterScore("all");
                             setFilterIntensity("all");
                             setFilterStatus("all");
+                            setFilterPhone("");
+                            setFilterScheduled("all");
+                            setExtraFilters({});
                           }}
                           className="text-[10px] text-primary hover:underline whitespace-nowrap"
                         >
@@ -2877,6 +2990,97 @@ function QColHead({
       )}
       {children}
     </div>
+  );
+}
+
+/** A column heading with a filter but no sort. */
+function PlainColHead({
+  label,
+  activeFilter,
+  onFilterToggle,
+  children,
+}: {
+  label: string;
+  activeFilter: boolean;
+  onFilterToggle: () => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="relative flex items-center gap-0.5">
+      <span
+        className={cn(
+          "text-xs font-medium uppercase tracking-wider whitespace-nowrap",
+          activeFilter ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        {label}
+      </span>
+      <button
+        type="button"
+        onClick={onFilterToggle}
+        aria-label={`Filter ${label}`}
+        className={cn(
+          "ml-0.5 rounded p-0.5 transition-colors hover:bg-muted/60",
+          activeFilter ? "text-primary" : "text-muted-foreground/50 hover:text-muted-foreground",
+        )}
+      >
+        <Filter className="h-3 w-3" />
+      </button>
+      {children}
+    </div>
+  );
+}
+
+/** A "contains" box for a text column: Enter or Apply sets it, Clear removes it. */
+function ColTextFilter({
+  value,
+  placeholder,
+  inputMode,
+  onApply,
+  onClose,
+}: {
+  value: string;
+  placeholder: string;
+  inputMode?: "numeric";
+  onApply: (v: string) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <ColFilterDropdown onClose={onClose}>
+      <form
+        className="flex w-[220px] flex-col gap-2 px-2 py-1.5 normal-case tracking-normal"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onApply(draft);
+        }}
+      >
+        <Input
+          autoFocus
+          value={draft}
+          inputMode={inputMode}
+          placeholder={placeholder}
+          onChange={(e) => setDraft(e.target.value)}
+          className="h-7 text-xs"
+        />
+        <div className="flex justify-end gap-1">
+          {value && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => onApply("")}
+            >
+              Clear
+            </Button>
+          )}
+          <Button type="submit" size="sm" className="h-6 px-2 text-[11px]">
+            Apply
+          </Button>
+        </div>
+      </form>
+    </ColFilterDropdown>
   );
 }
 
