@@ -244,6 +244,9 @@ All are database errors on the action named; the database message is in the log.
 | SX-7119 | Could not load this report.       | Team Performance read failed.                                           |
 | SX-7120 | Could not load this report.       | Manager Audit + Feedback download failed.                               |
 | SX-7121 | Could not load this report.       | Audit Queue read failed.                                                |
+| SX-7122 | Could not load the recordings.    | Reading calls or the call ledger for the recordings zip failed.         |
+| SX-7123 | Could not get these recordings.   | Signing links for the recordings zip failed (ledger read or Storage).   |
+| SX-7124 | Could not load calls.             | Reading `call_audit_rows` for the auditor's All Calls list failed.      |
 | SX-7201 | Could not load the feedback file. | A page of debtors, calls, payments, settlements or disputes failed.     |
 | SX-7202 | Could not load portfolios.        | The portfolio picker's read failed.                                     |
 | SX-7203 | Could not load this portfolio.    | Checking the caller may see the portfolio failed.                       |

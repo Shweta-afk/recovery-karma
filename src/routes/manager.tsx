@@ -11,6 +11,7 @@ import { TeamPickerScreen } from "@/components/team-picker-screen";
 import { homeRouteForRole, useAuth } from "@/lib/auth";
 import { usePresenceHeartbeat } from "@/lib/use-presence-heartbeat";
 import { useActiveTeam } from "@/lib/active-team-store";
+import { AiLiveBar, AiQueueProvider } from "@/components/ai-calls/ai-live";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -83,9 +84,12 @@ function ManagerLayout() {
   // as it does for an agent.
   return (
     <CallSessionProvider>
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <AiQueueProvider>
+        <AppShell>
+          <AiLiveBar />
+          <Outlet />
+        </AppShell>
+      </AiQueueProvider>
       <GlobalCallBar />
       <IncomingCallPopup />
       {/* Always-available manual dialer, bottom-left — see manual-dial-dock.tsx. */}

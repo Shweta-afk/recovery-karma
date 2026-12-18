@@ -14,7 +14,8 @@ export interface XlsxSheet {
 /** Excel sheet names: max 31 chars, none of : \ / ? * [ ] */
 const sheetName = (s: string) => s.replace(/[:\\/?*[\]]/g, " ").slice(0, 31) || "Sheet";
 
-export async function downloadXlsx(filename: string, sheets: XlsxSheet[]): Promise<void> {
+/** The .xlsx file itself, for a caller that puts it somewhere other than Downloads. */
+export async function xlsxBytes(sheets: XlsxSheet[]): Promise<ArrayBuffer> {
   const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   wb.created = new Date();
@@ -32,7 +33,11 @@ export async function downloadXlsx(filename: string, sheets: XlsxSheet[]): Promi
       ws.getColumn(i + 1).width = Math.min(48, Math.max(10, longest + 2));
     });
   }
-  const buf = await wb.xlsx.writeBuffer();
+  return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+}
+
+export async function downloadXlsx(filename: string, sheets: XlsxSheet[]): Promise<void> {
+  const buf = await xlsxBytes(sheets);
   const blob = new Blob([buf], {
     type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });

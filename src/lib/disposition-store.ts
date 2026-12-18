@@ -942,7 +942,8 @@ export async function backfillRecordings(records: DispositionRecord[]): Promise<
     filled++;
   }
 
-  // Recordings can land on calls of any age, outside the recent window.
-  if (filled) await refreshDispositions({ full: true });
+  // Recent calls show their recording at once; older ones at the next hourly full read
+  // (a full read here, on every Activity History visit, was a heavy query — 14 Dec 2026).
+  if (filled) await refreshDispositions();
   return filled;
 }

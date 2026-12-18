@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
+import { AI_LANGUAGES, AI_LANGUAGE_CODES, type AiLanguage } from "@/lib/ai-agent/languages";
 import {
   getAiCallsOverview,
   startAiTestCall,
@@ -39,11 +40,7 @@ const when = (iso: string | null) =>
       })
     : "—";
 
-const LANGS = [
-  { v: "hi", l: "Hindi" },
-  { v: "en", l: "English" },
-  { v: "mr", l: "Marathi" },
-] as const;
+const LANGS = AI_LANGUAGE_CODES.map((v) => ({ v, l: AI_LANGUAGES[v] }));
 
 function AiCallsPage() {
   const [data, setData] = useState<AiCallsOverview | null>(null);
@@ -52,14 +49,16 @@ function AiCallsPage() {
   const [form, setForm] = useState({
     clientId: "",
     phone: "",
-    language: "hi" as "hi" | "en" | "mr",
+    language: "hi" as AiLanguage,
     borrowerName: "",
     lenderName: "",
     amountDue: "",
+    settlementOffer: "",
+    principalOutstanding: "",
     dueDate: "",
     loanReference: "",
     purpose: "overdue" as "reminder" | "overdue" | "broken_ptp",
-    humanAvailable: true,
+    humanAvailable: false,
   });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -81,6 +80,11 @@ function AiCallsPage() {
   }, [load]);
 
   const place = async () => {
+    const problem = formProblem(form);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     setBusy(true);
     try {
       await startAiTestCall({
@@ -92,6 +96,12 @@ function AiCallsPage() {
           borrowerName: form.borrowerName,
           lenderName: form.lenderName,
           amountDue: form.amountDue ? Number(form.amountDue.replace(/[^\d.]/g, "")) : null,
+          settlementOffer: form.settlementOffer
+            ? Number(form.settlementOffer.replace(/[^\d.]/g, ""))
+            : null,
+          principalOutstanding: form.principalOutstanding
+            ? Number(form.principalOutstanding.replace(/[^\d.]/g, ""))
+            : null,
           dueDate: form.dueDate || null,
           loanReference: form.loanReference || null,
           purpose: form.purpose,
@@ -207,6 +217,22 @@ function AiCallsPage() {
               inputMode="decimal"
             />
           </Field>
+          <Field label="First settlement offer (₹, optional)">
+            <Input
+              value={form.settlementOffer}
+              onChange={(e) => set("settlementOffer", e.target.value)}
+              inputMode="decimal"
+              placeholder="Blank = the AI names no amount"
+            />
+          </Field>
+          <Field label="Principal outstanding / POS (₹, optional)">
+            <Input
+              value={form.principalOutstanding}
+              onChange={(e) => set("principalOutstanding", e.target.value)}
+              inputMode="decimal"
+              placeholder="Blank = the AI says it doesn't have it"
+            />
+          </Field>
           <Field label="Due date">
             <Input
               type="date"
@@ -214,7 +240,7 @@ function AiCallsPage() {
               onChange={(e) => set("dueDate", e.target.value)}
             />
           </Field>
-          <Field label="Loan ID (last 4 used to check identity)">
+          <Field label="Loan ID (the AI tells the borrower the last 4)">
             <Input
               value={form.loanReference}
               onChange={(e) => set("loanReference", e.target.value)}
@@ -327,4 +353,38 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   );
+}
+
+/** What is wrong with the form, in words. The server refuses the same values, but its answer is a
+ *  technical one that the screen hides as SX-9000. */
+function formProblem(f: {
+  phone: string;
+  amountDue: string;
+  settlementOffer: string;
+  principalOutstanding: string;
+  dueDate: string;
+  borrowerName: string;
+  lenderName: string;
+  loanReference: string;
+}): string | null {
+  const digits = f.phone.replace(/\D/g, "").length;
+  if (digits < 10 || digits > 12 || f.phone.trim().length > 16)
+    return "Enter one phone number, 10 digits.";
+  const amount = f.amountDue.replace(/[^\d.]/g, "");
+  if (f.amountDue.trim() && (!amount || !(Number(amount) <= 100_000_000)))
+    return "Enter the amount due as a number, such as 5250.";
+  const offer = Number(f.settlementOffer.replace(/[^\d.]/g, ""));
+  if (f.settlementOffer.trim() && !(offer > 0))
+    return "Enter the first settlement offer as a number, such as 4000.";
+  if (offer > 0 && !(offer < Number(amount)))
+    return "The first settlement offer must be less than the amount due.";
+  const pos = Number(f.principalOutstanding.replace(/[^\d.]/g, ""));
+  if (f.principalOutstanding.trim() && !(pos > 0 && pos <= 1_000_000_000))
+    return "Enter the principal outstanding as a number, such as 185000.";
+  if (f.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.dueDate))
+    return "Check the due date: the year must have 4 digits.";
+  if (f.borrowerName.trim().length > 100 || f.lenderName.trim().length > 100)
+    return "Keep the borrower and lender names under 100 letters.";
+  if (f.loanReference.trim().length > 60) return "The loan ID is too long (60 characters at most).";
+  return null;
 }

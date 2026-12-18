@@ -110,6 +110,10 @@ export interface DebtorQuery {
   queueStatuses?: QueueStatus[];
   ownOutcome?: string;
   ownReason?: string;
+  /** AI Queue: "own outcome" counts the AI's calls too (they carry no agent). */
+  withAi?: boolean;
+  /** A filter, unlike `ids`: the counts on screen stay those of the whole list. */
+  pickIds?: string[];
   outstanding?: "lt1L" | "1to5L" | "gt5L";
   dpdBand?: "lt30" | "30to60" | "61to90" | "gt90";
   scoreBand?: "high" | "mid" | "low";
@@ -136,6 +140,7 @@ const FILTER_KEYS: (keyof DebtorQuery)[] = [
   "dpdBand",
   "scoreBand",
   "intensity",
+  "pickIds",
   "sort",
   "dir",
 ];
@@ -255,6 +260,8 @@ async function toParams(q: DebtorQuery): Promise<Record<string, unknown>> {
   if (q.queueStatuses) p.queue_statuses = q.queueStatuses;
   if (q.ownOutcome) p.own_outcome = q.ownOutcome;
   if (q.ownReason) p.own_reason = q.ownReason;
+  if (q.pickIds) p.ids = q.pickIds;
+  if (q.withAi) p.with_ai = true;
   if (q.outstanding) p.outstanding = q.outstanding;
   if (q.dpdBand) p.dpd_band = q.dpdBand;
   if (q.scoreBand) p.score_band = q.scoreBand;
@@ -458,6 +465,51 @@ export function countBy<K extends FacetDim>(
   return out;
 }
 
+// Live reloads are rationed (14 Dec 2026): debtor_list was the heaviest query on the database
+// when calling stalled three times that afternoon — every saved call, payment or portfolio
+// change reloaded page + count + facets of every list on every open tab. Now a list reloads at
+// most once per gap (first change soon, later ones folded into one), and a tab in the
+// background waits until it is looked at again.
+const LIVE_DEBOUNCE_MS = 400;
+const PAGE_MIN_GAP_MS = 10_000;
+const COUNT_MIN_GAP_MS = 60_000;
+const FACETS_MIN_GAP_MS = 60_000;
+
+/** Calls `run` after LIVE_EVENTS that change the list, at most once per `minGapMs`; while the
+ * tab is hidden it only remembers that a change happened. Returns the clean-up. */
+function onLiveEvents(run: () => void, minGapMs: number): () => void {
+  let lastRunAt = Date.now();
+  let pending = false;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const fire = () => {
+    t = undefined;
+    if (document.hidden) return; // stays pending; visibilitychange schedules it
+    pending = false;
+    lastRunAt = Date.now();
+    run();
+  };
+  const schedule = () => {
+    if (t !== undefined || document.hidden) return;
+    const wait = Math.max(LIVE_DEBOUNCE_MS, lastRunAt + minGapMs - Date.now());
+    t = setTimeout(fire, wait);
+  };
+  const onLive = (e: Event) => {
+    if (!affectsList(e)) return;
+    pending = true;
+    schedule();
+  };
+  const onVisible = () => {
+    if (!document.hidden && pending) schedule();
+  };
+  for (const ev of LIVE_EVENTS) window.addEventListener(ev, onLive);
+  document.addEventListener("visibilitychange", onVisible);
+  return () => {
+    clearTimeout(t);
+    for (const ev of LIVE_EVENTS) window.removeEventListener(ev, onLive);
+    document.removeEventListener("visibilitychange", onVisible);
+  };
+}
+
 // ── Hook ─────────────────────────────────────────────────────────────────────────────────────
 
 export interface DebtorList {
@@ -473,7 +525,7 @@ export interface DebtorList {
 /**
  * One screen's list. `query` null = not ready to ask yet (e.g. a manager's portfolios are
  * still being resolved). Fetches the page first, then the count and facets; re-fetches all
- * three on LIVE_EVENTS, debounced so one save that fires several events costs one round.
+ * three on LIVE_EVENTS, rationed by onLiveEvents (page every 10 s, count/facets every 60 s).
  * A page refresh after a write keeps the same page — an agent on page 3 stays on page 3.
  */
 export function useDebtorList(
@@ -499,17 +551,7 @@ export function useDebtorList(
     const run = () =>
       refreshDebtorFacets(query, dims).catch((e) => console.error("[debtor-list] facets", e));
     run();
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const onLive = (e: Event) => {
-      if (!affectsList(e)) return;
-      clearTimeout(t);
-      t = setTimeout(run, 400);
-    };
-    for (const ev of LIVE_EVENTS) window.addEventListener(ev, onLive);
-    return () => {
-      clearTimeout(t);
-      for (const ev of LIVE_EVENTS) window.removeEventListener(ev, onLive);
-    };
+    return onLiveEvents(run, FACETS_MIN_GAP_MS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeKey, dimsKey]);
 
@@ -528,17 +570,17 @@ export function useDebtorList(
         refreshDebtorCount(query).catch((e) => console.error("[debtor-list] count", e));
     };
     void run(getDebtorCount(query) === undefined);
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const onLive = (e: Event) => {
-      if (!affectsList(e)) return;
-      clearTimeout(t);
-      t = setTimeout(() => void run(true), 400);
-    };
-    for (const ev of LIVE_EVENTS) window.addEventListener(ev, onLive);
+    // The page reloads at most every PAGE_MIN_GAP_MS; its count only every COUNT_MIN_GAP_MS
+    // (the count visits every matching row).
+    let lastCountAt = Date.now();
+    const stop = onLiveEvents(() => {
+      const withCount = Date.now() - lastCountAt >= COUNT_MIN_GAP_MS;
+      if (withCount) lastCountAt = Date.now();
+      void run(withCount);
+    }, PAGE_MIN_GAP_MS);
     return () => {
       cancelled = true;
-      clearTimeout(t);
-      for (const ev of LIVE_EVENTS) window.removeEventListener(ev, onLive);
+      stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, page]);

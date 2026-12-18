@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, verifySuperadminCaller } from "./supabase-admin.server";
 import { logSuperadminActivity } from "./superadmin-actions.server";
+import { managesAiCalls } from "./ai-agent/test-people.server";
 import { NO_FEATURES, type CompanyFeatures, type FeatureKey } from "./company-features";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
@@ -18,7 +19,7 @@ export async function loadFeatures(clientId: string): Promise<CompanyFeatures> {
     .maybeSingle();
   // Table missing (migration not applied) → everything off, never on.
   if (error || !data) return NO_FEATURES;
-  return { misReports: !!data.mis_reports, reportEmails: !!data.report_emails };
+  return { ...NO_FEATURES, misReports: !!data.mis_reports, reportEmails: !!data.report_emails };
 }
 
 export async function requireFeature(clientId: string, key: FeatureKey): Promise<void> {
@@ -31,7 +32,8 @@ export const getMyFeatures = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<CompanyFeatures> => {
     const c = await verifyCaller(data.accessToken);
     if (!c) return NO_FEATURES;
-    return loadFeatures(c.clientId);
+    const [features, aiCalls] = await Promise.all([loadFeatures(c.clientId), managesAiCalls(c)]);
+    return { ...features, aiCalls };
   });
 
 export const getCompanyFeatures = createServerFn({ method: "POST" })

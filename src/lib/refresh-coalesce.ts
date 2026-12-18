@@ -39,8 +39,10 @@ export function coalesced(run: () => Promise<void>): () => Promise<void> {
  * written: ring seconds, talk time copied from the ledger, the recording importer (every 5 min),
  * a loan ID attached from the disposition screen. */
 export const RECENT_WINDOW_MS = 3 * 60 * 60 * 1000;
-/** A full reload at least this often, for edits to older rows (audits, AI tone). */
-export const FULL_REFRESH_MS = 10 * 60 * 1000;
+/** A full reload at least this often, for edits to older rows (audits, AI tone). Was 10 min;
+ * the full read was the second-heaviest query on the database when it stalled calling on
+ * 14 Dec 2026, so once an hour. */
+export const FULL_REFRESH_MS = 60 * 60 * 1000;
 
 export function needsFullRefresh(opts: {
   requested: boolean;

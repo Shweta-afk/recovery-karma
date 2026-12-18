@@ -12,8 +12,11 @@
 // who copied it listen to a borrower's call for as long as it lasted.
 import { inflateRawSync } from "node:zlib";
 
+import { RECORDING_RETENTION_DAYS } from "./recording-marker";
+
 export {
   CALL_RECORDINGS_BUCKET,
+  RECORDING_RETENTION_DAYS,
   recordingMarker,
   parseRecordingMarker,
   RECORDING_MARKER_PREFIX,
@@ -180,10 +183,6 @@ export const RECORDING_FIRST_LOOK_MS = 45_000;
 
 /** Per-file attempts before giving up (vendor-wide outages don't count — see the importer). */
 export const MAX_RECORDING_ATTEMPTS = 8;
-
-/** SamvadX keeps its own copy of a recording this long, then deletes it (user, 2026-11-20:
- *  "3 or 4 months" — 4 chosen). SkyCRM keeps its own original under its own terms. */
-export const RECORDING_RETENTION_DAYS = 120;
 
 /** Calls that started before this instant have their stored recording deleted. */
 export function recordingRetentionCutoff(nowMs: number, days = RECORDING_RETENTION_DAYS): Date {

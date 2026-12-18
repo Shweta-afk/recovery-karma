@@ -3,6 +3,7 @@ import { todayIstKey } from "@/lib/date-filter";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BotMessageSquare,
   Phone,
   Users,
   ShieldAlert,
@@ -51,6 +52,9 @@ import {
   type DispositionForm,
 } from "@/lib/call-queue/types";
 import { CallQueueContent } from "./dashboard.call-queue";
+import { AiQueueTab } from "@/components/ai-calls/ai-queue-tab";
+import { useAiWork } from "@/components/ai-calls/ai-live";
+import type { AiQueue } from "@/lib/ai-queue-state";
 import { DebtorProfile } from "@/components/debtor-profile";
 import { ActiveCallPanel, ActiveCallModal } from "@/components/call-queue/active-call";
 import {
@@ -99,6 +103,8 @@ export const Route = createFileRoute("/manager/queue")({
       },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): { tab?: "ai" } =>
+    search.tab === "ai" ? { tab: "ai" } : {},
   component: ManagerQueuePage,
 });
 
@@ -108,7 +114,16 @@ export const Route = createFileRoute("/manager/queue")({
 // collide with one and never needs resetting just because the roster changed underneath it.
 const ALL_AGENTS = "__all__";
 
-function AgentLiveViewTab({ agents, self }: { agents: AgentRef[]; self?: AgentRef }) {
+function AgentLiveViewTab({
+  agents,
+  self,
+  aiQueue,
+}: {
+  agents: AgentRef[];
+  self?: AgentRef;
+  /** Its test portfolios are in the AI Queue tab, so not in the manager's own accounts. */
+  aiQueue: AiQueue;
+}) {
   // Opens on the manager's own accounts when they may call (user, 2026-11-25: "add Productive
   // and Progressive Dial for managers") — the whole-team view hides both dial buttons.
   const [selected, setSelected] = useState<string>(self?.id ?? ALL_AGENTS);
@@ -203,6 +218,8 @@ function AgentLiveViewTab({ agents, self }: { agents: AgentRef[]; self?: AgentRe
       <CallQueueContent
         agentId={viewingAll ? agents.map((a) => a.id) : selected}
         agentName={viewingAll ? "Whole Team" : selectedAgent?.name}
+        withoutPortfolios={viewingSelf ? aiQueue.testPortfolioIds : undefined}
+        aiQueue={aiQueue.available ? aiQueue : undefined}
       />
     </div>
   );
@@ -216,6 +233,7 @@ function MyQueueTab({
   startCall,
   hasActiveCall,
   teamAgentIds,
+  aiQueue,
 }: {
   /** The signed-in manager's own operational id (email) — a manager can now be assigned debtor
    * accounts directly (see withSelf in team-store.ts), same as any agent, so their own queue
@@ -228,6 +246,7 @@ function MyQueueTab({
    * org-wide on purpose. Scopes the queue so a manager only sees escalations raised by their
    * own agents. */
   teamAgentIds: string[] | undefined;
+  aiQueue: AiQueue;
 }) {
   const [escalations, setEscalations] = useState<Escalation[]>(() =>
     getOpenEscalationsForAgents(teamAgentIds),
@@ -296,7 +315,12 @@ function MyQueueTab({
         <div className="mb-2 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           My Assigned Accounts
         </div>
-        <CallQueueContent agentId={managerId} agentName={managerName} />
+        <CallQueueContent
+          agentId={managerId}
+          agentName={managerName}
+          withoutPortfolios={aiQueue.testPortfolioIds}
+          aiQueue={aiQueue.available ? aiQueue : undefined}
+        />
       </div>
 
       {/* Manual dial */}
@@ -453,11 +477,24 @@ function ManagerQueuePage() {
   const { activeTeam } = useActiveTeam(managerId);
   const agents = useTeamAgents(activeTeam?.id);
   const canCall = useCanCall();
+  // Above the tabs, so it keeps its place while the manager works My Queue.
+  const { queue: aiQueue } = useAiWork();
+  const aiLeft = aiQueue.items.filter(
+    (i) => i.status === "waiting" || i.status === "calling",
+  ).length;
   // Arriving here from the floating call bar (a Manual Dial call that ended, or Expand): open
   // My Queue, whose Call Queue renders that call's disposition screen. Agent Live View renders
   // nothing when the manager has no team yet.
   const { activeCall: sessionCall } = useCallSession();
   const [tab, setTab] = useState(() => (sessionCall ? "my" : "live"));
+  // The AI bar's link, from any manager page.
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  useEffect(() => {
+    if (search.tab !== "ai" || !aiQueue.available) return;
+    setTab("ai");
+    void navigate({ search: {}, replace: true });
+  }, [search.tab, aiQueue.available, navigate]);
   // Admins are org-wide by design; a manager is scoped to their own agents so the badge
   // matches what My Queue actually lists.
   const teamAgentIds = useMemo(
@@ -653,12 +690,24 @@ function ManagerQueuePage() {
               </Badge>
             )}
           </TabsTrigger>
+          {aiQueue.available && (
+            <TabsTrigger value="ai" className="gap-1.5">
+              <BotMessageSquare className="h-3.5 w-3.5" />
+              AI Queue
+              {aiLeft > 0 && (
+                <Badge variant="secondary" className="ml-1 h-4 px-1.5 text-[10px]">
+                  {aiLeft}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="live" className="mt-4">
           <AgentLiveViewTab
             agents={agents}
             self={canCall ? ({ id: managerId, name: managerName } as AgentRef) : undefined}
+            aiQueue={aiQueue}
           />
         </TabsContent>
         <TabsContent value="my" className="mt-4">
@@ -668,8 +717,14 @@ function ManagerQueuePage() {
             startCall={startCall}
             hasActiveCall={!!activeCall}
             teamAgentIds={teamAgentIds}
+            aiQueue={aiQueue}
           />
         </TabsContent>
+        {aiQueue.available && (
+          <TabsContent value="ai" className="mt-4">
+            <AiQueueTab managerId={managerId} agentIds={agents.map((a) => a.id)} />
+          </TabsContent>
+        )}
       </Tabs>
 
       {activeCall && activeCall.view === "panel" && (

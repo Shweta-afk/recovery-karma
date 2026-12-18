@@ -742,17 +742,125 @@ a human), and our own model built alongside it. Superadmin → **AI Calls (pilot
 `ai-agent/sarvam.server.ts`, pure rules `ai-agent/sarvam-rules.ts` (tested in
 `scripts/sarvam-ai-call.test.ts`). Results arrive at `/api/ai-agent/webhook`; each call's URL
 carries its own HMAC token, and the endpoint returns 503 without `SARVAM_WEBHOOK_SECRET`. Results
-are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, **NOT LIVE**; also added
+are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, live 2026-12-15; also added
 to `erase_company_data`). Agent instructions and the vendor console setup are in
 `docs/AI_AGENT_INSTRUCTIONS.md`.
 
+- **Axiotta Technologies only (user, 2026-12-15):** `AI_PILOT_COMPANY_IDS`, checked when a call is placed and
+  again when it is dialled. The page is superadmin-only; no company screen shows any of this.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.
-- AI results are NOT written to `call_logs` yet. "Paid" is the borrower's word only and is never
-  a payment.
+- **Agent version 2 (2026-12-16)**: greeting doesn't mention AI (only when asked), one first settlement
+  offer (`settlement_offer`, typed per call), weekdays from `calendar`. Versions live in the vendor's
+  console; live calls use `SARVAM_APP_VERSION`, and v2 needs this code live. Dropping the AI
+  disclosure conflicts with the vendor's BFSI terms: settle in writing before real borrowers.
+  Rerun the test list in the instructions doc before publishing a version.
+- **Call bridge (built and installed 2026-12-15; first call worked that evening):** `infra/ai-bridge` (Asterisk on the
+  gateway server) puts AI calls on our own Tata line. It holds the AI service's call, asks
+  `/api/ai-agent/bridge` to dial, and SamvadX dials with `predictive_call` into the AI's own queue,
+  so extension 8612 rings only after pickup (`dialing_phone` sends no answer event). Extension 8612
+  and queue 3106 must belong to no person/team or every dial is refused.
+  One call at a time, 60 s gap. Rules `ai-agent/bridge-rules.ts` (tested in
+  `scripts/ai-bridge.test.ts`); go-live steps and the unproven parts are in its README.
+- **Languages:** six (user, 2026-12-18: Hindi, English, Marathi, Kannada, Tamil, Gujarati),
+  `ai-agent/languages.ts`, browser-safe; the CHECK on `ai_calls.language` still allows the older 11.
+- **Agent v3 (user, 2026-12-16):** "Shraddha", voice Simran; what it may say and why is in
+  `docs/AI_AGENT_INSTRUCTIONS.md`. Live calls use the version in `SARVAM_APP_VERSION` (Railway).
+- **Manager → AI Calls (user, 2026-12-18: on a manager's page, not admin's).** Only the manager whose
+  id is `portfolios.manager_id` of the AI test portfolio sees it (`managesAiCalls` / `testPortfolio`,
+  `features.aiCalls`): Priyanka N. Gaikwad. To move it, change that `manager_id` and the test
+  borrowers' `assigned_agent_id`. She pastes our own team's phones (`parseTestPeople`); each becomes a
+  made-up borrower assigned to her (shown in Call Queue → AI Queue)
+  and a row in server-only `ai_test_numbers` (`migrations/20261217_ai_test_people.sql`, live), which
+  the pilot check reads beside `SARVAM_PILOT_NUMBERS` (`aiNumbers`). A phone on a real borrower is
+  refused. The page shows each call's words and recording, and a Good / Needs fixing mark with
+  a note (`ai_calls.review`): read those notes before changing the agent's instructions. A portfolio
+  with its own calling numbers uses them for AI calls (the test one has Axiotta's 30 Call Queue
+  numbers). Test portfolios (`ai_call_portfolios.is_test`) raise no missed-promise alerts and are left
+  out of the Manager Scorecard (`20261218_scorecard_skips_ai_tests.sql`, live); keep `team_id` NULL,
+  or they enter Collection MIS. One AI call at a time is the limit of one extension (8612), not of
+  lines or numbers; the voice service's basic plan allows 4 at once.
+- **AI calls from Call Queue (2026-12-16).** The AI Queue tab lists only
+  portfolios in server-only `ai_call_portfolios` (insert a row by
+  hand; `bank_name` = the bank the AI says). Accounts wait in `ai_call_queue` and
+  `ai-agent/queue.server.ts` calls them one at a time (10 s timer, live server only), through
+  `placeAiCall`, so every pilot limit still applies. The result becomes a `call_logs` row with
+  `call_type 'bot'` and NO agent (the AI's calls never count in anyone's figures) plus reminders for
+  the assigned agent. "Paid" is the borrower's word: saved as a callback to check, never Paid and
+  never a payment; a settlement is only noted as needing approval. The AI is told the file's
+  `Amount Due`, `Due Date`, `POS`, `Settlement Offer`, `Language` columns (`queue-rules.ts`, tested
+  in `scripts/ai-call-queue.test.ts`). Test portfolio: Axiotta "AI Calls Test", 5 made-up
+  borrowers on pilot phones, now assigned to Priyanka N. Gaikwad. Superadmin test calls still
+  belong to no borrower and write no call log.
+- **AI Queue = the Call Queue screen in AI mode, and the AI's work on every manager page (user,
+  2026-12-18).** `CallQueueContent` with `aiPortfolio` set: same filters, cards and columns, plus tick
+  boxes, "AI call N selected" (max 200, confirm says REAL or test) and today's results
+  (`ai-calls/ai-queue-panel.tsx`). Add a filter once and both tabs have it; never fork the screen again.
+  Its Disposition filter counts the AI's agent-less calls through `debtor_list`'s `p.with_ai`
+  (`migrations/20261218_debtor_list_ai_outcomes.sql`).
+  `AiQueueProvider` (`ai-calls/ai-live.tsx`, in `manager.tsx`) holds the one copy of the AI's state,
+  polling `getAiLive` every 3 s while the AI works, 20 s otherwise, never where AI calls are off. It
+  draws the bar (green = the borrower is talking), the pick-up alert, and the live window.
+- **Listening to and reading an AI call live.** Not SkyCRM's Listen: the manager's phone stays free. The
+  bridge records the call into three growing files and `infra/ai-bridge/samvadx-ai-audio` posts them
+  once a second to `/api/ai-agent/audio` (same `AI_BRIDGE_SECRET`); `ai-agent/live.server.ts` keeps them
+  in memory only, for the length of the call. Words come from Groq Whisper only while somebody is
+  watching; they are a rough live copy, never stored. The saved transcript is the record. Rules pure in
+  `ai-agent/live-rules.ts` (tested in `scripts/ai-live.test.ts`). No sound arriving = the window says so.
+- **Calling again because they asked (user, 2026-12-18; agent v8).** `followUp` (`ai-agent/history.ts`) reads
+  the LAST conversation: a call back the borrower asked for, or a settlement (with its state from
+  `settlement_requests`), goes first in `account_history` as "WHY WE ARE CALLING AGAIN" and sets
+  `call_purpose`. She introduces herself and the bank first, always, then mentions the earlier call. Callbacks that nobody asked for (`NOT_ASKED`: someone else answered, message left, cut
+  off) never say "you asked us". A call back due today may be made although they were spoken to today
+  (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
+  TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Left to a person (2026-12-18, after the first real calls).** `leaveToPeople` (`ai-agent/history.ts`) skips,
+  when its turn comes, anyone who paid on a settlement and anyone whose promise isn't due yet (unless they
+  asked for a call); the reason shows on the AI Queue row. A voicemail is saved as Voicemail, never a call
+  back (`isVoicemail`), and "wrong number" from someone who had said it was paid or settled goes to a person
+  as `wrong_number_unclear` instead of marking the number wrong. Agent v9 carries the matching wording.
+- The AI never rings a borrower somebody is on a call with (`callAccount`, open `telephony_calls` row).
+- **After an AI call (user, 2026-12-18; `migrations/20261218_ai_handoffs.sql`, live).** Borrower profile
+  → **AI calls** tab (only when there are any): summary, outcome, full words + English. A settlement the
+  borrower accepted becomes a `settlement_requests` row (`ai_call_id`, no `requested_by`) for the manager
+  to approve in Payments → Settlements. A settlement / callback / dispute / "paid" opens a row in
+  server-only `ai_handoffs` = the **Needs an agent** card on AI Calls, with a suggested agent
+  (`suggestAgent`, `ai-agent/handoff-rules.ts`: already has it → spoke to them before → fewest AI
+  accounts not yet called → best 30-day result rate). Giving it moves the account and its reminders and
+  tells the agent. `ai_call_portfolios.auto_assign` (default off) does it without a click.
+- **AI Report** (Manager → AI Report, `ai-agent/report.ts`, tested in `scripts/ai-handoffs.test.ts`): the
+  AI's credit starts at its first real conversation; paid with no agent conversation after = "Collected by
+  the AI alone", after one = "Started by AI, closed by an agent" (that agent). `call_type 'bot'` is left
+  out of the Manager Scorecard, Collection MIS, admin reports and portfolio outcome counts. ⚠️ Payments
+  themselves still count to the assigned agent in those reports; undecided before real borrowers.
+- **Agent v5 (user, 2026-12-18)** (v4 skipped): names ONLY the lender, never the agency, even when asked
+  (then "the bank's collection partner, check with the bank"; never claims to be bank staff; says
+  nothing of collections before the borrower confirms who they are). Hinglish, firmer, no threats.
+  Settlement: tells the outstanding, asks THEIR amount; at or above `settlement_offer` accepts it and says
+  the letter will come, below it names ours and offers a call for a better one. SamvadX makes no letter:
+  the manager approves in Payments → Settlements and sends it. Ends every call with the recording line.
+  It reads `account_history` (`ai-agent/history.ts`, `history.server.ts`: calls, promises, notes, payments;
+  never address, family, employer or agents' names). **Deploy this code and set `SARVAM_APP_VERSION=5`
+  together, or the vendor refuses calls.**
+- **Real borrowers (user, 2026-12-18: "Yes, go live", after being told about the open permissions: vendor, RBL, AI disclosure, telecom).** An `ai_call_portfolios` row with
+  `is_test = false` lets the AI ring that portfolio's borrowers on their own phones (`aiNumbers`, by
+  debtor); deleting the row stops it at once. ON since 2026-12-18 14:51 for Priyanka's RBL cards ("Dec2026") only. AI Queue
+  picks the portfolio and "My accounts" / whole team; agents get no AI buttons; only TEST accounts leave
+  the manager's own queue. `enoughForToday`: not after a conversation that day, at most 2 AI calls a day.
+  The AI Report drops test calls once a real portfolio is on. A card's `dpd` is days since the bill date
+  (never told), and RBL's "Settlement Amt." is an old expired settlement, not an offer.
+- **Agent v6 (2026-12-18):** one amount all through (`principal_outstanding` is sent only when more than the
+  amount due), says credit card not loan, and with no settlement offer notes theirs for the team.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
+- **AI Queue tab (user, 2026-12-18)**: Manager → Call Queue → AI Queue (`ai-calls/ai-queue-tab.tsx`),
+  shown only when `useAiQueue().available`. It replaced the AI button that sat in the normal queue. The
+  server runs the list on the AI's own extension, so the manager calls from My Queue at the same time.
+  AI portfolios are left out of the manager's OWN queue (`withoutPortfolios`) so both never ring one
+  borrower; agents' queues keep them, because accounts the AI hands over must appear there. Managers see
+  no line / number / "calls at once" figures (user: "of no use for the manager"). AI call recordings play
+  on the borrower's AI conversations and on AI Calls (`recordingsOf`, `ai-agent/access.server.ts`).
 
 ## What's real vs. aspirational
 
@@ -825,6 +933,16 @@ is told "The Insights server is down right now. Nothing was charged — please t
 (`showLookupError`, `lookup-error-toast.ts`), never a red error. Detection: `PROVIDER_BALANCE_LOW`
 (`provider-balance.ts`); tested in `scripts/server-down-error.test.ts`. The raw reply stays in
 the server log and the lookup row's `error`, for us.
+**Mobile → UAN can answer a LIST (2026-12-16).** Since 16 Dec the provider may return `data.uan`
+as `[{ uan, name }, …]` (one person, several EPFO accounts) instead of one string. `String()` on it
+showed "[object Object],[object Object]" and sent that as the employment lookups' UAN → HTTP 500
+(SX-1904, not charged). `uanList` (catalogue.ts, tested in `scripts/uan-list.test.ts`): display
+lists every UAN; Employment Latest/History use the first by default.
+**Which UAN? (user, 2026-12-16):** when the borrower's Mobile → UAN (or the skip-tracing bundle) returned
+several, the Run dialog asks which one (`uanChoices` / `pickUan`, `profilex/uan-choice.ts`, tested in
+`scripts/uan-choice.test.ts`). The server re-reads the stored lookups and refuses a UAN not in them; the
+trace's `response.requestedUan` records the UAN used, the cache only reuses a result on the same UAN, and
+the card shows the newest result per UAN ("UAN used: …"). Each UAN is a separate paid lookup.
 **Charges report** (Reports → Insights → "Charges report", `components/profilex/charges-report.tsx`,
 server `insights-charges.server.ts`, pure `lib/profilex/charges-report.ts`): admins see every
 lookup their company paid for, managers only their own — found vs not found per service, each
@@ -1368,6 +1486,17 @@ Admin → Users, not counted against agent/manager seats.
   (`call_logs.sentiment`, labelled "Manager's tag") is now saved by `setManagerTone`; it used to go
   through RLS, which silently saved nothing on calls with no debtor. The auditor's score is
   read-only there.
+- **Download recordings (zip)** on All Calls (2026-12-15; `components/audit/download-recordings.tsx`,
+  rules + zip writer + download loop pure in `recording-zip.ts`, tested in
+  `scripts/recording-zip.test.ts`): every call matching the filters, split into zips of ≤ 400 MB, max
+  20,000 recordings per selection, `_index.xlsx` in each. Zips are built IN THE BROWSER from 10-minute
+  signed links (`listRecordingsForZip`, `getRecordingZipLinks`; auditors + admins, own company, refused
+  while "downloads" is paused) — never build them on the server, it also runs live calling. Only
+  `recording_status='stored'` is ever given; `mismatched`/`expired`/failed ones are listed on screen and
+  in the index, never counted. All Calls' list and the zip run the same query (`auditorQuery` on
+  `call_audit_rows`); the SQL `call_audit_list` now serves only the Excel reports. Filter "Not Contacted
+  (NC)" = `NC_OUTCOMES` (`no_answer` + `voicemail`). Measured 2026-12-15 (Axiotta, 30 days): 79,430 NC
+  calls, 9,979 with a recording (12.6%), 10.7 GB — the rest were never picked up.
 - **Audit Queue** (`/auditor/queue`): `buildAuditQueue` picks a stable sample per agent of answered
   calls of at least `MIN_AUDIT_SECONDS`, up to a per-agent target (remembered per browser). Nothing
   is stored, so two auditors see one sample. Batch AI (`BatchAiButton`) runs one call at a time, at

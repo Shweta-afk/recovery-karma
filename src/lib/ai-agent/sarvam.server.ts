@@ -3,11 +3,13 @@
 // (migrations/20261207_ai_calls.sql, server-only). Rules are pure in sarvam-rules.ts.
 // Nothing here runs unless SARVAM_* is set on the server; see docs/AI_AGENT_INSTRUCTIONS.md.
 
+import type { AiLanguage } from "./languages";
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { doNotCallSet } from "../telephony/guard.server";
 import { pausedServices } from "../service-pause.server";
 import { normalisePhone } from "../telephony/guard-rules";
 import { todayIstKey } from "../date-filter";
+import { aiNumbers } from "./test-people.server";
 import {
   AI_REFUSAL_MESSAGE,
   aiCallRefusal,
@@ -16,7 +18,6 @@ import {
   outboundRequest,
   parseSarvamWebhook,
   readSarvamConfig,
-  type AiLanguage,
   type SarvamConfig,
 } from "./sarvam-rules";
 
@@ -49,14 +50,18 @@ export async function placeAiCall(
   input: PlaceAiCallInput,
 ): Promise<{ id: string; attemptId: string | null }> {
   const cfg = requireSarvamConfig();
+  const { assertBridgeFree } = await import("./bridge.server");
+  await assertBridgeFree();
   const phone = normalisePhone(input.phone);
-  const [dnc, paused] = await Promise.all([
+  const [dnc, paused, pilotNumbers] = await Promise.all([
     doNotCallSet(input.clientId, [phone]),
     pausedServices(input.clientId),
+    aiNumbers(input.clientId, cfg.pilotNumbers, input.debtorId),
   ]);
   const refusal = aiCallRefusal({
+    clientId: input.clientId,
     phone,
-    pilotNumbers: cfg.pilotNumbers,
+    pilotNumbers,
     onDoNotCall: dnc.size > 0,
     callingPaused: paused.has("calling"),
     now: new Date(),
@@ -123,7 +128,9 @@ export async function placeAiCall(
   await db()
     .from("ai_calls")
     .update({ status: "placed", vendor_attempt_id: attemptId })
-    .eq("id", id);
+    .eq("id", id)
+    // A very short call's result can arrive first; don't put it back to "placed".
+    .eq("status", "requested");
   return { id, attemptId };
 }
 
@@ -155,6 +162,9 @@ export async function recordAiCallResult(aiCallId: string, body: unknown): Promi
     })
     .eq("id", aiCallId);
   if (error) throw new Error(error.message);
+  // Imported here: queue.server.ts places its calls through this file.
+  const { saveOnBorrower } = await import("./queue.server");
+  await saveOnBorrower(aiCallId, r, o);
   return true;
 }
 

@@ -42,6 +42,7 @@ import {
   Gauge,
   PhoneIncoming,
   Hash,
+  Bot,
 } from "lucide-react";
 import { useCompanyFeatures } from "@/lib/use-company-features";
 import {
@@ -71,6 +72,9 @@ const agentItems = [
 const managerItems = [
   { title: "Dashboard", url: "/manager", icon: BarChart3 },
   { title: "Call Queue", url: "/manager/queue", icon: PhoneCall },
+  // Only the manager of the AI test portfolio (features.aiCalls).
+  { title: "AI Calls", url: "/manager/ai-calls", icon: Bot },
+  { title: "AI Report", url: "/manager/ai-report", icon: BarChart3 },
   { title: "Live Calls", url: "/manager/live-calls", icon: RadioTower },
   { title: "Incoming Calls", url: "/manager/incoming-calls", icon: PhoneIncoming },
   { title: "Number Usage", url: "/manager/number-usage", icon: Hash },
@@ -130,6 +134,7 @@ const superadminItems = [
   { title: "Overview", url: "/superadmin", icon: LayoutDashboard },
   { title: "Companies", url: "/superadmin/companies", icon: Building2 },
   { title: "Health Check", url: "/superadmin/health", icon: Stethoscope },
+  { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Numbers & Lines", url: "/superadmin/numbers", icon: PhoneCall },
   { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Insights Wallet", url: "/superadmin/wallet", icon: Wallet },
@@ -161,7 +166,9 @@ const salesAdminItems = [
 export function AppSidebar({ role }: { role: Role }) {
   // Sellable features stay out of the menu for companies that don't have them.
   const features = useCompanyFeatures();
-  const showItem = (item: { url: string }) => !item.url.endsWith("/mis") || features.misReports;
+  const showItem = (item: { url: string }) =>
+    (!item.url.endsWith("/mis") || features.misReports) &&
+    (!item.url.startsWith("/manager/ai-") || features.aiCalls);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isActive = (url: string) =>

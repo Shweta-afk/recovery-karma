@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { AI_LANGUAGE_CODES } from "../src/lib/ai-agent/languages";
 import { describe, expect, test } from "bun:test";
 import {
   aiCallRefusal,
@@ -39,6 +41,7 @@ describe("config", () => {
 
 describe("who an AI call may go to", () => {
   const base = {
+    clientId: "0a3aedc6-4227-455c-8c89-6821194e2442",
     pilotNumbers: cfg.pilotNumbers,
     onDoNotCall: false,
     callingPaused: false,
@@ -46,6 +49,10 @@ describe("who an AI call may go to", () => {
   };
   test("pilot number in shift is allowed", () => {
     expect(aiCallRefusal({ ...base, phone: "+919876543210" })).toBeNull();
+  });
+  test("any company but Axiotta Technologies is refused", () => {
+    const other = { ...base, clientId: "11111111-1111-1111-1111-111111111111" };
+    expect(aiCallRefusal({ ...other, phone: "9876543210" })).toBe("not_pilot_company");
   });
   test("any other number is refused during the pilot", () => {
     expect(aiCallRefusal({ ...base, phone: "9000000000" })).toBe("not_pilot_number");
@@ -72,22 +79,74 @@ describe("who an AI call may go to", () => {
 
 describe("request to the vendor", () => {
   test("variables are formatted for speech and never carry the full loan ID", () => {
-    const v = aiCallVariables({
-      borrowerName: " Rohit Tambe ",
-      lenderName: "AU Bank",
-      agencyName: "Axiotta",
-      amountDue: 12450.4,
-      dueDate: "2026-12-05",
-      loanReference: "AUL 0000 4821",
-      language: "mr",
-      purpose: "overdue",
-      humanAvailable: false,
-    });
+    const v = aiCallVariables(
+      {
+        borrowerName: " Rohit Tambe ",
+        lenderName: "AU Bank",
+        agencyName: "Axiotta",
+        amountDue: 12450.4,
+        dueDate: "2026-12-05",
+        settlementOffer: null,
+        principalOutstanding: null,
+        loanReference: "AUL 0000 4821",
+        language: "mr",
+        purpose: "overdue",
+        humanAvailable: false,
+      },
+      "2026-12-15",
+    );
     expect(v.amount_due).toBe("12,450");
-    expect(v.due_date).toBe("5 December 2026");
+    expect(v.settlement_offer).toBe("not available");
+    expect(v.principal_outstanding).toBe("not available");
+    expect(v.due_date).toBe("5 December 2026, which was 10 days ago");
     expect(v.loan_last4).toBe("4821");
     expect(v.human_available).toBe("no");
     expect(v.borrower_name).toBe("Rohit Tambe");
+  });
+  test("the next two weeks go with their weekdays, so 'Friday' is never guessed", () => {
+    const { calendar } = aiCallVariables(
+      {
+        borrowerName: "A",
+        lenderName: "B",
+        agencyName: "C",
+        amountDue: null,
+        dueDate: null,
+        settlementOffer: null,
+        principalOutstanding: null,
+        loanReference: null,
+        language: "hi",
+        purpose: "reminder",
+        humanAvailable: false,
+      },
+      "2026-12-18",
+    );
+    expect(calendar).toStartWith("Friday 2026-12-18 (today), Saturday 2026-12-19 (tomorrow), ");
+    expect(calendar).toEndWith("Friday 2027-01-01");
+    expect(calendar.split(", ")).toHaveLength(15);
+  });
+  test("the due date says where it falls, so tomorrow is never spoken of as past", () => {
+    const due = (dueDate: string | null) =>
+      aiCallVariables(
+        {
+          borrowerName: "A",
+          lenderName: "B",
+          agencyName: "C",
+          amountDue: null,
+          dueDate,
+          settlementOffer: null,
+          principalOutstanding: null,
+          loanReference: null,
+          language: "hi",
+          purpose: "reminder",
+          humanAvailable: false,
+        },
+        "2026-12-31",
+      ).due_date;
+    expect(due("2027-01-01")).toBe("1 January 2027, which is tomorrow");
+    expect(due("2026-12-31")).toBe("31 December 2026, which is today");
+    expect(due("2027-01-05")).toBe("5 January 2027, which is 5 days from now");
+    expect(due("2026-12-30")).toBe("30 December 2026, which was yesterday");
+    expect(due(null)).toBe("not available");
   });
   test("outbound body carries +91 number, language and a signed webhook", () => {
     const r = outboundRequest(cfg, {
@@ -158,12 +217,110 @@ describe("webhook", () => {
     });
   });
   test("wrong person and transfers are flagged", () => {
+    // "He'll be home at seven": the AI says it will call then, so the time must survive.
+    expect(
+      aiOutcome(result({ outcome: "not_borrower", callback_time: "2026-12-17 19:00" }), today),
+    ).toMatchObject({ outcome: "no_answer", callbackAt: "2026-12-17 19:00", needsHuman: true });
+    expect(
+      aiOutcome(result({ outcome: "dispute", callback_time: "2026-12-17 11:00" }), today),
+    ).toMatchObject({ outcome: "dispute", callbackAt: "2026-12-17 11:00" });
     expect(aiOutcome(result({ outcome: "not_borrower" }), today)).toMatchObject({
       outcome: "no_answer",
       needsHuman: true,
     });
     expect(aiOutcome(result({ outcome: "transferred" }), today)).toMatchObject({
       outcome: "callback",
+      needsHuman: true,
+    });
+  });
+  test("a promise that also agreed a call back keeps the time and needs a person", () => {
+    const promise = { outcome: "ptp", ptp_amount: "5000", ptp_date: today };
+    expect(
+      aiOutcome(result({ ...promise, callback_time: "2026-12-17 14:00" }), today),
+    ).toMatchObject({
+      outcome: "promised",
+      promiseAmount: 5000,
+      callbackAt: "2026-12-17 14:00",
+      needsHuman: true,
+    });
+    expect(aiOutcome(result(promise), today)).toMatchObject({
+      outcome: "promised",
+      callbackAt: null,
+      needsHuman: false,
+    });
+  });
+
+  test("answered, spoke, then hung up: a callback for a person, not a no answer", () => {
+    const call = (interaction_transcript: unknown) =>
+      aiOutcome(
+        parseSarvamWebhook({
+          attempt_id: "a1",
+          status: "connected",
+          duration: 20,
+          final_agent_variables: { outcome: "no_conversation" },
+          interaction_transcript,
+        })!,
+        today,
+      );
+    const agent = { role: "agent", en_text: "Hello", indic_text: "नमस्ते" };
+    expect(call([agent, { role: "user", en_text: "Yes", indic_text: "हाँ" }])).toMatchObject({
+      outcome: "callback",
+      aiOutcome: "ended_early",
+      needsHuman: true,
+    });
+    for (const t of [[agent], [agent, { role: "user", indic_text: " " }], null])
+      expect(call(t)).toMatchObject({ outcome: "no_answer", aiOutcome: "no_conversation" });
+  });
+  const said = (word: string, ...lines: string[]) =>
+    aiOutcome(
+      parseSarvamWebhook({
+        attempt_id: "a1",
+        status: "connected",
+        duration: 20,
+        final_agent_variables: { outcome: word },
+        interaction_transcript: [
+          { role: "agent", en_text: "Hello" },
+          ...lines.map((en_text) => ({ role: "user", en_text })),
+        ],
+      })!,
+      today,
+    );
+  test("a voicemail is nobody, whatever the AI called it", () => {
+    for (const t of [
+      "At the tone, please record your message. When you have finished recording, you may hang up.",
+      "Record your message. When you have finished recording, you may hang up.",
+    ])
+      expect(said("no_conversation", t)).toMatchObject({
+        outcome: "no_answer",
+        aiOutcome: "voicemail",
+        needsHuman: false,
+      });
+    expect(said("callback", "Yes, I'll record it, call later").aiOutcome).toBe("callback");
+  });
+  test("'wrong number' from someone who knew of the settlement is checked by a person", () => {
+    expect(
+      said("wrong_number", "Yes, tell me", "A settlement has been made.", "Wrong number."),
+    ).toMatchObject({ outcome: "paid", aiOutcome: "wrong_number_unclear", needsHuman: true });
+    expect(said("wrong_number", "Who? Wrong number.").aiOutcome).toBe("wrong_number");
+    expect(said("wrong_number", "I have not paid anything, wrong number").aiOutcome).toBe(
+      "wrong_number",
+    );
+  });
+  test("an accepted first settlement offer always goes to a person to approve", () => {
+    expect(
+      aiOutcome(
+        result({ outcome: "settlement", ptp_amount: "4000", ptp_date: "2026-12-12" }),
+        today,
+      ),
+    ).toMatchObject({
+      outcome: "settlement",
+      promiseAmount: 4000,
+      promiseDate: "2026-12-12",
+      needsHuman: true,
+    });
+    expect(aiOutcome(result({ outcome: "settlement" }), today)).toMatchObject({
+      outcome: "callback",
+      aiOutcome: "settlement_unclear",
       needsHuman: true,
     });
   });
@@ -175,5 +332,14 @@ describe("webhook", () => {
   test("billing rounds connected calls up to whole minutes", () => {
     expect(billedMinutes(result({}, "connected", 35))).toBe(1);
     expect(billedMinutes(result({}, "connected", 61))).toBe(2);
+  });
+});
+
+describe("languages", () => {
+  test("the database accepts every language the form offers", () => {
+    const sql = readFileSync("src/supabase/migrations/20261216_ai_calls_all_languages.sql", "utf8");
+    const allowed = [...sql.matchAll(/'([a-z]{2})'/g)].map((m) => m[1]);
+    expect(AI_LANGUAGE_CODES).toEqual(["hi", "en", "mr", "gu", "kn", "ta"]);
+    for (const code of AI_LANGUAGE_CODES) expect(allowed).toContain(code);
   });
 });

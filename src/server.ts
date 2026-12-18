@@ -5,6 +5,12 @@ import { renderErrorPage } from "./lib/error-page";
 import { CSP_REPORT_PATH, buildCspReportOnly, handleCspReport } from "./lib/csp";
 import { TELEPHONY_WEBHOOK_PATH, handleTelephonyWebhook } from "./lib/telephony/webhook-handler";
 import { AI_AGENT_WEBHOOK_PATH, handleAiAgentWebhook } from "./lib/ai-agent/webhook";
+import {
+  AI_AUDIO_PATH,
+  AI_BRIDGE_PATH,
+  handleAiAudio,
+  handleAiBridge,
+} from "./lib/ai-agent/bridge";
 import { ARCHIVE_CRON_PATH, handleArchiveCron } from "./lib/archive-cron.server";
 import { APP_PING_BODY, APP_PING_PATH } from "./lib/company-address";
 import { SALES_LEAD_PATH, handleSalesLead } from "./lib/sales-lead-endpoint.server";
@@ -13,6 +19,7 @@ import { startReportSchedules } from "./lib/report-schedule-runner.server";
 import { startAgentDayStats } from "./lib/agent-day-stats.server";
 import { startCaseAlerts } from "./lib/case-alerts.server";
 import { startCompanyErasure } from "./lib/company-erasure.server";
+import { startAiCallQueue } from "./lib/ai-agent/queue.server";
 import { startDailyNumbers } from "./lib/telephony/daily-number.server";
 import { RECORDING_LINK_PATH_PREFIX, handleRecordingLink } from "./lib/recording-share-link.server";
 
@@ -30,6 +37,9 @@ startCaseAlerts();
 
 // Each company's daily fresh Manual Dial number, picked from 07:30 IST (daily-number.server.ts).
 startDailyNumbers();
+
+// Accounts handed to the AI from Call Queue, one call at a time (ai-agent/queue.server.ts).
+startAiCallQueue();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -109,6 +119,13 @@ async function handleRequest(request: Request, env: unknown, ctx: unknown): Prom
     // AI call results from the voice-agent vendor (src/lib/ai-agent/webhook.ts).
     if (new URL(request.url).pathname === AI_AGENT_WEBHOOK_PATH) {
       return await handleAiAgentWebhook(request);
+    }
+    // Our own call bridge asking to dial for a waiting AI call (src/lib/ai-agent/bridge.ts).
+    if (new URL(request.url).pathname === AI_BRIDGE_PATH) {
+      return await handleAiBridge(request);
+    }
+    if (new URL(request.url).pathname === AI_AUDIO_PATH) {
+      return await handleAiAudio(request);
     }
     // The daily archive schedule (pg_cron + pg_net) — see src/lib/archive-cron.server.ts.
     if (new URL(request.url).pathname === ARCHIVE_CRON_PATH) {

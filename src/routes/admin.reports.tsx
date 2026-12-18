@@ -117,6 +117,9 @@ export const Route = createFileRoute("/admin/reports")({
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
+/** AI calls have their own report (Manager → AI Report) and count for nobody here. */
+const peoplesCalls = () => getDispositions().filter((d) => d.callType !== "bot");
+
 function isSameDay(iso: string, now: Date): boolean {
   const d = new Date(iso);
   return (
@@ -166,7 +169,7 @@ function formatIST(iso: string): string {
 
 function AdminReportsPage() {
   const teams = useTeams();
-  const [disps, setDisps] = useState<DispositionRecord[]>(() => getDispositions());
+  const [disps, setDisps] = useState<DispositionRecord[]>(peoplesCalls);
   const [insightsPeriod, setInsightsPeriod] = useState<InsightsPeriod>("this-month");
   const [search, setSearch] = useState("");
   const [expandedTeam, setExpandedTeam] = useState<string | null>(null);
@@ -182,7 +185,7 @@ function AdminReportsPage() {
   useRoster(); // triggers a background refresh so agent names stay current
 
   useEffect(() => {
-    const load = () => setDisps(getDispositions());
+    const load = () => setDisps(peoplesCalls());
     window.addEventListener("dispositions-updated", load);
     refreshDispositions();
     return () => {

@@ -28,12 +28,19 @@ CREATE TABLE IF NOT EXISTS public.ai_calls (
   summary text,
   final_variables jsonb,
   transcript jsonb,
+  -- The call bridge (infra/ai-bridge): which bridge call this is and our own dial's ledger row.
+  bridge_id text,
+  bridge_started_at timestamptz,
+  bridge_ended_at timestamptz,
+  ledger_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   ended_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS ai_calls_client_created ON public.ai_calls (client_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS ai_calls_vendor_attempt
   ON public.ai_calls (vendor_attempt_id) WHERE vendor_attempt_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ai_calls_bridge
+  ON public.ai_calls (bridge_id) WHERE bridge_id IS NOT NULL;
 ALTER TABLE public.ai_calls ENABLE ROW LEVEL SECURITY;
 GRANT ALL ON public.ai_calls TO service_role;
 

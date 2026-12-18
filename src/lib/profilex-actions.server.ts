@@ -48,6 +48,7 @@ import {
   type ProfilexService,
 } from "./profilex/catalogue";
 import { toOutcomeRow, type OutcomeRpcRow } from "./profilex/outcome";
+import { pickUan, uanChoices, usedUan } from "./profilex/uan-choice";
 import { buildLoanLookupData, type LoanTraceInput } from "./profilex/loan-lookup-data";
 import { buildPrefill } from "./cibil/payprime";
 import { fetchAllRows } from "./fetch-all-rows";
@@ -181,22 +182,35 @@ export async function loadSettings(clientId: string): Promise<ProfilexSettings> 
  * this is the link that keeps them inside the "portfolio data only" rule: the value is read from
  * a stored trace, never accepted from the browser.
  */
-async function derivedValue(debtorId: string, from: DerivedFrom): Promise<string | null> {
+/** The `data` of the newest done trace of each of `from`'s sources, in source order. */
+async function derivedSourceData(
+  debtorId: string,
+  from: DerivedFrom,
+): Promise<(Row | undefined)[]> {
   const admin = db();
+  return Promise.all(
+    from.sources.map(async (source) => {
+      const { data } = await admin
+        .from("debtor_traces")
+        .select("response")
+        .eq("debtor_id", debtorId)
+        .eq("service_id", source.service)
+        .eq("state", "done")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return (data?.response as Row | undefined)?.data as Row | undefined;
+    }),
+  );
+}
+
+async function derivedValue(debtorId: string, from: DerivedFrom): Promise<string | null> {
   // Sources in catalogue order: the standalone service first, then any bundle that carries the
   // same block. The first one holding a value wins.
-  for (const source of from.sources) {
-    const { data } = await admin
-      .from("debtor_traces")
-      .select("response")
-      .eq("debtor_id", debtorId)
-      .eq("service_id", source.service)
-      .eq("state", "done")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const payload = (data?.response as Row | undefined)?.data as Row | undefined;
-    const value = payload ? source.extract(payload) : null;
+  const payloads = await derivedSourceData(debtorId, from);
+  for (let i = 0; i < from.sources.length; i++) {
+    const payload = payloads[i];
+    const value = payload ? from.sources[i].extract(payload) : null;
     if (value) return value;
   }
   return null;
@@ -446,6 +460,9 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
         debtorId: idSchema,
         serviceId: shortText(64),
         force: z.boolean().optional(),
+        // Employment lookups only: which of the borrower's UANs to run on. Checked against the
+        // UANs their own Mobile to UAN lookup returned — see pickUan.
+        uan: z.string().trim().max(20).optional(),
       })
       .parse(d),
   )
@@ -503,6 +520,9 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
 
     // Resolve the input, still without trusting the browser for any of it.
     let requestBody: Record<string, string>;
+    // Employment lookups: the borrower's UANs and the one this run uses (recorded on the trace).
+    let uanOptions: string[] = [];
+    let chosenUan: string | null = null;
     const PHONE_INPUTS = [
       "mobile",
       "phone",
@@ -555,7 +575,17 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
     } else {
       const from = service.derivedFrom;
       if (!from) throw new Error(`"${service.label}" is misconfigured — no source for its input`);
-      const value = await derivedValue(debtor.id as string, from);
+      let value: string | null;
+      if (service.input === "uan") {
+        uanOptions = uanChoices(from, await derivedSourceData(debtor.id as string, from));
+        const picked = pickUan(uanOptions, data.uan);
+        if (picked.error) throw new Error(picked.error);
+        value = picked.uan;
+        chosenUan = value;
+      } else {
+        if (data.uan) throw new Error(`"${service.label}" does not take a UAN.`);
+        value = await derivedValue(debtor.id as string, from);
+      }
       if (!value) {
         throw new Error(
           `No ${service.input.toUpperCase()} on file for ${debtor.name}. Run "${from.label}" ` +
@@ -568,15 +598,20 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
     // Cache. A found result stays good for hit_ttl_hours, a miss for the shorter miss_ttl_hours,
     // so a dead lookup isn't re-purchased daily but can still refresh once data appears.
     if (!data.force) {
-      const { data: prior } = await admin
+      // An employment result only answers for the UAN it ran on, so look a little further back
+      // for the newest one on the chosen UAN.
+      const { data: priors } = await admin
         .from("debtor_traces")
         .select("*")
         .eq("debtor_id", debtor.id)
         .eq("service_id", service.id)
         .eq("state", "done")
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(service.input === "uan" ? 20 : 1);
+      const prior = (priors ?? []).find(
+        (t: { response: unknown }) =>
+          service.input !== "uan" || usedUan(t.response, uanOptions[0] ?? null) === chosenUan,
+      );
       if (prior) {
         const ttlHours = isHit(prior.provider_status as string | null)
           ? settings.hit_ttl_hours
@@ -745,7 +780,11 @@ export const runProfilexTrace = createServerFn({ method: "POST" })
         billable,
         cost,
         transaction_id: (json?.transactionId as string | undefined) ?? null,
-        response: json ?? { raw: raw.slice(0, 4000) },
+        // An employment lookup also records the UAN it ran on (the provider's reply does not).
+        response: {
+          ...(json ?? { raw: raw.slice(0, 4000) }),
+          ...(chosenUan ? { requestedUan: chosenUan } : {}),
+        },
         // Record WHICH client id produced a failure. The provider returns an identical error for
         // "no access" and "could not resolve your account from this id", so without this there is
         // no way to tell a genuine entitlement problem from a deployment still running a stale

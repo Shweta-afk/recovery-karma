@@ -3,9 +3,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifySuperadminCaller } from "./supabase-admin.server";
+import { todayIstKey } from "./date-filter";
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { listAiCalls, placeAiCall, sarvamConfig, type AiCallRow } from "./ai-agent/sarvam.server";
-import { aiCallVariables } from "./ai-agent/sarvam-rules";
+import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
+import { AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
+import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
 
 async function requireSuperadmin(token: string) {
   const caller = await verifySuperadminCaller(token);
@@ -34,6 +37,7 @@ export const getAiCallsOverview = createServerFn({ method: "POST" })
       getSupabaseAdmin()
         .from("clients")
         .select("id, company_name")
+        .in("id", [...AI_PILOT_COMPANY_IDS])
         .is("closed_at", null)
         .order("company_name"),
     ]);
@@ -63,10 +67,20 @@ export const startAiTestCall = createServerFn({ method: "POST" })
         accessToken: tokenSchema,
         clientId: idSchema,
         phone: z.string().trim().min(10).max(16),
-        language: z.enum(["hi", "en", "mr"]),
+        language: z.enum(AI_LANGUAGE_CODES),
         borrowerName: z.string().trim().min(1).max(100),
         lenderName: z.string().trim().min(1).max(100),
         amountDue: z.number().finite().nonnegative().max(100_000_000).nullable(),
+        settlementOffer: z.number().finite().positive().max(100_000_000).nullable(),
+        // May be missing: a page opened before the deploy that added it doesn't send it, and every
+        // call from such a page was refused (2026-12-16).
+        principalOutstanding: z
+          .number()
+          .finite()
+          .positive()
+          .max(1_000_000_000)
+          .nullable()
+          .default(null),
         dueDate: z
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -79,23 +93,30 @@ export const startAiTestCall = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireSuperadmin(data.accessToken);
+    if (!AI_PILOT_COMPANY_IDS.has(data.clientId))
+      throw new Error(AI_REFUSAL_MESSAGE.not_pilot_company);
     const { data: client } = await getSupabaseAdmin()
       .from("clients")
       .select("id, company_name")
       .eq("id", data.clientId)
       .maybeSingle();
     if (!client) throw new Error("Company not found.");
-    const variables = aiCallVariables({
-      borrowerName: data.borrowerName,
-      lenderName: data.lenderName,
-      agencyName: (client as { company_name: string }).company_name,
-      amountDue: data.amountDue,
-      dueDate: data.dueDate,
-      loanReference: data.loanReference,
-      language: data.language,
-      purpose: data.purpose,
-      humanAvailable: data.humanAvailable,
-    });
+    const variables = aiCallVariables(
+      {
+        borrowerName: data.borrowerName,
+        lenderName: data.lenderName,
+        agencyName: (client as { company_name: string }).company_name,
+        amountDue: data.amountDue,
+        dueDate: data.dueDate,
+        settlementOffer: data.settlementOffer,
+        principalOutstanding: data.principalOutstanding,
+        loanReference: data.loanReference,
+        language: data.language,
+        purpose: data.purpose,
+        humanAvailable: data.humanAvailable,
+      },
+      todayIstKey(),
+    );
     const result = await placeAiCall({
       clientId: data.clientId,
       phone: data.phone,

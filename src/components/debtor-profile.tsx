@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AiConversations } from "@/components/ai-calls/ai-conversations";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
@@ -192,8 +193,11 @@ export function DebtorProfile({
   d,
   onClose,
   onCall,
+  initialTab,
 }: {
   d: Debtor;
+  /** "ai" opens on the AI's calls. */
+  initialTab?: "ai";
   onClose: () => void;
   /** Places a real call to this debtor. Omitted where nothing in the surrounding page can
    * actually start one (e.g. the standalone Debtors page has no dialer context) — the Call Now
@@ -231,6 +235,8 @@ export function DebtorProfile({
     () => disps.filter((r) => r.debtorId === d.id).sort((a, b) => b.time.localeCompare(a.time)),
     [disps, d.id],
   );
+  // The AI's own calls (call_type "bot") get their tab with the words said.
+  const hasAiCalls = debtorCalls.some((r) => r.callType === "bot");
   const [updateOpen, setUpdateOpen] = useState(false);
   // An ad-hoc Manual Dial contact has no account row to file a disposition against.
   const canUpdateDisposition = isUuid(d.id);
@@ -345,15 +351,23 @@ export function DebtorProfile({
 
       {/* Tabs */}
       <div className="flex-1 overflow-hidden">
-        <Tabs defaultValue="overview" className="h-full flex flex-col">
+        <Tabs defaultValue={initialTab ?? "overview"} className="h-full flex flex-col">
           <TabsList className="flex-shrink-0 rounded-none border-b border-border bg-transparent px-6 h-10 justify-start gap-1">
-            {["overview", "calls", "insights", "messages", "payments", "disputes"].map((t) => (
+            {[
+              "overview",
+              "calls",
+              ...(hasAiCalls ? ["ai"] : []),
+              "insights",
+              "messages",
+              "payments",
+              "disputes",
+            ].map((t) => (
               <TabsTrigger
                 key={t}
                 value={t}
                 className="capitalize text-xs data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:border-b-2 data-[state=active]:border-foreground rounded-none pb-2 text-muted-foreground"
               >
-                {t}
+                {t === "ai" ? "AI calls" : t}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -617,9 +631,11 @@ export function DebtorProfile({
                               {formatDuration(c.durationSeconds)}
                             </span>
                             <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                              {c.callType === "human"
-                                ? "Agent"
-                                : (c.callType ?? "Agent").toUpperCase()}
+                              {c.callType === "bot"
+                                ? "AI"
+                                : c.callType === "human"
+                                  ? "Agent"
+                                  : (c.callType ?? "Agent").toUpperCase()}
                             </Badge>
                           </>
                         )}
@@ -639,6 +655,12 @@ export function DebtorProfile({
               </div>
             )}
           </TabsContent>
+
+          {hasAiCalls && (
+            <TabsContent value="ai" className="flex-1 overflow-y-auto px-6 py-4 mt-0">
+              <AiConversations debtorId={d.id} />
+            </TabsContent>
+          )}
 
           {/* Trace — ProfileX skip-tracing. Managers/admins can run a lookup here; agents see
               whatever their manager already paid for, read-only. Role gate lives in TracePanel. */}

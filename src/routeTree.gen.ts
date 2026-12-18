@@ -56,6 +56,8 @@ import { Route as DashboardSettingsRouteImport } from './routes/dashboard.settin
 import { Route as DemoFeedbackTokenRouteImport } from './routes/demo-feedback.$token'
 import { Route as ManagerIndexRouteImport } from './routes/manager.index'
 import { Route as ManagerActivityRouteImport } from './routes/manager.activity'
+import { Route as ManagerAiCallsRouteImport } from './routes/manager.ai-calls'
+import { Route as ManagerAiReportRouteImport } from './routes/manager.ai-report'
 import { Route as ManagerAuditRouteImport } from './routes/manager.audit'
 import { Route as ManagerFeedbackFileRouteImport } from './routes/manager.feedback-file'
 import { Route as ManagerIncomingCallsRouteImport } from './routes/manager.incoming-calls'
@@ -329,6 +331,16 @@ const ManagerActivityRoute = ManagerActivityRouteImport.update({
   path: '/activity',
   getParentRoute: () => ManagerRoute,
 } as any)
+const ManagerAiCallsRoute = ManagerAiCallsRouteImport.update({
+  id: '/ai-calls',
+  path: '/ai-calls',
+  getParentRoute: () => ManagerRoute,
+} as any)
+const ManagerAiReportRoute = ManagerAiReportRouteImport.update({
+  id: '/ai-report',
+  path: '/ai-report',
+  getParentRoute: () => ManagerRoute,
+} as any)
 const ManagerAuditRoute = ManagerAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -561,6 +573,8 @@ export interface FileRoutesByFullPath {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
+  '/manager/ai-report': typeof ManagerAiReportRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -641,6 +655,8 @@ export interface FileRoutesByTo {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
+  '/manager/ai-report': typeof ManagerAiReportRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -728,6 +744,8 @@ export interface FileRoutesById {
   '/dashboard/settings': typeof DashboardSettingsRoute
   '/demo-feedback/$token': typeof DemoFeedbackTokenRoute
   '/manager/activity': typeof ManagerActivityRoute
+  '/manager/ai-calls': typeof ManagerAiCallsRoute
+  '/manager/ai-report': typeof ManagerAiReportRoute
   '/manager/audit': typeof ManagerAuditRoute
   '/manager/feedback-file': typeof ManagerFeedbackFileRoute
   '/manager/incoming-calls': typeof ManagerIncomingCallsRoute
@@ -816,6 +834,8 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
+    | '/manager/ai-report'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -896,6 +916,8 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
+    | '/manager/ai-report'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -982,6 +1004,8 @@ export interface FileRouteTypes {
     | '/dashboard/settings'
     | '/demo-feedback/$token'
     | '/manager/activity'
+    | '/manager/ai-calls'
+    | '/manager/ai-report'
     | '/manager/audit'
     | '/manager/feedback-file'
     | '/manager/incoming-calls'
@@ -1374,6 +1398,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagerActivityRouteImport
       parentRoute: typeof ManagerRoute
     }
+    '/manager/ai-calls': {
+      id: '/manager/ai-calls'
+      path: '/ai-calls'
+      fullPath: '/manager/ai-calls'
+      preLoaderRoute: typeof ManagerAiCallsRouteImport
+      parentRoute: typeof ManagerRoute
+    }
+    '/manager/ai-report': {
+      id: '/manager/ai-report'
+      path: '/ai-report'
+      fullPath: '/manager/ai-report'
+      preLoaderRoute: typeof ManagerAiReportRouteImport
+      parentRoute: typeof ManagerRoute
+    }
     '/manager/audit': {
       id: '/manager/audit'
       path: '/audit'
@@ -1727,6 +1765,8 @@ const DashboardRouteWithChildren = DashboardRoute._addFileChildren(
 
 interface ManagerRouteChildren {
   ManagerActivityRoute: typeof ManagerActivityRoute
+  ManagerAiCallsRoute: typeof ManagerAiCallsRoute
+  ManagerAiReportRoute: typeof ManagerAiReportRoute
   ManagerAuditRoute: typeof ManagerAuditRoute
   ManagerFeedbackFileRoute: typeof ManagerFeedbackFileRoute
   ManagerIncomingCallsRoute: typeof ManagerIncomingCallsRoute
@@ -1742,6 +1782,8 @@ interface ManagerRouteChildren {
 
 const ManagerRouteChildren: ManagerRouteChildren = {
   ManagerActivityRoute: ManagerActivityRoute,
+  ManagerAiCallsRoute: ManagerAiCallsRoute,
+  ManagerAiReportRoute: ManagerAiReportRoute,
   ManagerAuditRoute: ManagerAuditRoute,
   ManagerFeedbackFileRoute: ManagerFeedbackFileRoute,
   ManagerIncomingCallsRoute: ManagerIncomingCallsRoute,

@@ -107,6 +107,10 @@ import {
   EscalationModal,
 } from "@/components/call-queue/active-call";
 import { DebtorProfile } from "@/components/debtor-profile";
+import { AiProgress, AiRowBadge, AiRowButton } from "@/components/ai-calls/ai-queue-panel";
+import type { AiQueue } from "@/lib/ai-queue-state";
+import { inAiPill, type AiPill } from "@/lib/ai-agent/live-rules";
+import { Checkbox } from "@/components/ui/checkbox";
 // Re-export so existing importers of this route file (e.g. manager.queue.tsx) keep working —
 // these live in proper shared modules now, not in this route file.
 export { ActiveCallPanel, ActiveCallModal } from "@/components/call-queue/active-call";
@@ -199,6 +203,7 @@ export const Route = createFileRoute("/dashboard/call-queue")({
  * route — which is exactly what the manager's Agent Live View does — throws
  * "Invariant failed" and takes the whole page down. The wrapper is the only place that is
  * guaranteed to be on this route, so the search param is read here and passed down. */
+
 function CallQueuePage() {
   const { filter } = Route.useSearch();
   return <CallQueueContent initialFilter={filter} />;
@@ -235,10 +240,16 @@ function secondsBetween(from: string | undefined, to: string | undefined): numbe
   return Math.round((b - a) / 1000);
 }
 
+/** Most accounts handed to the AI in one press; the server refuses more (AI_QUEUE_MAX). */
+const AI_AT_ONCE = 200;
+
 export function CallQueueContent({
   agentId: agentIdProp,
   agentName: agentNameProp,
   initialFilter,
+  withoutPortfolios,
+  aiQueue,
+  aiPortfolio,
 }: {
   /** A single agent's own book, or (the manager combined "whole team" view) every agent in the
    * list merged into one queue — see buildAssignedQueue in build-queue.ts. */
@@ -247,6 +258,13 @@ export function CallQueueContent({
   /** Seeds the status pill from ?filter=. Supplied by the route wrapper — this component must
    * never read route search itself, see CallQueuePage. */
   initialFilter?: QueueFilter;
+  /** Portfolios left out: the ones in the manager's AI Queue tab, so the AI and the manager never
+   * ring the same borrower. */
+  withoutPortfolios?: string[];
+  /** Managers with AI calls: rows show what the AI is doing with them. */
+  aiQueue?: AiQueue;
+  /** The AI Queue tab: this same screen, for this portfolio, with the AI doing the calling. */
+  aiPortfolio?: { id: string; name: string; isTest: boolean };
 } = {}) {
   const { user } = useAuth();
   // Operational identity is the account email (matches the roster + assignments)
@@ -262,6 +280,20 @@ export function CallQueueContent({
   // render (the caller mapping agents -> ids inline), which would otherwise reload/re-fire
   // every effect below on every render instead of only when the actual membership changes.
   const agentKey = isCombined ? agentId.slice().sort().join(",") : agentId;
+  // Portfolio names and dialer settings — the small portfolios table, no debtor rows.
+  const [portfolioMeta, setPortfolioMeta] = useState(() => getVisiblePortfolioMeta());
+  useEffect(() => {
+    const load = () => setPortfolioMeta(getVisiblePortfolioMeta());
+    const refetch = () => void refreshVisiblePortfolioMeta();
+    window.addEventListener("visible-portfolio-meta-updated", load);
+    window.addEventListener("portfolios-updated", refetch);
+    refetch();
+    return () => {
+      window.removeEventListener("visible-portfolio-meta-updated", load);
+      window.removeEventListener("portfolios-updated", refetch);
+    };
+  }, []);
+
   // Every Call Queue view — an agent's own, a manager reading one agent, or the "whole team"
   // combined view — is scoped by assigned_agent_id, never by portfolio/team membership.
   //
@@ -270,8 +302,19 @@ export function CallQueueContent({
   // counts. It used to download the whole book first (5,086 rows for the largest agent on
   // 2026-10-13, more for a combined team view) and do all of that in the browser.
   // extraHead: the one list that renders bank-file columns (see extraColumns below).
+  const aiMode = !!aiPortfolio && !!aiQueue;
+  const aiPortfolioId = aiPortfolio?.id;
+  const left = withoutPortfolios?.join();
+  const scope = left
+    ? portfolioMeta
+        .filter((p) => !left.includes(p.id) && !p.closedAt)
+        .map((p) => p.id)
+        .join()
+    : "";
   const baseQuery = useMemo<DebtorQuery>(
     () => ({
+      ...(left ? { portfolioIds: scope ? scope.split(",") : [] } : {}),
+      ...(aiPortfolioId ? { portfolioIds: [aiPortfolioId], withAi: true } : {}),
       agents: isCombined ? agentId : [agentId],
       // A closed (or past its end date) portfolio's cycle is over — whoever wasn't carried
       // forward via an approved retention request was recalled by the bank. A bank paid-file
@@ -282,7 +325,7 @@ export function CallQueueContent({
       extraHead: true,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [agentKey],
+    [agentKey, left, scope, aiPortfolioId],
   );
 
   // Agent availability status
@@ -344,20 +387,6 @@ export function CallQueueContent({
     setOpenColFilter(null);
   };
 
-  // Portfolio names and dialer settings — the small portfolios table, no debtor rows.
-  const [portfolioMeta, setPortfolioMeta] = useState(() => getVisiblePortfolioMeta());
-  useEffect(() => {
-    const load = () => setPortfolioMeta(getVisiblePortfolioMeta());
-    const refetch = () => void refreshVisiblePortfolioMeta();
-    window.addEventListener("visible-portfolio-meta-updated", load);
-    window.addEventListener("portfolios-updated", refetch);
-    refetch();
-    return () => {
-      window.removeEventListener("visible-portfolio-meta-updated", load);
-      window.removeEventListener("portfolios-updated", refetch);
-    };
-  }, []);
-
   // Typing shouldn't send a request per keystroke.
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
@@ -393,9 +422,29 @@ export function CallQueueContent({
       ? portfolioFilter
       : "all";
 
+  // AI Queue: narrowed to today's accounts with this AI result, and the ticked accounts.
+  const [aiPill, setAiPill] = useState<AiPill | null>(null);
+  const pillIds =
+    aiMode && aiPill
+      ? [...new Set(aiQueue.items.filter((i) => inAiPill(i, aiPill)).map((i) => i.debtorId))].join()
+      : null;
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [aiStarting, setAiStarting] = useState(false);
+  useEffect(() => setPicked(new Set()), [agentKey, aiPortfolioId]);
+  const pick = (ids: string[], on: boolean) =>
+    setPicked((was) => {
+      const next = new Set(was);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
   const queueQuery = useMemo<DebtorQuery>(
     () => ({
       ...baseQuery,
+      pickIds: pillIds === null ? undefined : pillIds ? pillIds.split(",") : [],
       portfolioId: activePortfolioFilter === "all" ? undefined : activePortfolioFilter,
       search: debouncedSearch.trim() || undefined,
       bucket: bucketFilter === "all" ? undefined : bucketFilter,
@@ -413,6 +462,7 @@ export function CallQueueContent({
     }),
     [
       baseQuery,
+      pillIds,
       activePortfolioFilter,
       debouncedSearch,
       bucketFilter,
@@ -734,7 +784,7 @@ export function CallQueueContent({
     startCall: (d) => startCall(d, { dialMode: "sequential" }),
     // Kept per signed-in user in this tab, so leaving Call Queue (e.g. a manager going to use
     // Manual Dial) or a reload brings the run back paused at the same place.
-    storageKey: isSelf ? `samvadx:progressive:${actingAgentId}` : null,
+    storageKey: isSelf && !aiMode ? `samvadx:progressive:${actingAgentId}` : null,
     loadTargets: (ids) => fetchAllDebtorRows({ ...baseQuery, extraHead: false, ids }),
   });
 
@@ -1023,6 +1073,38 @@ export function CallQueueContent({
     return fetchAllDebtorRows({ ...baseQuery, portfolioId: queueQuery.portfolioId });
   };
 
+  /** AI Queue: the ticked accounts, else everything the filters show, in the order shown. */
+  const startAi = async () => {
+    if (!aiQueue || !aiPortfolio) return;
+    setAiStarting(true);
+    try {
+      const ids = picked.size
+        ? [...picked]
+        : (await fetchAllDebtorRows(queueQuery)).map((d) => d.id);
+      const free = ids.filter((id) => !aiQueue.stateOf(id));
+      const now = free.slice(0, AI_AT_ONCE);
+      if (!now.length) {
+        toast(ids.length ? "These accounts are already waiting for the AI." : "No accounts here.");
+        return;
+      }
+      const kind = aiPortfolio.isTest ? "test" : "REAL";
+      const rest = free.length > now.length ? ` (the first ${now.length} of ${free.length})` : "";
+      if (
+        !window.confirm(
+          `The AI will call ${now.length} ${kind} ${now.length === 1 ? "account" : "accounts"}${rest}, one after another, between 8 am and 8 pm.\n\nPortfolio: ${aiPortfolio.name}. Start?`,
+        )
+      )
+        return;
+      await aiQueue.add(now);
+      setPicked(new Set());
+    } catch (e) {
+      toast.error(errorText(e, "Could not start the AI calls"));
+    } finally {
+      setAiStarting(false);
+    }
+  };
+  const pageIds = queueRows.map((d) => d.id);
+
   // Retained accounts for the collapsible panel — fetched only while it is open.
   const retainedList = useDebtorList(
     retainedOpen
@@ -1171,66 +1253,72 @@ export function CallQueueContent({
   return (
     <div className="space-y-8">
       {/* ── Header ── */}
-      <div className="animate-in fade-in slide-in-from-top-4 duration-500 space-y-3">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Call Queue</h1>
-            <p className="text-sm text-muted-foreground">Live queue · {formatISTDate()}</p>
+      {!aiMode && (
+        <div className="animate-in fade-in slide-in-from-top-4 duration-500 space-y-3">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">Call Queue</h1>
+              <p className="text-sm text-muted-foreground">Live queue · {formatISTDate()}</p>
+            </div>
+
+            {/* Agent availability status widget */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setStatusOpen((o) => !o)}
+                className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs transition-all hover:border-foreground/30"
+              >
+                <span className={cn("h-2 w-2 rounded-full flex-shrink-0", statusMeta.dot)} />
+                <span className={cn("font-medium", statusMeta.txt)}>{statusMeta.label}</span>
+                <ChevronDown className="h-3 w-3 text-muted-foreground ml-0.5" />
+              </button>
+              {statusOpen && (
+                <div className="absolute right-0 top-full mt-1 z-50 w-40 rounded-lg border border-border bg-card shadow-lg py-1">
+                  {(
+                    Object.entries(STATUS_META) as [
+                      AgentStatus,
+                      (typeof STATUS_META)[AgentStatus],
+                    ][]
+                  ).map(([key, s]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setStatus(key);
+                        setStatusOpen(false);
+                        // Persisted now, not just held in React state. This picker has existed
+                        // since the beginning and was never saved, which is why break and idle
+                        // time had to be invented — see agent-presence-store.ts. Only for the
+                        // agent's own queue: a manager viewing someone else's must not stamp
+                        // presence under their name.
+                        if (isSelf) void setAgentStatus(key);
+                      }}
+                      className={cn(
+                        "w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-muted/50",
+                        status === key ? "bg-muted/30" : "",
+                      )}
+                    >
+                      <span className={cn("h-2 w-2 rounded-full flex-shrink-0", s.dot)} />
+                      <span className={cn("font-medium", s.txt)}>{s.label}</span>
+                      {status === key && (
+                        <span className="ml-auto text-[10px] text-muted-foreground">●</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Agent availability status widget */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setStatusOpen((o) => !o)}
-              className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs transition-all hover:border-foreground/30"
-            >
-              <span className={cn("h-2 w-2 rounded-full flex-shrink-0", statusMeta.dot)} />
-              <span className={cn("font-medium", statusMeta.txt)}>{statusMeta.label}</span>
-              <ChevronDown className="h-3 w-3 text-muted-foreground ml-0.5" />
-            </button>
-            {statusOpen && (
-              <div className="absolute right-0 top-full mt-1 z-50 w-40 rounded-lg border border-border bg-card shadow-lg py-1">
-                {(
-                  Object.entries(STATUS_META) as [AgentStatus, (typeof STATUS_META)[AgentStatus]][]
-                ).map(([key, s]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setStatus(key);
-                      setStatusOpen(false);
-                      // Persisted now, not just held in React state. This picker has existed
-                      // since the beginning and was never saved, which is why break and idle
-                      // time had to be invented — see agent-presence-store.ts. Only for the
-                      // agent's own queue: a manager viewing someone else's must not stamp
-                      // presence under their name.
-                      if (isSelf) void setAgentStatus(key);
-                    }}
-                    className={cn(
-                      "w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors hover:bg-muted/50",
-                      status === key ? "bg-muted/30" : "",
-                    )}
-                  >
-                    <span className={cn("h-2 w-2 rounded-full flex-shrink-0", s.dot)} />
-                    <span className={cn("font-medium", s.txt)}>{s.label}</span>
-                    {status === key && (
-                      <span className="ml-auto text-[10px] text-muted-foreground">●</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* ── Mode status bar ── */}
+          <DialerModeBar
+            portfolioMode={portfolioMode}
+            portfolioName={isCombined ? "Combined team view — multiple portfolios" : portfolioName}
+            dialerRunning={dialer.running}
+          />
         </div>
-
-        {/* ── Mode status bar ── */}
-        <DialerModeBar
-          portfolioMode={portfolioMode}
-          portfolioName={isCombined ? "Combined team view — multiple portfolios" : portfolioName}
-          dialerRunning={dialer.running}
-        />
-      </div>
+      )}
+      {aiMode && <AiProgress pill={aiPill} onPill={setAiPill} />}
 
       {/* ── Portfolio switcher — first thing on the page, above every KPI card. Only shown when
           there is more than one open portfolio to choose between. ── */}
@@ -1270,7 +1358,7 @@ export function CallQueueContent({
       )}
 
       {/* ── Priority PTP reminder — PTPs due today, impossible to miss without dismissing ── */}
-      {!ptpBannerDismissed && ptpFollowups.some((p) => p.daysLeft === 0) && (
+      {!aiMode && !ptpBannerDismissed && ptpFollowups.some((p) => p.daysLeft === 0) && (
         <div className="animate-in slide-in-from-top-2 duration-300 flex items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-sm text-destructive font-medium">
           <Bell className="h-4 w-4 flex-shrink-0 animate-pulse" />
           <span>
@@ -1470,19 +1558,21 @@ export function CallQueueContent({
 
       {/* ── PTP Follow-up Tracker ── */}
       <div id="ptp-follow-up-tracker" />
-      <PTPTracker
-        onCall={startCall}
-        onView={setProfileDebtor}
-        queue={ptpList.rows}
-        followups={ptpFollowups}
-        bucketFilter={bucketFilter}
-        search={queueSearch}
-      />
+      {!aiMode && (
+        <PTPTracker
+          onCall={startCall}
+          onView={setProfileDebtor}
+          queue={ptpList.rows}
+          followups={ptpFollowups}
+          bucketFilter={bucketFilter}
+          search={queueSearch}
+        />
+      )}
 
       {/* ── Call Queue ── */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <SectionLabel>Call Queue · Today</SectionLabel>
+          <SectionLabel>{aiMode ? "AI Queue" : "Call Queue"} · Today</SectionLabel>
 
           {/* Dialer controls — above the queue, not in page header. Hidden on the manager's
               combined "whole team" view: dialerSettings below is one portfolio's config
@@ -1490,7 +1580,31 @@ export function CallQueueContent({
               bulk-dial run across accounts that may span several agents' different portfolios
               would silently use the wrong call-mode/rechurn policy for most of them. Calling
               a specific row still works fine either way. */}
-          {!isCombined && (
+          {aiMode && (
+            <div className="flex items-center gap-2">
+              {picked.size > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
+                  Clear selection
+                </Button>
+              )}
+              <Button
+                size="sm"
+                disabled={aiStarting || !queueList.total}
+                onClick={() => void startAi()}
+                className="gap-1.5 bg-success text-sm text-success-foreground hover:bg-success/90"
+              >
+                {aiStarting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Zap className="h-3.5 w-3.5" />
+                )}
+                {picked.size
+                  ? `AI call ${picked.size} selected`
+                  : `AI call ${(queueList.total ?? 0) > AI_AT_ONCE ? `the first ${AI_AT_ONCE}` : `all ${queueList.total ?? 0}`} shown`}
+              </Button>
+            </div>
+          )}
+          {!aiMode && !isCombined && (
             <div className="flex items-center gap-2">
               {/* Manual Dial moved out of this page entirely — it now lives in the
                 always-available ManualDialDock (bottom-left, mounted at the dashboard and
@@ -1793,51 +1907,53 @@ export function CallQueueContent({
         })()}
 
         {/* Currently ringing — sits directly above the queue */}
-        <div className="mt-3 flex items-center gap-3 rounded-xl border border-blue-400/25 bg-blue-500/5 px-4 py-2.5">
-          <span className="h-3 w-3 rounded-full bg-blue-400 animate-pulse flex-shrink-0" />
-          <span className="text-sm font-semibold text-blue-500">
-            Currently Ringing:{" "}
-            {dialer.running ? dialer.legs.filter((c) => c.status === "ringing").length : 0}
-          </span>
-          <span className="text-xs text-muted-foreground">outbound calls active right now</span>
-          {/* Who is ringing — each name opens that borrower's profile. */}
-          {dialer.running && (
-            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              {dialer.legs
-                .filter((c) => c.status === "ringing")
-                .map((c) => {
-                  const debtor = findQueueDebtor(c.loanId);
-                  return debtor ? (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setProfileDebtor(debtor)}
-                      title="Open this borrower's profile"
-                      className="rounded-full border border-blue-400/30 bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
-                    >
-                      {debtor.name}
-                    </button>
-                  ) : (
-                    <span
-                      key={c.id}
-                      className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
-                    >
-                      {c.debtor}
-                    </span>
-                  );
-                })}
-            </div>
-          )}
-          {prodFilter !== "all" && (
-            <button
-              type="button"
-              onClick={() => setProdFilter("all")}
-              className="ml-auto text-xs text-primary hover:underline"
-            >
-              Clear filter ({prodFilter === "productive" ? "Productive" : "Non-Productive"}) ×
-            </button>
-          )}
-        </div>
+        {!aiMode && (
+          <div className="mt-3 flex items-center gap-3 rounded-xl border border-blue-400/25 bg-blue-500/5 px-4 py-2.5">
+            <span className="h-3 w-3 rounded-full bg-blue-400 animate-pulse flex-shrink-0" />
+            <span className="text-sm font-semibold text-blue-500">
+              Currently Ringing:{" "}
+              {dialer.running ? dialer.legs.filter((c) => c.status === "ringing").length : 0}
+            </span>
+            <span className="text-xs text-muted-foreground">outbound calls active right now</span>
+            {/* Who is ringing — each name opens that borrower's profile. */}
+            {dialer.running && (
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                {dialer.legs
+                  .filter((c) => c.status === "ringing")
+                  .map((c) => {
+                    const debtor = findQueueDebtor(c.loanId);
+                    return debtor ? (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setProfileDebtor(debtor)}
+                        title="Open this borrower's profile"
+                        className="rounded-full border border-blue-400/30 bg-background px-2 py-0.5 text-xs font-medium text-primary hover:underline"
+                      >
+                        {debtor.name}
+                      </button>
+                    ) : (
+                      <span
+                        key={c.id}
+                        className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground"
+                      >
+                        {c.debtor}
+                      </span>
+                    );
+                  })}
+              </div>
+            )}
+            {prodFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setProdFilter("all")}
+                className="ml-auto text-xs text-primary hover:underline"
+              >
+                Clear filter ({prodFilter === "productive" ? "Productive" : "Non-Productive"}) ×
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Status filter pills — never wraps; the pills scroll horizontally on their own so
             they always stay on one line. The overflow-x-auto that does that lives on THIS
@@ -2157,13 +2273,22 @@ export function CallQueueContent({
                         Only ever the first row — a sticky-header/sticky-column corner bug, not
                         a table-width issue (reproduced at both 32,900px and 4,600px). */}
                     <TableHead className="sticky left-0 z-20 w-[190px] max-w-[190px] bg-card shadow-[1px_0_0_0_var(--border)] transform-gpu">
-                      <QColHead
-                        label="Debtor"
-                        sortKey="name"
-                        activeSort={qSortKey}
-                        sortDir={qSortDir}
-                        onSort={toggleQSort}
-                      />
+                      <div className="flex items-center gap-2">
+                        {aiMode && (
+                          <Checkbox
+                            aria-label="Select every account on this page"
+                            checked={pageIds.length > 0 && pageIds.every((id) => picked.has(id))}
+                            onCheckedChange={(v) => pick(pageIds, v === true)}
+                          />
+                        )}
+                        <QColHead
+                          label="Debtor"
+                          sortKey="name"
+                          activeSort={qSortKey}
+                          sortDir={qSortDir}
+                          onSort={toggleQSort}
+                        />
+                      </div>
                     </TableHead>
                     <TableHead className="text-muted-foreground text-xs font-medium uppercase tracking-wider">
                       Phone
@@ -2449,6 +2574,9 @@ export function CallQueueContent({
                         onView={setProfileDebtor}
                         loggedOutcome={loggedOutcomes[d.id]}
                         extraColumns={extraColumns}
+                        aiQueue={aiQueue}
+                        picked={aiMode ? picked.has(d.id) : undefined}
+                        onPick={aiMode ? (on) => pick([d.id], on) : undefined}
                       />
                     ))
                   )}
@@ -2603,7 +2731,7 @@ export function CallQueueContent({
       )}
 
       {/* ── Progressive Dial bar (bottom-centre) ── */}
-      {isSelf && <ProgressiveStrip dial={progressive} onClose={progressive.stop} />}
+      {isSelf && !aiMode && <ProgressiveStrip dial={progressive} onClose={progressive.stop} />}
 
       {/* ── Escalation Modal ── */}
       {escalationCall && (
@@ -2649,6 +2777,9 @@ function QueueRow({
   onView,
   loggedOutcome,
   extraColumns,
+  aiQueue,
+  picked,
+  onPick,
 }: {
   d: QueueDebtor;
   index: number;
@@ -2656,7 +2787,13 @@ function QueueRow({
   onView: (d: QueueDebtor) => void;
   loggedOutcome?: { outcome: CallOutcome; time: string };
   extraColumns: string[];
+  aiQueue?: AiQueue;
+  /** AI Queue only: a tick box, and the AI's button. */
+  picked?: boolean;
+  onPick?: (on: boolean) => void;
 }) {
+  const ai = aiQueue?.latestOf(d.id);
+  const aiTalking = aiQueue?.live?.debtorId === d.id && aiQueue.live.phase === "talking";
   const uploadedExtra = (d as QueueDebtor & { _uploadedExtra?: Record<string, string> })
     ._uploadedExtra;
   const b = bucketOf(d.dpd);
@@ -2678,6 +2815,7 @@ function QueueRow({
       className={cn(
         "animate-in fade-in duration-300 hover:bg-primary/5 cursor-pointer align-top",
         loggedOutcome && "bg-success/3",
+        aiTalking && "bg-success/10",
       )}
       style={{ animationDelay: `${Math.min(index * 25, 400)}ms` }}
     >
@@ -2695,44 +2833,60 @@ function QueueRow({
       <TableCell
         className={cn(
           "sticky left-0 z-10 w-[190px] max-w-[190px] overflow-hidden shadow-[1px_0_0_0_var(--border)]",
-          loggedOutcome ? "bg-[color-mix(in_oklch,var(--success)_5%,var(--card))]" : "bg-card",
+          onPick && "w-[230px] max-w-[230px]",
+          aiTalking
+            ? "bg-[color-mix(in_oklab,var(--success)_18%,var(--card))]"
+            : loggedOutcome
+              ? "bg-[color-mix(in_oklab,var(--success)_5%,var(--card))]"
+              : "bg-card",
         )}
       >
-        <button
-          type="button"
-          onClick={() => onView(d)}
-          className="block w-full text-left hover:underline decoration-primary/40 underline-offset-2"
-        >
-          <div className="truncate font-medium text-sm text-foreground">{d.name}</div>
-          {/* Each on its own block-level line — never sharing a line with the ID — so there
+        <div className="flex items-start gap-2">
+          {onPick && (
+            <Checkbox
+              className="mt-0.5"
+              aria-label={`Select ${d.name}`}
+              checked={picked}
+              onCheckedChange={(v) => onPick(v === true)}
+            />
+          )}
+          <button
+            type="button"
+            onClick={() => onView(d)}
+            className="block w-full min-w-0 text-left hover:underline decoration-primary/40 underline-offset-2"
+          >
+            <div className="truncate font-medium text-sm text-foreground">{d.name}</div>
+            {/* Each on its own block-level line — never sharing a line with the ID — so there
               is no flex-wrap reflow for a sticky cell to get wrong. A flex row here (even with
               wrapping) could end up transiently painting the ID and the badge on top of each
               other for the first row in the list; stacked block lines can't. */}
-          <div className="truncate text-[11px] text-muted-foreground">
-            {d.loanReference ?? d.id}
-          </div>
-          {/* Always rendered, at a fixed height, whether or not there's a badge to show —
+            <div className="truncate text-[11px] text-muted-foreground">
+              {d.loanReference ?? d.id}
+            </div>
+            {/* Always rendered, at a fixed height, whether or not there's a badge to show —
               confirmed live (screen recording + manual retest across multiple debtors) that
               rows with a badge (taller, 3 lines) vs. without (2 lines) is the actual thing
               that triggers Chromium's sticky-cell ghosting bug here, not row position — a
               spacer row and transform-gpu on the cell both failed to stop it, but this cell's
               own height varying between rows is the one variable that correlated with every
               reproduction. Reserving the same height on every row removes that variable. */}
-          <div className="mt-0.5 flex h-[15px] items-center gap-1 text-[11px]">
-            {d.retained && <span className="text-violet-500 font-semibold">· Retained</span>}
-            {loggedOutcome && (
-              <span
-                className={cn(
-                  "inline-flex items-center gap-0.5 rounded px-1 py-px text-[9px] font-bold border",
-                  OUTCOME_META[loggedOutcome.outcome].cls,
-                )}
-              >
-                <Check className="h-2.5 w-2.5" />
-                {OUTCOME_META[loggedOutcome.outcome].label} · {loggedOutcome.time}
-              </span>
-            )}
-          </div>
-        </button>
+            <div className="mt-0.5 flex h-[15px] items-center gap-1 text-[11px]">
+              {d.retained && <span className="text-violet-500 font-semibold">· Retained</span>}
+              {ai && <AiRowBadge item={ai} />}
+              {loggedOutcome && !ai && (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-0.5 rounded px-1 py-px text-[9px] font-bold border",
+                    OUTCOME_META[loggedOutcome.outcome].cls,
+                  )}
+                >
+                  <Check className="h-2.5 w-2.5" />
+                  {OUTCOME_META[loggedOutcome.outcome].label} · {loggedOutcome.time}
+                </span>
+              )}
+            </div>
+          </button>
+        </div>
       </TableCell>
       <TableCell className="font-mono text-xs text-foreground">{d.phone}</TableCell>
       <TableCell className="text-right font-medium text-sm">{formatINR(d.loanAmount)}</TableCell>
@@ -2801,7 +2955,7 @@ function QueueRow({
       <TableCell
         className={cn(
           "sticky right-0 z-10 shadow-[-1px_0_0_0_var(--border)]",
-          loggedOutcome ? "bg-[color-mix(in_oklch,var(--success)_5%,var(--card))]" : "bg-card",
+          loggedOutcome ? "bg-[color-mix(in_oklab,var(--success)_5%,var(--card))]" : "bg-card",
         )}
       >
         <div className="flex items-center justify-end gap-1">
@@ -2809,17 +2963,23 @@ function QueueRow({
             size="sm"
             className="h-7 px-2 text-xs gap-1 active:scale-95"
             onClick={() => onCall(d)}
+            disabled={ai?.status === "calling"}
+            title={ai?.status === "calling" ? "The AI is on a call with them" : undefined}
           >
             <Phone className="h-3 w-3" />
             Call
           </Button>
-          <Button
-            size="sm"
-            className="h-7 px-2 text-xs gap-1 bg-success text-success-foreground hover:bg-success/90 active:scale-95"
-          >
-            <MessageCircle className="h-3 w-3" />
-            WA
-          </Button>
+          {onPick ? (
+            <AiRowButton debtorId={d.id} talking={aiTalking} />
+          ) : (
+            <Button
+              size="sm"
+              className="h-7 px-2 text-xs gap-1 bg-success text-success-foreground hover:bg-success/90 active:scale-95"
+            >
+              <MessageCircle className="h-3 w-3" />
+              WA
+            </Button>
+          )}
         </div>
       </TableCell>
     </TableRow>
