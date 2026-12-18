@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
-import { aiPortfolios, asCaller } from "./ai-agent/access.server";
+import { aiPortfolios, asCaller, recordingsOf } from "./ai-agent/access.server";
 import { giveToAgent, teamFor } from "./ai-agent/handoffs.server";
 import type { HandoffReason } from "./ai-agent/handoff-rules";
 import { buildAiReport, type AiReport, type ReportCall } from "./ai-agent/report";
@@ -26,6 +26,8 @@ export interface AiConversation {
   promiseDate: string | null;
   callbackAt: string | null;
   transcript: AiTranscriptLine[];
+  /** For RecordingAudio; null when no recording is stored. */
+  recording: string | null;
   /** Who the account was given to because of this call. */
   givenTo: string | null;
 }
@@ -47,30 +49,34 @@ export const getAiConversations = createServerFn({ method: "POST" })
     const { data: rows, error } = await db()
       .from("ai_calls")
       .select(
-        "id, created_at, status, outcome, ai_outcome, duration_seconds, language, summary, promise_amount, promise_date, callback_at, transcript, ai_handoffs(status, agents!ai_handoffs_assigned_agent_id_fkey(name))",
+        "id, created_at, status, outcome, ai_outcome, duration_seconds, language, summary, promise_amount, promise_date, callback_at, transcript, ledger_id, ai_handoffs(status, agents!ai_handoffs_assigned_agent_id_fkey(name))",
       )
       .eq("client_id", caller.clientId)
       .eq("debtor_id", data.debtorId)
       .order("created_at", { ascending: false })
       .limit(50);
     if (error) throw new Error("Could not load the AI conversations. Please try again.");
-    return (
-      (rows ?? []) as {
-        id: string;
-        created_at: string;
-        status: string;
-        outcome: string | null;
-        ai_outcome: string | null;
-        duration_seconds: number | null;
-        language: AiLanguage;
-        summary: string | null;
-        promise_amount: number | null;
-        promise_date: string | null;
-        callback_at: string | null;
-        transcript: unknown;
-        ai_handoffs: { status: string; agents: { name: string } | null }[];
-      }[]
-    ).map((r) => ({
+    const calls = (rows ?? []) as {
+      id: string;
+      created_at: string;
+      status: string;
+      outcome: string | null;
+      ai_outcome: string | null;
+      duration_seconds: number | null;
+      language: AiLanguage;
+      summary: string | null;
+      promise_amount: number | null;
+      promise_date: string | null;
+      callback_at: string | null;
+      transcript: unknown;
+      ledger_id: string | null;
+      ai_handoffs: { status: string; agents: { name: string } | null }[];
+    }[];
+    const recordings = await recordingsOf(
+      calls.map((r) => r.ledger_id),
+      caller.clientId,
+    );
+    return calls.map((r) => ({
       id: r.id,
       at: r.created_at,
       status: r.status,
@@ -82,6 +88,7 @@ export const getAiConversations = createServerFn({ method: "POST" })
       promiseDate: r.promise_date,
       callbackAt: r.callback_at,
       transcript: transcriptLines(r.transcript),
+      recording: recordings.get(r.ledger_id ?? "") ?? null,
       givenTo: r.ai_handoffs?.find((h) => h.status === "assigned")?.agents?.name ?? null,
     }));
   });

@@ -3,6 +3,7 @@
 // else is answered "off" and never sees the page in the menu.
 import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
+import { recordingsOf } from "./ai-agent/access.server";
 import { transcriptLines, type AiTranscriptLine } from "./ai-agent/transcript";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
@@ -49,6 +50,7 @@ export interface AiTestCall {
   seconds: number | null;
   summary: string | null;
   transcript: AiTranscriptLine[];
+  recording: string | null;
   review: "good" | "fix" | null;
   note: string | null;
 }
@@ -80,7 +82,7 @@ export const getAiTestView = createServerFn({ method: "POST" })
       db()
         .from("ai_calls")
         .select(
-          "id, created_at, variables, status, outcome, ai_outcome, duration_seconds, summary, transcript, review, review_note, debtors(name)",
+          "id, created_at, variables, status, outcome, ai_outcome, duration_seconds, summary, transcript, ledger_id, review, review_note, debtors(name)",
         )
         .eq("client_id", c.clientId)
         // Not the superadmin page's own test calls: those belong to no borrower.
@@ -100,6 +102,10 @@ export const getAiTestView = createServerFn({ method: "POST" })
     ]);
     if (people.error || calls.error || today.error)
       throw new Error("Could not load the AI calls. Please try again.");
+    const recordings = await recordingsOf(
+      ((calls.data ?? []) as { ledger_id: string | null }[]).map((r) => r.ledger_id),
+      c.clientId,
+    );
     const rows = (today.data ?? []) as { status: string; billed_minutes: number | null }[];
     const manual = dids.filter((d) => d.manual && !d.rotation).length;
     return {
@@ -129,6 +135,7 @@ export const getAiTestView = createServerFn({ method: "POST" })
           duration_seconds: number | null;
           summary: string | null;
           transcript: unknown;
+          ledger_id: string | null;
           review: "good" | "fix" | null;
           review_note: string | null;
           debtors: { name: string } | null;
@@ -142,6 +149,7 @@ export const getAiTestView = createServerFn({ method: "POST" })
         seconds: r.duration_seconds,
         summary: r.summary,
         transcript: transcriptLines(r.transcript),
+        recording: recordings.get(r.ledger_id ?? "") ?? null,
         review: r.review,
         note: r.review_note,
       })),

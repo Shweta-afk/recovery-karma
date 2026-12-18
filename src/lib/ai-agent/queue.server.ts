@@ -17,6 +17,7 @@ import {
   type QueueAccount,
   type RunningCall,
 } from "./queue-rules";
+import { recordingsOf } from "./access.server";
 import { handoffReason } from "./handoff-rules";
 import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
 
@@ -211,6 +212,14 @@ export async function saveOnBorrower(
       { onConflict: "id", ignoreDuplicates: true },
     );
   if (error) throw new Error(`AI result not saved on the borrower: ${error.message}`);
+  // The importer links a recording to the call log; when it ran first there was no log to link.
+  const recording = (await recordingsOf([call.ledger_id], call.client_id)).get(call.ledger_id);
+  if (recording)
+    await db()
+      .from("call_logs")
+      .update({ recording_url: recording })
+      .eq("id", aiCallId)
+      .is("recording_url", null);
 
   const result: HandoffCall = {
     id: aiCallId,

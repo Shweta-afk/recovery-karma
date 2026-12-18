@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { AI_PILOT_COMPANY_IDS } from "./pilot";
+import { recordingMarker } from "../telephony/recording-marker";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -33,4 +34,20 @@ export async function aiPortfolios(
   if (!withClosed) q = q.is("closed_at", null);
   const { data: seen } = await q;
   return ((seen ?? []) as { id: string }[]).map((p) => p.id);
+}
+
+/** The stored recording of each call, by its telephony_calls id. Missing = none stored (yet). */
+export async function recordingsOf(
+  ledgerIds: (string | null)[],
+  clientId: string,
+): Promise<Map<string, string>> {
+  const ids = ledgerIds.filter((x): x is string => !!x);
+  if (!ids.length) return new Map();
+  const { data } = await db()
+    .from("telephony_calls")
+    .select("id")
+    .in("id", ids)
+    .eq("client_id", clientId)
+    .eq("recording_status", "stored");
+  return new Map(((data ?? []) as { id: string }[]).map((r) => [r.id, recordingMarker(r.id)]));
 }

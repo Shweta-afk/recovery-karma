@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { RecordingAudio } from "@/components/telephony/recording-audio";
 import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
 import { AiWords, aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { AiCallsPanel, useAiQueue } from "@/components/call-queue/ai-calls";
@@ -286,6 +287,7 @@ function CallRow({ call, onSaved }: { call: AiTestCall; onSaved: () => Promise<v
       {call.summary && <p className="mt-0.5 text-xs text-muted-foreground">{call.summary}</p>}
       {open && (
         <div className="mt-2 space-y-3 rounded-lg bg-muted/40 p-3">
+          {call.recording && <RecordingAudio url={call.recording} compact />}
           <AiWords lines={call.transcript} />
           {call.status === "connected" && (
             <div className="space-y-2 border-t border-border pt-3">

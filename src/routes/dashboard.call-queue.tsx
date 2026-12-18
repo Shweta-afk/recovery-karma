@@ -517,6 +517,22 @@ export function CallQueueContent({
   // server-side for true background dialing with no change here.
   const dialer = useDialerRun();
   const aiQueue = useAiQueue();
+  // The AI may call some portfolios only (pilot); the button shows where this queue has one.
+  const aiPortfolioHere = aiQueue.portfolioIds.find((id) => portfolioCounts.has(id));
+  const showAiAccounts = (portfolioId: string) => {
+    setPortfolioFilter(portfolioId);
+    setProdFilter("all");
+    setQueueFilter("all");
+    setBucketFilter("all");
+    setDispositionFilter("all");
+    setReasonFilter("all");
+    setQueueSearch("");
+    setFilterOutstanding("all");
+    setFilterDpd("all");
+    setFilterScore("all");
+    setFilterStatus("all");
+    setFilterIntensity("all");
+  };
   const [aiStarting, setAiStarting] = useState(false);
   // Which floating board to show while the dialer is running: Predictive opens several lines
   // at once (DialingBoard); Productive works one debtor at a time in list order
@@ -1686,20 +1702,28 @@ export function CallQueueContent({
               </Button>
 
               {/* AI calls (pilot): only where SamvadX switched them on for the portfolio. */}
-              {aiQueue.available && (
+              {aiPortfolioHere && (
                 <Button
                   size="sm"
                   variant="outline"
                   className="gap-1.5 text-sm"
                   disabled={aiStarting}
-                  title={`The AI calls the first ${AI_QUEUE_PICK} accounts of this list, one at a time`}
+                  title={`The AI calls the first ${AI_QUEUE_PICK} test accounts of this list, one at a time. Real borrowers are never called.`}
                   onClick={async () => {
                     setAiStarting(true);
                     try {
                       const rows = (await fetchAllDebtorRows(queueQuery)).filter((d) =>
                         aiQueue.isOn(d.portfolioId),
                       );
-                      if (!rows.length) toast("No accounts in this list can be called by the AI.");
+                      if (!rows.length)
+                        toast("The AI's test accounts are not in the list you are looking at.", {
+                          description:
+                            "For now the AI calls only the test accounts, never real borrowers.",
+                          action: {
+                            label: "Show them",
+                            onClick: () => showAiAccounts(aiPortfolioHere),
+                          },
+                        });
                       else await aiQueue.add(rows.slice(0, AI_QUEUE_PICK).map((d) => d.id));
                     } catch (e) {
                       toast.error(errorText(e, "Could not start the AI calls"));

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RecordingAudio } from "@/components/telephony/recording-audio";
 import { AiWords, aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { getAiConversations, type AiConversation } from "@/lib/ai-handoff-actions.server";
 import { getAccessToken } from "@/lib/access-token";
@@ -64,6 +65,11 @@ function Conversation({ call, openAtFirst }: { call: AiConversation; openAtFirst
       {call.summary && <p className="mt-2">{call.summary}</p>}
       {agreed.length > 0 && (
         <p className="mt-1 text-xs text-muted-foreground">{agreed.join(" · ")}</p>
+      )}
+      {call.recording && (
+        <div>
+          <RecordingAudio url={call.recording} compact />
+        </div>
       )}
       {call.transcript.length > 0 && (
         <Button
