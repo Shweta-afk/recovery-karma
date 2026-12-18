@@ -88,6 +88,7 @@ import { Route as SuperadminInsightsRouteImport } from './routes/superadmin.insi
 import { Route as SuperadminInvoicesRouteImport } from './routes/superadmin.invoices'
 import { Route as SuperadminNumbersRouteImport } from './routes/superadmin.numbers'
 import { Route as SuperadminRevenueRouteImport } from './routes/superadmin.revenue'
+import { Route as SuperadminTrackerRouteImport } from './routes/superadmin.tracker'
 import { Route as SuperadminWalletRouteImport } from './routes/superadmin.wallet'
 import { Route as UnsubscribeTokenRouteImport } from './routes/unsubscribe.$token'
 import { Route as SalesClientsClientIdRouteImport } from './routes/sales.clients.$clientId'
@@ -490,6 +491,11 @@ const SuperadminRevenueRoute = SuperadminRevenueRouteImport.update({
   path: '/revenue',
   getParentRoute: () => SuperadminRoute,
 } as any)
+const SuperadminTrackerRoute = SuperadminTrackerRouteImport.update({
+  id: '/tracker',
+  path: '/tracker',
+  getParentRoute: () => SuperadminRoute,
+} as any)
 const SuperadminWalletRoute = SuperadminWalletRouteImport.update({
   id: '/wallet',
   path: '/wallet',
@@ -597,6 +603,7 @@ export interface FileRoutesByFullPath {
   '/superadmin/invoices': typeof SuperadminInvoicesRoute
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
+  '/superadmin/tracker': typeof SuperadminTrackerRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
@@ -678,6 +685,7 @@ export interface FileRoutesByTo {
   '/superadmin/invoices': typeof SuperadminInvoicesRoute
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
+  '/superadmin/tracker': typeof SuperadminTrackerRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin': typeof AdminIndexRoute
@@ -766,6 +774,7 @@ export interface FileRoutesById {
   '/superadmin/invoices': typeof SuperadminInvoicesRoute
   '/superadmin/numbers': typeof SuperadminNumbersRoute
   '/superadmin/revenue': typeof SuperadminRevenueRoute
+  '/superadmin/tracker': typeof SuperadminTrackerRoute
   '/superadmin/wallet': typeof SuperadminWalletRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
@@ -855,6 +864,7 @@ export interface FileRouteTypes {
     | '/superadmin/invoices'
     | '/superadmin/numbers'
     | '/superadmin/revenue'
+    | '/superadmin/tracker'
     | '/superadmin/wallet'
     | '/unsubscribe/$token'
     | '/admin/'
@@ -936,6 +946,7 @@ export interface FileRouteTypes {
     | '/superadmin/invoices'
     | '/superadmin/numbers'
     | '/superadmin/revenue'
+    | '/superadmin/tracker'
     | '/superadmin/wallet'
     | '/unsubscribe/$token'
     | '/admin'
@@ -1023,6 +1034,7 @@ export interface FileRouteTypes {
     | '/superadmin/invoices'
     | '/superadmin/numbers'
     | '/superadmin/revenue'
+    | '/superadmin/tracker'
     | '/superadmin/wallet'
     | '/unsubscribe/$token'
     | '/admin/'
@@ -1610,6 +1622,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SuperadminRevenueRouteImport
       parentRoute: typeof SuperadminRoute
     }
+    '/superadmin/tracker': {
+      id: '/superadmin/tracker'
+      path: '/tracker'
+      fullPath: '/superadmin/tracker'
+      preLoaderRoute: typeof SuperadminTrackerRouteImport
+      parentRoute: typeof SuperadminRoute
+    }
     '/superadmin/wallet': {
       id: '/superadmin/wallet'
       path: '/wallet'
@@ -1842,6 +1861,7 @@ interface SuperadminRouteChildren {
   SuperadminInvoicesRoute: typeof SuperadminInvoicesRoute
   SuperadminNumbersRoute: typeof SuperadminNumbersRoute
   SuperadminRevenueRoute: typeof SuperadminRevenueRoute
+  SuperadminTrackerRoute: typeof SuperadminTrackerRoute
   SuperadminWalletRoute: typeof SuperadminWalletRoute
   SuperadminIndexRoute: typeof SuperadminIndexRoute
   SuperadminCompaniesClientIdRoute: typeof SuperadminCompaniesClientIdRoute
@@ -1859,6 +1879,7 @@ const SuperadminRouteChildren: SuperadminRouteChildren = {
   SuperadminInvoicesRoute: SuperadminInvoicesRoute,
   SuperadminNumbersRoute: SuperadminNumbersRoute,
   SuperadminRevenueRoute: SuperadminRevenueRoute,
+  SuperadminTrackerRoute: SuperadminTrackerRoute,
   SuperadminWalletRoute: SuperadminWalletRoute,
   SuperadminIndexRoute: SuperadminIndexRoute,
   SuperadminCompaniesClientIdRoute: SuperadminCompaniesClientIdRoute,
