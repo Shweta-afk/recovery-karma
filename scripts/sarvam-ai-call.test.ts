@@ -301,7 +301,8 @@ describe("webhook", () => {
     const stay = "Thanks. Please stay on the line.";
     const ask =
       "Hi, if you record your name and reason for calling, I'll see if this person is available.";
-    for (const lines of [[stay], [ask, stay]])
+    const gone = "This person is not available right now. Goodbye.";
+    for (const lines of [[stay], [ask, stay], [ask, stay, gone]])
       expect(said("callback", ...lines)).toMatchObject({
         outcome: "no_answer",
         aiOutcome: "call_screening",
@@ -312,6 +313,8 @@ describe("webhook", () => {
     expect(said("callback", stay, "At the tone, please record your message").aiOutcome).toBe(
       "voicemail",
     );
+    expect(said("not_borrower", ask, stay, gone).aiOutcome).toBe("call_screening");
+    expect(said("not_borrower", "He is not available right now").aiOutcome).toBe("not_borrower");
     // A person asking to hold is not a machine.
     expect(said("no_conversation", "Please hold on one minute").aiOutcome).toBe("ended_early");
   });

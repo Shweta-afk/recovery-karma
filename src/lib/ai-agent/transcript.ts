@@ -41,7 +41,7 @@ export function isVoicemail(raw: unknown): boolean {
 /** What a phone's automatic call screening says before it rings the person: the iPhone's and
  *  Google's words, and any assistant that asks for a name and a reason. */
 const SCREENING =
-  /record your name|(say|state) your name and (why|the reason)|reason for (calling|your call)|(call )?screening (service|assistant)|see if (this|the) person is available|thank(s| you)[.,!]? please stay on the line/i;
+  /record your name|(say|state) your name and (why|the reason)|reason for (calling|your call)|(call )?screening (service|assistant)|see if (this|the) person is available|\b(this|the) person( you('re| are) (calling|trying to reach))? (is(n't| not| currently| unavailable)|can('t|not))|thank(s| you)[.,!]? please stay on the line/i;
 
 /** The phone's call screening answered and no person ever came on the line. */
 export function onlyCallScreening(raw: unknown): boolean {
