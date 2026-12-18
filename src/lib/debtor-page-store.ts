@@ -19,6 +19,7 @@
 // DEBTOR_PAGE_UPDATED. In memory only (not localStorage), like scoped-debtors.ts. useDebtorList()
 // wires one screen's query to the cache and re-fetches on the app's `*-updated` events so a write
 // anywhere (a disposition, a reassignment, an upload) shows up without a reload.
+import { cleanExtraFilters, type ScheduledFilter } from "./call-queue/column-filters";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { slimExtraFromRow } from "./debtor-extra";
@@ -68,6 +69,12 @@ export const INTENSITY_BANDS = [
   ["6to10", "6 – 10 calls"],
   ["gt10", "More than 10"],
 ] as const;
+export {
+  cleanExtraFilters,
+  SCHEDULED_FILTERS,
+  type ScheduledFilter,
+} from "./call-queue/column-filters";
+
 export type IntensityBand = (typeof INTENSITY_BANDS)[number][0];
 export type QueueStatus = QueueDebtor["queueStatus"];
 export type FacetDim =
@@ -118,6 +125,12 @@ export interface DebtorQuery {
   dpdBand?: "lt30" | "30to60" | "61to90" | "gt90";
   scoreBand?: "high" | "mid" | "low";
   intensity?: IntensityBand;
+  /** Digits the main phone number contains. */
+  phone?: string;
+  /** Call Queue's Scheduled column: the open PTP's date vs today (IST). */
+  scheduled?: ScheduledFilter;
+  /** Bank-file column → text its value must contain (case ignored). */
+  extraFilters?: Record<string, string>;
   sort?: string;
   dir?: "asc" | "desc";
 }
@@ -140,6 +153,9 @@ const FILTER_KEYS: (keyof DebtorQuery)[] = [
   "dpdBand",
   "scoreBand",
   "intensity",
+  "phone",
+  "scheduled",
+  "extraFilters",
   "pickIds",
   "sort",
   "dir",
@@ -266,6 +282,11 @@ async function toParams(q: DebtorQuery): Promise<Record<string, unknown>> {
   if (q.dpdBand) p.dpd_band = q.dpdBand;
   if (q.scoreBand) p.score_band = q.scoreBand;
   if (q.intensity) p.intensity = q.intensity;
+  const phone = (q.phone ?? "").replace(/\D/g, "");
+  if (phone) p.phone = phone;
+  if (q.scheduled) p.scheduled = q.scheduled;
+  const extra = cleanExtraFilters(q.extraFilters);
+  if (extra) p.extra_filters = extra;
   if (q.sort) p.sort = q.sort;
   if (q.dir) p.dir = q.dir;
   return p;

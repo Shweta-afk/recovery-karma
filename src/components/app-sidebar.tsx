@@ -135,6 +135,7 @@ const superadminItems = [
   { title: "Health Check", url: "/superadmin/health", icon: Stethoscope },
   { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Numbers & Lines", url: "/superadmin/numbers", icon: PhoneCall },
+  { title: "Calling Tracker", url: "/superadmin/tracker", icon: ListChecks },
   { title: "Insights Wallet", url: "/superadmin/wallet", icon: Wallet },
   { title: "Insights Activity", url: "/superadmin/insights", icon: Sparkles },
   { title: "Invoices", url: "/superadmin/invoices", icon: FileText },
