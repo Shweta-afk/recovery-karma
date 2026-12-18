@@ -1,6 +1,5 @@
 // Call Queue's AI calls (pilot, 2026-12-16): which portfolios have them, handing accounts over,
 // stopping, and how each one went. Every other company gets an empty answer and sees nothing.
-import { createClient } from "@supabase/supabase-js";
 import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
 import { getSupabaseAdmin, verifyCaller } from "./supabase-admin.server";
@@ -8,18 +7,12 @@ import { enforceRateLimit } from "./rate-limit.server";
 import { istDayKey } from "./monthly-trend";
 import { todayIstKey } from "./date-filter";
 import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
-import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
+import { aiPortfolios, asCaller } from "./ai-agent/access.server";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
-
-const asCaller = (token: string) =>
-  createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
 
 export interface AiQueueItem {
   id: string;
@@ -42,25 +35,6 @@ export interface AiQueueView {
 }
 
 const OFF: AiQueueView = { portfolioIds: [], items: [] };
-
-/** The AI portfolios this person can see: the company's, checked against their own access. */
-async function aiPortfolios(token: string, clientId: string): Promise<string[]> {
-  if (!AI_PILOT_COMPANY_IDS.has(clientId)) return [];
-  const { data, error } = await db()
-    .from("ai_call_portfolios")
-    .select("portfolio_id")
-    .eq("client_id", clientId);
-  if (error || !data?.length) return [];
-  const { data: seen } = await asCaller(token)
-    .from("portfolios")
-    .select("id")
-    .in(
-      "id",
-      (data as { portfolio_id: string }[]).map((p) => p.portfolio_id),
-    )
-    .is("closed_at", null);
-  return ((seen ?? []) as { id: string }[]).map((p) => p.id);
-}
 
 export const getAiQueue = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))

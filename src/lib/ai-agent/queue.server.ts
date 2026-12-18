@@ -14,10 +14,11 @@ import {
   accountInput,
   callLogFor,
   callState,
-  derivedId,
   type QueueAccount,
   type RunningCall,
 } from "./queue-rules";
+import { handoffReason } from "./handoff-rules";
+import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -164,8 +165,8 @@ async function callAccount(row: Waiting): Promise<string> {
   return id;
 }
 
-/** Writes an AI call's result on its borrower: the call record, and a reminder for the agent whose
- *  account it is. No agent on the record, so nobody's own figures count the AI's calls. Safe to
+/** Writes an AI call's result on its borrower: the call record, a reminder for the agent whose
+ *  account it is, a settlement to approve, and the hand-over to a person. No agent on the record, so nobody's own figures count the AI's calls. Safe to
  *  repeat: every row's id comes from the AI call's. */
 export async function saveOnBorrower(
   aiCallId: string,
@@ -182,7 +183,9 @@ export async function saveOnBorrower(
   if (!log) return;
   const { data: d } = await db()
     .from("debtors")
-    .select("name, assigned_agent_id")
+    .select(
+      "name, loan_reference, portfolio_id, assigned_agent_id, outstanding_balance, loan_amount",
+    )
     .eq("id", call.debtor_id)
     .maybeSingle();
   if (!d) return;
@@ -209,37 +212,19 @@ export async function saveOnBorrower(
     );
   if (error) throw new Error(`AI result not saved on the borrower: ${error.message}`);
 
-  if (!d.assigned_agent_id) return;
-  const reminder = { client_id: call.client_id, agent_id: d.assigned_agent_id };
-  const rows: Record<string, unknown>[] = [];
-  if (log.outcome === "promised" && log.promiseDate)
-    rows.push({
-      ...reminder,
-      id: aiCallId,
-      debtor_id: call.debtor_id,
-      kind: "ptp",
-      amount: log.promiseAmount,
-      due_date: log.promiseDate,
-      due_time: null,
-      message: `PTP due — ${d.name} promised the AI ₹${Number(log.promiseAmount).toLocaleString("en-IN")} for ${log.promiseDate}`,
-    });
-  const [date, time] = o.callbackAt?.split(" ") ?? [];
-  if (date)
-    rows.push({
-      ...reminder,
-      id: derivedId(aiCallId, "callback"),
-      debtor_id: call.debtor_id,
-      kind: "callback",
-      amount: null,
-      due_date: date,
-      due_time: time,
-      message: `Callback due — ${d.name} on ${date} at ${time} (agreed with the AI)`,
-    });
-  if (!rows.length) return;
-  const { error: remError } = await db()
-    .from("reminders")
-    .upsert(rows, { onConflict: "id", ignoreDuplicates: true });
-  if (remError) throw new Error(`AI call's reminder not saved: ${remError.message}`);
+  const result: HandoffCall = {
+    id: aiCallId,
+    client_id: call.client_id,
+    debtor_id: call.debtor_id,
+    outcome: o.outcome,
+    promise_amount: o.promiseAmount,
+    promise_date: o.promiseDate,
+    callback_at: o.callbackAt,
+  };
+  if (d.assigned_agent_id) await remindAgent(result, d.name, d.assigned_agent_id);
+  await proposeSettlement(result, d);
+  const reason = handoffReason(r.status, o, r.transcript);
+  if (reason) await openHandoff(result, d, reason);
 }
 
 const g = globalThis as { __samvadxAiQueue?: unknown };

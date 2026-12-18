@@ -3,6 +3,7 @@
 // else is answered "off" and never sees the page in the menu.
 import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
+import { transcriptLines, type AiTranscriptLine } from "./ai-agent/transcript";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
 import { enforceRateLimit } from "./rate-limit.server";
 import { todayIstKey } from "./date-filter";
@@ -39,12 +40,6 @@ export interface AiTestPersonRow {
   idea: string;
 }
 
-export interface AiTranscriptLine {
-  who: "ai" | "person";
-  text: string;
-  english: string | null;
-}
-
 export interface AiTestCall {
   id: string;
   at: string;
@@ -64,23 +59,6 @@ export interface AiTestView {
   lines: { limit: number | null; free: number };
   numbers: { total: number; manual: number; queue: number; daily: number; forAi: number };
   today: { calls: number; answered: number; minutes: number };
-}
-
-function transcriptLines(raw: unknown): AiTranscriptLine[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 400).flatMap((t) => {
-    const r = (t ?? {}) as Record<string, unknown>;
-    const text = String(r.indic_text ?? r.en_text ?? "").trim();
-    const english = String(r.en_text ?? "").trim();
-    if (!text) return [];
-    return [
-      {
-        who: r.role === "user" ? ("person" as const) : ("ai" as const),
-        text,
-        english: english && english !== text ? english : null,
-      },
-    ];
-  });
 }
 
 /** null for everyone but the manager of the AI test portfolio. */

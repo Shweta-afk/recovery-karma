@@ -279,6 +279,7 @@ export async function refreshSettlements(): Promise<void> {
     original_amount: number | string | null;
     proposed_amount: number | string | null;
     agent_notes: string | null;
+    ai_call_id?: string | null;
     status: string;
     created_at: string;
   };
@@ -297,7 +298,9 @@ export async function refreshSettlements(): Promise<void> {
       waiverPct: original > 0 ? Math.round(((original - proposed) / original) * 100) : 0,
       status: r.status as SettlementStatus,
       requestedById: r.requested_by ? agentById.get(r.requested_by)?.email : undefined,
-      requestedByName: (r.requested_by ? agentById.get(r.requested_by)?.name : undefined) ?? "—",
+      requestedByName: r.ai_call_id
+        ? "AI call"
+        : ((r.requested_by ? agentById.get(r.requested_by)?.name : undefined) ?? "—"),
       approvedByName: r.approved_by ? agentById.get(r.approved_by)?.name : undefined,
       notes: r.agent_notes ?? "",
       createdAt: r.created_at,

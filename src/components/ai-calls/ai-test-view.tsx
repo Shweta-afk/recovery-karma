@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
+import { AiWords, aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { AiCallsPanel, useAiQueue } from "@/components/call-queue/ai-calls";
 import { parseTestPeople } from "@/lib/ai-agent/test-people";
 import { getAccessToken } from "@/lib/access-token";
@@ -20,37 +22,7 @@ import {
   type AiTestView as View,
 } from "@/lib/ai-test-actions.server";
 
-const when = new Intl.DateTimeFormat("en-IN", {
-  timeZone: "Asia/Kolkata",
-  day: "numeric",
-  month: "short",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
-const RESULT: Record<string, string> = {
-  ptp: "Promised to pay",
-  promised: "Promised to pay",
-  paid: "Says paid",
-  settlement: "Settlement",
-  callback: "Call back",
-  dispute: "Dispute",
-  refused: "Refused",
-  not_borrower: "Someone else answered",
-  wrong_number: "Wrong number",
-  ended_early: "Cut off early",
-  no_answer: "No answer",
-};
-const STATUS: Record<string, string> = {
-  requested: "Calling",
-  placed: "Calling",
-  no_answer: "No answer",
-  busy: "Busy",
-  failed: "Not connected",
-  error: "Not placed",
-};
-
-function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+export function Tile({ label, value, note }: { label: string; value: string; note: string }) {
   return (
     <Card className="p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
@@ -169,6 +141,8 @@ export function AiTestView() {
       </div>
 
       <AiCallsPanel items={queue.items} running={queue.running} onStop={() => void queue.stop()} />
+
+      <AiHandoffs refreshKey={progress} />
 
       <Card className="space-y-3 p-4">
         <h2 className="font-semibold">Add your team</h2>
@@ -298,34 +272,21 @@ function CallRow({ call, onSaved }: { call: AiTestCall; onSaved: () => Promise<v
         onClick={() => setOpen(!open)}
       >
         <span className="font-medium">{call.name}</span>
-        <Badge variant="outline">
-          {call.status === "connected"
-            ? (RESULT[call.outcome ?? ""] ?? "Answered")
-            : (STATUS[call.status] ?? call.status)}
-        </Badge>
+        <Badge variant="outline">{aiResultLabel(call.status, call.outcome)}</Badge>
         {call.review && (
           <Badge variant={call.review === "good" ? "secondary" : "destructive"}>
             {call.review === "good" ? "Good" : "Needs fixing"}
           </Badge>
         )}
         <span className="ml-auto text-xs text-muted-foreground">
-          {when.format(new Date(call.at))}
+          {aiCallTime(call.at)}
           {call.status === "connected" && call.seconds != null && ` · ${call.seconds} s`}
         </span>
       </button>
       {call.summary && <p className="mt-0.5 text-xs text-muted-foreground">{call.summary}</p>}
       {open && (
         <div className="mt-2 space-y-3 rounded-lg bg-muted/40 p-3">
-          {call.transcript.map((t, i) => (
-            <div key={i}>
-              <span className="text-xs font-semibold">{t.who === "ai" ? "AI" : "Person"}</span>
-              <p>{t.text}</p>
-              {t.english && <p className="text-xs text-muted-foreground">{t.english}</p>}
-            </div>
-          ))}
-          {!call.transcript.length && (
-            <p className="text-xs text-muted-foreground">Nothing was said on this call.</p>
-          )}
+          <AiWords lines={call.transcript} />
           {call.status === "connected" && (
             <div className="space-y-2 border-t border-border pt-3">
               <Textarea

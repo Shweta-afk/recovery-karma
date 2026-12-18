@@ -1,0 +1,36 @@
+// Which AI portfolios a person may work with: the company's, checked against their own access (RLS).
+import { createClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "../supabase-admin.server";
+import { AI_PILOT_COMPANY_IDS } from "./pilot";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
+const db = () => getSupabaseAdmin() as any;
+
+export const asCaller = (token: string) =>
+  createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+
+export async function aiPortfolios(
+  token: string,
+  clientId: string,
+  withClosed = false,
+): Promise<string[]> {
+  if (!AI_PILOT_COMPANY_IDS.has(clientId)) return [];
+  const { data, error } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id")
+    .eq("client_id", clientId);
+  if (error || !data?.length) return [];
+  let q = asCaller(token)
+    .from("portfolios")
+    .select("id")
+    .in(
+      "id",
+      (data as { portfolio_id: string }[]).map((p) => p.portfolio_id),
+    );
+  if (!withClosed) q = q.is("closed_at", null);
+  const { data: seen } = await q;
+  return ((seen ?? []) as { id: string }[]).map((p) => p.id);
+}

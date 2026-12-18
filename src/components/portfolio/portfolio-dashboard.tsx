@@ -1086,10 +1086,13 @@ function CallActivitySection({
   const humanHandled = total - aiHandled;
   const aiPct = total > 0 ? Math.round((aiHandled / total) * 100) : 0;
 
-  const outcomeCounts = disps.reduce<Partial<Record<CallOutcome, number>>>((acc, d) => {
-    acc[d.outcome] = (acc[d.outcome] ?? 0) + 1;
-    return acc;
-  }, {});
+  // People's calls only: the AI's results are in the AI Report.
+  const outcomeCounts = disps
+    .filter((d) => d.callType !== "bot")
+    .reduce<Partial<Record<CallOutcome, number>>>((acc, d) => {
+      acc[d.outcome] = (acc[d.outcome] ?? 0) + 1;
+      return acc;
+    }, {});
 
   return (
     <div>

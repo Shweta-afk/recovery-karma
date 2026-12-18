@@ -793,6 +793,21 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   in `scripts/ai-call-queue.test.ts`). Test portfolio: Axiotta "AI Calls Test", 5 made-up
   borrowers on pilot phones, now assigned to Priyanka N. Gaikwad. Superadmin test calls still
   belong to no borrower and write no call log.
+- **After an AI call (user, 2026-12-18; `migrations/20261218_ai_handoffs.sql`, live).** Borrower profile
+  → **AI calls** tab (only when there are any): summary, outcome, full words + English. A settlement the
+  borrower accepted becomes a `settlement_requests` row (`ai_call_id`, no `requested_by`) for the manager
+  to approve in Payments → Settlements. A settlement / callback / dispute / "paid" opens a row in
+  server-only `ai_handoffs` = the **Needs an agent** card on AI Calls, with a suggested agent
+  (`suggestAgent`, `ai-agent/handoff-rules.ts`: already has it → spoke to them before → fewest AI
+  accounts not yet called → best 30-day result rate). Giving it moves the account and its reminders and
+  tells the agent. `ai_call_portfolios.auto_assign` (default off) does it without a click.
+- **AI Report** (Manager → AI Report, `ai-agent/report.ts`, tested in `scripts/ai-handoffs.test.ts`): the
+  AI's credit starts at its first real conversation; paid with no agent conversation after = "Collected by
+  the AI alone", after one = "Started by AI, closed by an agent" (that agent). `call_type 'bot'` is left
+  out of the Manager Scorecard, Collection MIS, admin reports and portfolio outcome counts. ⚠️ Payments
+  themselves still count to the assigned agent in those reports; undecided before real borrowers.
+- **Agent v4 (2026-12-18)**: short, natural replies. Saved in the vendor console; live once
+  `SARVAM_APP_VERSION=4`. Needs no new code.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
 

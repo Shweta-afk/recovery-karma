@@ -117,7 +117,7 @@ export const decideSettlement = createServerFn({ method: "POST" })
     const sb = asCaller(data.accessToken);
     const { data: row, error: readErr } = await sb
       .from("settlement_requests")
-      .select("id, debtor_id, requested_by, proposed_amount")
+      .select("id, debtor_id, requested_by, proposed_amount, ai_call_id")
       .eq("id", data.id)
       .maybeSingle();
     if (readErr) throw readErr;
@@ -135,13 +135,16 @@ export const decideSettlement = createServerFn({ method: "POST" })
     if (!changed?.length) throw new Error("This settlement was already decided");
     const { data: debtor } = await db()
       .from("debtors")
-      .select("name")
+      .select("name, assigned_agent_id")
       .eq("id", row.debtor_id)
       .maybeSingle();
-    if (row.requested_by) {
+    // An AI call's proposal has no proposer: whoever has the account now tells the borrower.
+    const tell = (row.requested_by ?? (row.ai_call_id ? debtor?.assigned_agent_id : null)) as
+      string | null;
+    if (tell && tell !== caller.agentId) {
       await notify(
         caller.clientId,
-        [row.requested_by as string],
+        [tell],
         "Settlement",
         `${caller.name} ${data.approve ? "approved" : "rejected"} the ${rupees(row.proposed_amount as number)} settlement for ${debtor?.name ?? "a borrower"}.`,
       ).catch((e) => console.warn("[settlement] decided, requester not notified:", e));
