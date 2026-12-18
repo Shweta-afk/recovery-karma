@@ -8,7 +8,7 @@ import { aiPortfolios, asCaller, recordingsOf } from "./ai-agent/access.server";
 import { giveToAgent, teamFor } from "./ai-agent/handoffs.server";
 import type { HandoffReason } from "./ai-agent/handoff-rules";
 import { buildAiReport, type AiReport, type ReportCall } from "./ai-agent/report";
-import { AI_LANGUAGES, type AiLanguage } from "./ai-agent/languages";
+import { languageName } from "./ai-agent/languages";
 import { transcriptLines, type AiTranscriptLine } from "./ai-agent/transcript";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
@@ -63,7 +63,7 @@ export const getAiConversations = createServerFn({ method: "POST" })
       outcome: string | null;
       ai_outcome: string | null;
       duration_seconds: number | null;
-      language: AiLanguage;
+      language: string;
       summary: string | null;
       promise_amount: number | null;
       promise_date: string | null;
@@ -82,7 +82,7 @@ export const getAiConversations = createServerFn({ method: "POST" })
       status: r.status,
       outcome: r.ai_outcome ?? r.outcome,
       seconds: r.duration_seconds,
-      language: AI_LANGUAGES[r.language] ?? r.language,
+      language: languageName(r.language),
       summary: r.summary,
       promiseAmount: r.promise_amount,
       promiseDate: r.promise_date,
@@ -295,7 +295,7 @@ export const getAiReport = createServerFn({ method: "POST" })
       db().from("agents").select("id, name").eq("client_id", c.clientId).limit(1000),
     ]);
     return buildAiReport({
-      calls: calls.map((r) => ({ ...r, language: AI_LANGUAGES[r.language as AiLanguage] ?? "" })),
+      calls: calls.map((r) => ({ ...r, language: languageName(r.language) })),
       handoffs,
       humanCalls,
       payments,

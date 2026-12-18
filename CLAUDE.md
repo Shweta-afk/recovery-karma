@@ -763,8 +763,8 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   and queue 3106 must belong to no person/team or every dial is refused.
   One call at a time, 60 s gap. Rules `ai-agent/bridge-rules.ts` (tested in
   `scripts/ai-bridge.test.ts`); go-live steps and the unproven parts are in its README.
-- **Languages:** 11 (`ai-agent/languages.ts`, browser-safe). Keep in step with the CHECK on
-  `ai_calls.language` (`migrations/20261216_ai_calls_all_languages.sql`, live); a test pins it.
+- **Languages:** six (user, 2026-12-18: Hindi, English, Marathi, Kannada, Tamil, Gujarati),
+  `ai-agent/languages.ts`, browser-safe; the CHECK on `ai_calls.language` still allows the older 11.
 - **Agent v3 (user, 2026-12-16):** "Shraddha", voice Simran; what it may say and why is in
   `docs/AI_AGENT_INSTRUCTIONS.md`. Live calls use the version in `SARVAM_APP_VERSION` (Railway).
 - **Manager → AI Calls (user, 2026-12-18: on a manager's page, not admin's).** Only the manager whose
@@ -806,8 +806,15 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   the AI alone", after one = "Started by AI, closed by an agent" (that agent). `call_type 'bot'` is left
   out of the Manager Scorecard, Collection MIS, admin reports and portfolio outcome counts. ⚠️ Payments
   themselves still count to the assigned agent in those reports; undecided before real borrowers.
-- **Agent v4 (2026-12-18)**: short, natural replies. Saved in the vendor console; live once
-  `SARVAM_APP_VERSION=4`. Needs no new code.
+- **Agent v5 (user, 2026-12-18)** (v4 skipped): names ONLY the lender, never the agency, even when asked
+  (then "the bank's collection partner, check with the bank"; never claims to be bank staff; says
+  nothing of collections before the borrower confirms who they are). Hinglish, firmer, no threats.
+  Settlement: tells the outstanding, asks THEIR amount; at or above `settlement_offer` accepts it and says
+  the letter will come, below it names ours and offers a call for a better one. SamvadX makes no letter:
+  the manager approves in Payments → Settlements and sends it. Ends every call with the recording line.
+  It reads `account_history` (`ai-agent/history.ts`, `history.server.ts`: calls, promises, notes, payments;
+  never address, family, employer or agents' names). **Deploy this code and set `SARVAM_APP_VERSION=5`
+  together, or the vendor refuses calls.**
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
 - **AI Queue tab (user, 2026-12-18)**: Manager → Call Queue → AI Queue (`ai-calls/ai-queue-tab.tsx`),

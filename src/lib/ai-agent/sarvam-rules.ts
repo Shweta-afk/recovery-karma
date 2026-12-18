@@ -123,6 +123,8 @@ export interface AiCallVariablesInput {
   language: AiLanguage;
   purpose: "reminder" | "overdue" | "broken_ptp";
   humanAvailable: boolean;
+  /** What happened with this borrower so far (history.ts). Left out = not available. */
+  history?: string;
 }
 
 const MONTHS = [
@@ -156,11 +158,12 @@ export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<
       ? `${due[2]} ${MONTHS[due[1] - 1]} ${due[0]}, ${dueWords(daysBetween(today, v.dueDate!))}`
       : NOT_KNOWN,
     loan_last4: ref.slice(-4) || NOT_KNOWN,
-    // The name, not the code: "Start in or." reads as nonsense for Odia.
+    // The name, not the code: "Start in hi." reads as nonsense.
     preferred_language: AI_LANGUAGES[v.language],
     call_purpose: v.purpose,
     human_available: v.humanAvailable ? "yes" : "no",
     calendar: calendarWords(today),
+    account_history: v.history || NOT_KNOWN,
   };
 }
 

@@ -18,6 +18,8 @@ import {
   type RunningCall,
 } from "./queue-rules";
 import { recordingsOf } from "./access.server";
+import { brokePromise, historyWords } from "./history";
+import { loadBorrowerHistory } from "./history.server";
 import { handoffReason } from "./handoff-rules";
 import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
 
@@ -128,7 +130,7 @@ async function callAccount(row: Waiting): Promise<string> {
   const { data: d } = await db()
     .from("debtors")
     .select(
-      "id, client_id, portfolio_id, name, phone_primary, loan_reference, loan_amount, outstanding_balance, principal_amount, dpd, status, archived_at, extra",
+      "id, client_id, portfolio_id, name, phone_primary, loan_reference, loan_amount, outstanding_balance, principal_amount, emi_amount, dpd, status, archived_at, extra",
     )
     .eq("id", row.debtor_id)
     .eq("client_id", row.client_id)
@@ -155,6 +157,9 @@ async function callAccount(row: Waiting): Promise<string> {
     throw new Error("This portfolio is closed.");
   if (!client) throw new Error("Company not found.");
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
+  const history = await loadBorrowerHistory(d);
+  input.history = historyWords(history, today);
+  if (brokePromise(history, today)) input.purpose = "broken_ptp";
   const { id } = await placeAiCall({
     clientId: row.client_id,
     phone: d.phone_primary,

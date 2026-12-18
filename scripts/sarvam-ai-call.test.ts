@@ -303,7 +303,8 @@ describe("webhook", () => {
 describe("languages", () => {
   test("the database accepts every language the form offers", () => {
     const sql = readFileSync("src/supabase/migrations/20261216_ai_calls_all_languages.sql", "utf8");
-    const allowed = [...sql.matchAll(/'([a-z]{2})'/g)].map((m) => m[1]).sort();
-    expect(allowed).toEqual([...AI_LANGUAGE_CODES].sort());
+    const allowed = [...sql.matchAll(/'([a-z]{2})'/g)].map((m) => m[1]);
+    expect(AI_LANGUAGE_CODES).toEqual(["hi", "en", "mr", "gu", "kn", "ta"]);
+    for (const code of AI_LANGUAGE_CODES) expect(allowed).toContain(code);
   });
 });
