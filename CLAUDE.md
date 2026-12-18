@@ -1764,6 +1764,15 @@ the data is cross-company and only the service role may read it.
   notification to every active company admin + email (when Resend is set up); admins answer on
   **Admin → Questions from SamvadX** (`admin.questions.tsx`, blue banner on every admin page while
   one is open); a reply emails the superadmins. Status open → answered → closed (`statusAfterMessage`).
+**Calling Tracker (`/superadmin/tracker`, user, 2026-12-18)** — one page listing every line,
+queue, number and extension and who holds each; tracking only (giving out stays on Numbers & Lines
+and the company Calling tab). Extensions and queues have no table: the blocks SkyCRM gave us are
+ranges on `telephony_platform` (`extension_from/_to`, `queue_from/_to`,
+`migrations/20261218_calling_tracker_ranges.sql`; defaults 8601–8669 and 3101–3120 until applied),
+editable on the page; held ones outside a range (e.g. inbound queue 1081) are listed too. Server
+`calling-tracker.server.ts`; rules `telephony/calling-tracker.ts` (tested in
+`scripts/calling-tracker.test.ts`). A company's line cap is a ceiling, not lines set aside: "not
+given" = outgoing lines (trunk − inbound reserve) minus the sum of calling-on companies' caps.
 **Health Check (`/superadmin/health`, 2026-11-20)** — the daily check for bugs we have already
 had once: wrong recording on a call, calls ended on screen while the agent talked, stuck-open
 calls, extensions with no end records, phones going offline, failed-call share, calls with no

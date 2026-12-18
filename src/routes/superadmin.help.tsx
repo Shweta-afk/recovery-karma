@@ -22,6 +22,7 @@ const PAGES: { key: PageGuideKey; to: string }[] = [
   { key: "companies", to: "/superadmin/companies" },
   { key: "company", to: "/superadmin/companies" },
   { key: "numbers", to: "/superadmin/numbers" },
+  { key: "tracker", to: "/superadmin/tracker" },
   { key: "revenue", to: "/superadmin/revenue" },
   { key: "wallet", to: "/superadmin/wallet" },
   { key: "insights", to: "/superadmin/insights" },

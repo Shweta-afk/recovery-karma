@@ -361,6 +361,15 @@ export const PAGE_GUIDES = {
       "'Waited today' says a company's agents sat without a line — raise its lines or the trunk. 'Rest it' on a number means its pick-ups dropped (likely marked spam).",
     ],
   },
+  tracker: {
+    title: "Calling Tracker",
+    points: [
+      "One list of everything calling runs on: lines, queues, numbers and extensions, and who holds each. It only tracks — give things out on Numbers & Lines or the company's Calling tab.",
+      "Lines: a company's cap is the most outgoing calls it may have at once, not lines set aside for it. 'Not given' = outgoing lines no company's cap covers yet.",
+      "Queues and extensions: every one in our ranges is listed, free or not. When the calling service gives us more, widen the range with 'Extension & queue ranges'.",
+      "Numbers: free ones can be given today; 'Resting' ones were taken back and wait before another company may have them.",
+    ],
+  },
   archives: {
     title: "Saved Archives",
     points: [

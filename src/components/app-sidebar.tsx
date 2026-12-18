@@ -30,7 +30,6 @@ import {
   ListChecks,
   Star,
   FileSpreadsheet,
-  Bot,
   Stethoscope,
   Kanban,
   Presentation,
@@ -136,7 +135,7 @@ const superadminItems = [
   { title: "Health Check", url: "/superadmin/health", icon: Stethoscope },
   { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Numbers & Lines", url: "/superadmin/numbers", icon: PhoneCall },
-  { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
+  { title: "Calling Tracker", url: "/superadmin/tracker", icon: ListChecks },
   { title: "Insights Wallet", url: "/superadmin/wallet", icon: Wallet },
   { title: "Insights Activity", url: "/superadmin/insights", icon: Sparkles },
   { title: "Invoices", url: "/superadmin/invoices", icon: FileText },
@@ -156,7 +155,6 @@ const salesItems = [
   { title: "Invoice requests", url: "/sales/invoice-requests", icon: FileText },
   { title: "Updates", url: "/sales/updates", icon: Megaphone },
   { title: "Reports", url: "/sales/reports", icon: BarChart3 },
-  { title: "Capacity sizer", url: "/sales/toolkit/sizer", icon: BarChart3 },
 ];
 const salesAdminItems = [
   { title: "Sales Team", url: "/sales/team", icon: UserPlus },
