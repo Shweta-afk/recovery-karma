@@ -88,8 +88,11 @@ const NOT_SPOKEN = new Set(["no_answer", "voicemail"]);
 /** Why a real borrower may not be rung by the AI (again) today, or null. Test accounts are exempt. */
 export function enoughForToday(
   today: { outcome: string; call_type: string | null }[],
+  /** They asked to be called back today, and it is time (callbackDueNow). */
+  callbackDue = false,
 ): string | null {
-  if (today.some((c) => !NOT_SPOKEN.has(c.outcome))) return "Already spoken to today.";
+  if (!callbackDue && today.some((c) => !NOT_SPOKEN.has(c.outcome)))
+    return "Already spoken to today.";
   if (today.filter((c) => c.call_type === "bot").length >= AI_CALLS_PER_DAY)
     return `The AI already rang them ${AI_CALLS_PER_DAY} times today.`;
   return null;

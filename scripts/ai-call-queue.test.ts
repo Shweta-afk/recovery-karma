@@ -65,6 +65,7 @@ describe("what the AI is told about an account", () => {
     expect(enoughForToday([no("human"), no("human"), no("bot")])).toBeNull();
     expect(enoughForToday([no("bot"), no("bot")])).toContain("2 times");
     expect(enoughForToday([{ outcome: "callback", call_type: "human" }])).toContain("spoken to");
+    expect(enoughForToday([{ outcome: "callback", call_type: "human" }], true)).toBeNull();
   });
   test("an old settlement column in a bank file is not our offer", () => {
     const extra = { "Settlement Amt.": "18065" };

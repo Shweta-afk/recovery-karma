@@ -121,7 +121,7 @@ export interface AiCallVariablesInput {
   principalOutstanding: number | null;
   loanReference: string | null;
   language: AiLanguage;
-  purpose: "reminder" | "overdue" | "broken_ptp";
+  purpose: "reminder" | "overdue" | "broken_ptp" | "callback_requested" | "settlement_follow_up";
   humanAvailable: boolean;
   /** What happened with this borrower so far (history.ts). Left out = not available. */
   history?: string;

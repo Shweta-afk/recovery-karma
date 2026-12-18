@@ -18,6 +18,13 @@ export interface HistoryCall {
   balance_amount?: number | string | null;
   balance_date?: string | null;
   callback_date: string | null;
+  callback_time?: string | null;
+}
+/** The newest settlement waiting for, or given, a manager's answer. */
+export interface HistorySettlement {
+  amount: number | string | null;
+  status: string;
+  created_at: string;
 }
 export interface HistoryPayment {
   amount: number | string;
@@ -32,6 +39,7 @@ export interface BorrowerHistory {
   calls: HistoryCall[];
   /** Counted payments only (status completed). */
   payments: HistoryPayment[];
+  settlement?: HistorySettlement | null;
 }
 
 const NO_TALK = new Set(["no_answer", "voicemail"]);
@@ -50,6 +58,28 @@ const SAID: Record<string, string> = {
   wrong_number: "wrong number",
   escalated: "was passed to a senior",
 };
+
+/** A "callback" is not always one the borrower asked for: these say what really happened. */
+const NOT_ASKED: Record<string, string> = {
+  "Third Party Call Back": "were not there: someone else answered, so nothing was explained",
+  "Left Message": "were not there: only a message was left",
+  "Disconnected – Purpose of Call Shared Partially": "were cut off before we finished",
+  "Disconnected – Purpose of Call Shared": "were cut off after hearing why we called",
+  "No Payment Signals": "gave no clear answer about paying",
+  "Language Barrier": "could not follow the language we spoke",
+  "Supervisor Follow Up": "said it is already paid, and we are checking",
+};
+const ASKED = new Set(["Call Back", "Call Back PTP", "Customer Is Busy"]);
+
+const askedForCall = (c: HistoryCall) =>
+  c.outcome === "callback" &&
+  (c.outcome_reason ? ASKED.has(c.outcome_reason) : c.callback_date !== null);
+
+const whatTheySaid = (c: HistoryCall) =>
+  (c.outcome === "callback" && NOT_ASKED[c.outcome_reason ?? ""]) ||
+  (c.outcome === "callback" && !askedForCall(c) && "spoke to us, with nothing agreed") ||
+  SAID[c.outcome] ||
+  "spoke to us";
 
 const rs = (n: number | string | null | undefined) => {
   const v = Number(n);
@@ -107,8 +137,71 @@ export function brokePromise(h: BorrowerHistory, today: string): boolean {
   return last?.state === "missed" && !h.payments.some((p) => paidOn(p) >= last.made);
 }
 
-export function historyWords(h: BorrowerHistory, today: string): string {
+/** "16:30" as "4:30 pm"; nothing for a time we can't read. */
+function clockWords(t: string | null | undefined): string {
+  const m = /^(\d{1,2}):(\d{2})/.exec(t ?? "");
+  if (!m || Number(m[1]) > 23) return "";
+  const hour = Number(m[1]);
+  return `${hour % 12 || 12}${m[2] === "00" ? "" : `:${m[2]}`} ${hour < 12 ? "am" : "pm"}`;
+}
+
+const lastTalk = (h: BorrowerHistory) => h.calls.find((c) => !NO_TALK.has(c.outcome));
+
+/** They asked to be called today and that time has come (`now` is "HH:MM" in India). */
+export function callbackDueNow(h: BorrowerHistory, today: string, now: string): boolean {
+  const c = lastTalk(h);
+  if (!c || !askedForCall(c) || c.callback_date !== today) return false;
+  return !c.callback_time || c.callback_time.slice(0, 5).padStart(5, "0") <= now;
+}
+
+/** Why this borrower is being called again, when the last conversation itself asked for it (user,
+ *  2026-12-18: "you were the one who scheduled it. Even same for settlement"). Null: an ordinary call. */
+export function followUp(
+  h: BorrowerHistory,
+  today: string,
+  now: string,
+): { purpose: "callback_requested" | "settlement_follow_up"; words: string } | null {
+  const c = lastTalk(h);
+  if (!c) return null;
+  const on = istDayKey(c.created_at);
+  // They paid since: the ordinary call says so.
+  if (h.payments.some((p) => paidOn(p) > on)) return null;
+  const when = (d: string) => (d === today ? "today" : `on ${day(d)}`);
+
+  if (askedForCall(c)) {
+    const at = clockWords(c.callback_time);
+    const due = c.callback_date;
+    let words = `They themselves asked us, when we spoke ${when(on)}, to call them back`;
+    if (due) words += `${due === today ? " today" : ` on ${day(due)}`}${at ? ` at ${at}` : ""}`;
+    words += ".";
+    if (due && (due > today || (due === today && !callbackDueNow(h, today, now))))
+      words += " That time has not come yet, so ask if they can talk now.";
+    else if (due && due < today) words += " We are calling later than they asked.";
+    return { purpose: "callback_requested", words };
+  }
+
+  if (c.outcome === "settlement" && c.outcome_reason !== "Already Settled") {
+    // Only an answer to this settlement, not to one from an earlier month.
+    const s = h.settlement && istDayKey(h.settlement.created_at) >= on ? h.settlement : null;
+    const amount = rs(s?.amount) || rs(c.promise_amount);
+    let words = `They asked for a settlement when we spoke ${when(on)}`;
+    words += amount
+      ? `, for ${amount}${c.promise_date ? ` to be paid by ${day(c.promise_date)}` : ""}.`
+      : ". No amount was agreed.";
+    if (s?.status === "approved") words += " It is approved.";
+    else if (s?.status === "rejected") words += " It was not approved.";
+    else if (s?.status === "sent_to_bank") words += " It is with the bank.";
+    else words += " It is not approved yet.";
+    if (c.promise_date && c.promise_date < today) words += " That date has passed with no payment.";
+    return { purpose: "settlement_follow_up", words };
+  }
+  return null;
+}
+
+export function historyWords(h: BorrowerHistory, today: string, now = "12:00"): string {
   const out: string[] = [];
+  const again = followUp(h, today, now);
+  if (again) out.push(`WHY WE ARE CALLING AGAIN: ${again.words}`);
   const product = (h.product ?? "").replace(/_/g, " ");
   if (product && product !== "other") out.push(`Type: ${product}.`);
   // A card's dpd is days since the bill date (RBL file: "1", on cards late since 2024), not days late.
@@ -146,8 +239,8 @@ export function historyWords(h: BorrowerHistory, today: string): string {
   for (const c of talks.slice(0, CALLS_TOLD)) {
     const note = safeNote(c.raw_notes);
     out.push(
-      `On ${day(istDayKey(c.created_at))} they ${SAID[c.outcome] ?? "spoke to us"}${
-        c.outcome_reason ? ` (${safeNote(c.outcome_reason)})` : ""
+      `On ${day(istDayKey(c.created_at))} they ${whatTheySaid(c)}${
+        c.outcome_reason && !NOT_ASKED[c.outcome_reason] ? ` (${safeNote(c.outcome_reason)})` : ""
       }${note ? `. Note: ${note}` : ""}${/[.…]$/.test(note) ? "" : "."}`,
     );
   }

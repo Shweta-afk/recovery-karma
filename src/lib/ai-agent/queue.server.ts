@@ -19,7 +19,7 @@ import {
   type RunningCall,
 } from "./queue-rules";
 import { recordingsOf } from "./access.server";
-import { brokePromise, historyWords } from "./history";
+import { brokePromise, callbackDueNow, followUp, historyWords } from "./history";
 import { loadBorrowerHistory } from "./history.server";
 import { handoffReason } from "./handoff-rules";
 import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
@@ -34,6 +34,12 @@ interface Waiting {
   ai_call_id: string | null;
   started_at: string | null;
 }
+
+const IST_TIME = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 async function finish(id: string, status: "done" | "failed", reason: string | null): Promise<void> {
   await db()
@@ -167,6 +173,8 @@ async function callAccount(row: Waiting): Promise<string> {
     .gte("started_at", new Date(Date.now() - 30 * 60_000).toISOString())
     .limit(1);
   if (busy?.length) throw new Error("Someone is on a call with them.");
+  const history = await loadBorrowerHistory(d);
+  const now = IST_TIME.format(new Date());
   if (!on.is_test) {
     const { data: calls, error } = await db()
       .from("call_logs")
@@ -174,13 +182,14 @@ async function callAccount(row: Waiting): Promise<string> {
       .eq("debtor_id", d.id)
       .gte("created_at", new Date(`${today}T00:00:00+05:30`).toISOString());
     if (error) throw new Error("Could not check today's calls to them.");
-    const enough = enoughForToday(calls);
+    const enough = enoughForToday(calls, callbackDueNow(history, today, now));
     if (enough) throw new Error(enough);
   }
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
-  const history = await loadBorrowerHistory(d);
-  input.history = historyWords(history, today);
+  input.history = historyWords(history, today, now);
   if (brokePromise(history, today)) input.purpose = "broken_ptp";
+  // What the borrower asked for in the last conversation comes before an older missed promise.
+  input.purpose = followUp(history, today, now)?.purpose ?? input.purpose;
   const { id } = await placeAiCall({
     clientId: row.client_id,
     phone: d.phone_primary,

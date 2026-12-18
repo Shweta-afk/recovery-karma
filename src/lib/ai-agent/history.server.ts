@@ -40,11 +40,11 @@ export async function loadBorrowerHistory(d: HistoryAccount): Promise<BorrowerHi
       )
         ids.push(r.id);
   }
-  const [calls, pays, pf] = await Promise.all([
+  const [calls, pays, pf, settle] = await Promise.all([
     db()
       .from("call_logs")
       .select(
-        "created_at, outcome, outcome_reason, raw_notes, promise_amount, promise_date, balance_amount, balance_date, callback_date, dial_mode",
+        "created_at, outcome, outcome_reason, raw_notes, promise_amount, promise_date, balance_amount, balance_date, callback_date, callback_time, dial_mode",
       )
       .in("debtor_id", ids)
       .order("created_at", { ascending: false })
@@ -56,13 +56,20 @@ export async function loadBorrowerHistory(d: HistoryAccount): Promise<BorrowerHi
       .eq("status", "completed")
       .limit(200),
     db().from("portfolios").select("product_type").eq("id", d.portfolio_id).maybeSingle(),
+    db()
+      .from("settlement_requests")
+      .select("amount:proposed_amount, status, created_at")
+      .in("debtor_id", ids)
+      .order("created_at", { ascending: false })
+      .limit(1),
   ]);
-  for (const r of [calls, pays, pf]) if (r.error) throw new Error(r.error.message);
+  for (const r of [calls, pays, pf, settle]) if (r.error) throw new Error(r.error.message);
   return {
     product: pf.data?.product_type ?? null,
     dpd: d.dpd,
     emi: d.emi_amount,
     calls: calls.data as HistoryCall[],
     payments: pays.data,
+    settlement: settle.data[0] ?? null,
   };
 }

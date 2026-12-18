@@ -2,6 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   brokePromise,
+  callbackDueNow,
+  followUp,
   historyWords,
   safeNote,
   type BorrowerHistory,
@@ -79,5 +81,64 @@ describe("borrower history for the AI", () => {
     const t = historyWords(h({ calls }), TODAY);
     expect(t).toContain("reason 3");
     expect(t).not.toContain("reason 4");
+  });
+});
+
+describe("calling again because the borrower asked", () => {
+  const cb = (o: Partial<HistoryCall>) =>
+    h({ calls: [call({}), call({ outcome: "callback", outcome_reason: "Call Back", ...o })] });
+  const due = cb({ callback_date: TODAY, callback_time: "16:30" });
+
+  test("a call back they asked for is the first thing the AI reads", () => {
+    const f = followUp(due, TODAY, "16:35");
+    expect(f?.purpose).toBe("callback_requested");
+    expect(f?.words).toBe(
+      "They themselves asked us, when we spoke on 10 December, to call them back today at 4:30 pm.",
+    );
+    expect(historyWords(due, TODAY, "16:35")).toStartWith(
+      "WHY WE ARE CALLING AGAIN: They themselves",
+    );
+  });
+  test("too early, or late, is said", () => {
+    expect(followUp(due, TODAY, "11:00")?.words).toContain("That time has not come yet");
+    expect(followUp(cb({ callback_date: "2026-12-15" }), TODAY, "11:00")?.words).toContain(
+      "later than",
+    );
+  });
+  test("it may be made on the day they were already spoken to, once its time has come", () => {
+    expect(callbackDueNow(due, TODAY, "16:30")).toBe(true);
+    expect(callbackDueNow(due, TODAY, "16:29")).toBe(false);
+    expect(callbackDueNow(cb({ callback_date: null }), TODAY, "16:30")).toBe(false);
+  });
+  test("never claimed when somebody else answered or the call was cut", () => {
+    for (const reason of ["Third Party Call Back", "Left Message", "Language Barrier"]) {
+      const x = cb({ outcome_reason: reason, callback_date: TODAY });
+      expect(followUp(x, TODAY, "12:00")).toBeNull();
+      expect(historyWords(x, TODAY)).not.toContain("asked for a call back");
+    }
+    expect(followUp(cb({ outcome_reason: null }), TODAY, "12:00")).toBeNull();
+  });
+  test("a settlement says where it stands, and never sounds approved when it isn't", () => {
+    const s = call({ outcome: "settlement", promise_amount: 20000, promise_date: "2026-12-20" });
+    const words = (status?: string, created_at = s.created_at) =>
+      followUp(
+        h({ calls: [s], settlement: status ? { amount: 20000, status, created_at } : null }),
+        TODAY,
+        "12:00",
+      )?.words;
+    expect(words()).toBe(
+      "They asked for a settlement when we spoke on 10 December, for Rupees 20,000 to be paid by 20 December. It is not approved yet.",
+    );
+    expect(words("pending_manager")).toContain("not approved yet");
+    expect(words("approved")).toEndWith("It is approved.");
+    expect(words("approved", "2026-11-01T06:00:00Z")).toContain("not approved yet");
+    expect(words("rejected")).toContain("was not approved");
+  });
+  test("a later conversation, or money since, makes it an ordinary call", () => {
+    const x = h({ calls: [call({ outcome: "refused" }), ...due.calls] });
+    expect(followUp(x, TODAY, "17:00")).toBeNull();
+    expect(
+      followUp({ ...due, payments: [pay("2026-12-16T06:00:00Z")] }, TODAY, "17:00"),
+    ).toBeNull();
   });
 });

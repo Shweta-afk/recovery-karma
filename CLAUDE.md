@@ -808,6 +808,13 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   in memory only, for the length of the call. Words come from Groq Whisper only while somebody is
   watching; they are a rough live copy, never stored. The saved transcript is the record. Rules pure in
   `ai-agent/live-rules.ts` (tested in `scripts/ai-live.test.ts`). No sound arriving = the window says so.
+- **Calling again because they asked (user, 2026-12-18; agent v7).** `followUp` (`ai-agent/history.ts`) reads
+  the LAST conversation: a call back the borrower asked for, or a settlement (with its state from
+  `settlement_requests`), goes first in `account_history` as "WHY WE ARE CALLING AGAIN" and sets
+  `call_purpose`. Callbacks that nobody asked for (`NOT_ASKED`: someone else answered, message left, cut
+  off) never say "you asked us". A call back due today may be made although they were spoken to today
+  (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
+  TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
 - The AI never rings a borrower somebody is on a call with (`callAccount`, open `telephony_calls` row).
 - **After an AI call (user, 2026-12-18; `migrations/20261218_ai_handoffs.sql`, live).** Borrower profile
   → **AI calls** tab (only when there are any): summary, outcome, full words + English. A settlement the
