@@ -3,6 +3,39 @@
 // AI_BRIDGE_SECRET (32+ characters), AI_BRIDGE_EXTENSION and AI_BRIDGE_QUEUE are set.
 
 export const AI_BRIDGE_PATH = "/api/ai-agent/bridge";
+/** The sound of the AI call going on, sent by the same bridge about once a second. */
+export const AI_AUDIO_PATH = "/api/ai-agent/audio";
+const MAX_AUDIO = 500_000;
+
+async function fromOurBridge(request: Request, secret: string): Promise<boolean> {
+  const { createHash, timingSafeEqual } = await import("node:crypto");
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  const given = request.headers.get("authorization") ?? "";
+  return timingSafeEqual(digest(given), digest(`Bearer ${secret}`));
+}
+
+export async function handleAiAudio(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+  const { readBridgeConfig } = await import("./bridge-rules");
+  const cfg = readBridgeConfig(process.env);
+  if (!cfg) return json({ ok: false, error: "not set up" }, 503);
+  if (!(await fromOurBridge(request, cfg.secret)))
+    return json({ ok: false, error: "unauthorized" }, 401);
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_AUDIO)
+    return json({ ok: false, error: "too large" }, 413);
+  const body = Buffer.from(await request.arrayBuffer());
+  const { parseAudioPost } = await import("./live-rules");
+  const post = parseAudioPost(new URL(request.url).searchParams, body.length);
+  if (!post) return json({ ok: false, error: "bad request" }, 400);
+  try {
+    const { receiveSound } = await import("./live.server");
+    await receiveSound(post, body);
+    return json({ ok: true });
+  } catch (e) {
+    console.warn(`[ai-live] ${e instanceof Error ? e.message : String(e)}`);
+    return json({ ok: false }, 404);
+  }
+}
 
 export async function handleAiBridge(request: Request): Promise<Response> {
   if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
@@ -10,10 +43,7 @@ export async function handleAiBridge(request: Request): Promise<Response> {
   const cfg = readBridgeConfig(process.env);
   if (!cfg) return json({ ok: false, error: "not set up" }, 503);
 
-  const { createHash, timingSafeEqual } = await import("node:crypto");
-  const digest = (s: string) => createHash("sha256").update(s).digest();
-  const given = request.headers.get("authorization") ?? "";
-  if (!timingSafeEqual(digest(given), digest(`Bearer ${cfg.secret}`)))
+  if (!(await fromOurBridge(request, cfg.secret)))
     return json({ ok: false, error: "unauthorized" }, 401);
 
   const event = parseBridgeEvent(new URLSearchParams((await request.text()).slice(0, 2000)));

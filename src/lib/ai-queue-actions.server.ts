@@ -10,6 +10,8 @@ import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
 import { aiPortfolioNames, aiPortfolios, asCaller } from "./ai-agent/access.server";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
+import { aiCallPhase, type AiCallPhase } from "./ai-agent/live-rules";
+import { hasLiveSound, watchCall, type LiveLine } from "./ai-agent/live.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -26,6 +28,31 @@ export interface AiQueueItem {
   promiseDate: string | null;
   callbackAt: string | null;
   needsHuman: boolean;
+  /** The borrower picked up. */
+  answered: boolean;
+  finishedAt: string | null;
+}
+
+/** The AI call going on now. */
+export interface AiLiveCall {
+  callId: string;
+  debtorId: string;
+  name: string;
+  loanReference: string | null;
+  amount: number;
+  phase: AiCallPhase;
+  startedAt: string;
+  answeredAt: string | null;
+  /** Its sound is reaching SamvadX, so it can be listened to and read. */
+  canListen: boolean;
+}
+
+export interface AiLiveStatus {
+  available: boolean;
+  call: AiLiveCall | null;
+  waiting: number;
+  /** Changes whenever an account starts or finishes: time to read the list again. */
+  version: string;
 }
 
 export interface AiQueueView {
@@ -50,19 +77,21 @@ export const getAiQueue = createServerFn({ method: "POST" })
     const { data: rows } = await db()
       .from("ai_call_queue")
       .select(
-        "id, debtor_id, status, reason, created_at, position, debtors(name), ai_calls(outcome, summary, promise_amount, promise_date, callback_at, needs_human)",
+        "id, debtor_id, status, reason, created_at, finished_at, position, debtors(name), ai_calls(outcome, summary, promise_amount, promise_date, callback_at, needs_human, status)",
       )
       .in("portfolio_id", portfolioIds)
       .gt("created_at", since)
-      .order("created_at", { ascending: true })
-      .order("position", { ascending: true })
-      .limit(200);
-    const mine = (rows ?? []) as {
+      // Newest first, so a long day keeps the accounts still waiting; shown in calling order below.
+      .order("created_at", { ascending: false })
+      .order("position", { ascending: false })
+      .limit(1000);
+    const mine = ((rows ?? []) as unknown[]).reverse() as {
       id: string;
       debtor_id: string;
       status: AiQueueItem["status"];
       reason: string | null;
       created_at: string;
+      finished_at: string | null;
       debtors: { name: string } | null;
       ai_calls: {
         outcome: string | null;
@@ -71,15 +100,21 @@ export const getAiQueue = createServerFn({ method: "POST" })
         promise_date: string | null;
         callback_at: string | null;
         needs_human: boolean;
+        status: string;
       } | null;
     }[];
     const today = todayIstKey();
     // Names and results only for accounts this person can open.
-    const { data: open } = await asCaller(data.accessToken)
-      .from("debtors")
-      .select("id")
-      .in("id", [...new Set(mine.map((r) => r.debtor_id))]);
-    const visible = new Set(((open ?? []) as { id: string }[]).map((d) => d.id));
+    const visible = new Set<string>();
+    const ids = [...new Set(mine.map((r) => r.debtor_id))];
+    // In batches: the ids travel in the address, which has a length limit.
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: open } = await asCaller(data.accessToken)
+        .from("debtors")
+        .select("id")
+        .in("id", ids.slice(i, i + 200));
+      for (const d of (open ?? []) as { id: string }[]) visible.add(d.id);
+    }
     return {
       portfolioIds,
       portfolios: await aiPortfolioNames(portfolioIds),
@@ -97,9 +132,143 @@ export const getAiQueue = createServerFn({ method: "POST" })
           promiseDate: r.ai_calls?.promise_date ?? null,
           callbackAt: r.ai_calls?.callback_at ?? null,
           needsHuman: r.ai_calls?.needs_human ?? false,
+          answered: r.ai_calls?.status === "connected",
+          finishedAt: r.finished_at,
         })),
     };
   });
+
+const mayWatch = new Map<string, number>();
+
+/** The caller can open this borrower (their own access, RLS), remembered for ten minutes. */
+async function canOpen(token: string, authUserId: string, debtorId: string): Promise<boolean> {
+  const key = `${authUserId} ${debtorId}`;
+  if ((mayWatch.get(key) ?? 0) > Date.now()) return true;
+  const { data } = await asCaller(token)
+    .from("debtors")
+    .select("id")
+    .eq("id", debtorId)
+    .maybeSingle();
+  if (!data) return false;
+  if (mayWatch.size > 2000) mayWatch.clear();
+  mayWatch.set(key, Date.now() + 10 * 60_000);
+  return true;
+}
+
+/** Small and asked for every few seconds on every manager page: the call going on and how many wait. */
+export const getAiLive = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
+  .handler(async ({ data }): Promise<AiLiveStatus> => {
+    const off: AiLiveStatus = { available: false, call: null, waiting: 0, version: "" };
+    const caller = await verifyCaller(data.accessToken);
+    if (!caller || caller.role === "agent") return off;
+    const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
+    if (!portfolioIds.length) return off;
+    const { data: rows, error } = await db()
+      .from("ai_call_queue")
+      .select(
+        "id, debtor_id, status, started_at, finished_at, ai_call_id, debtors(name, loan_reference, outstanding_balance), ai_calls(id, bridge_started_at, bridge_ended_at, ended_at, ledger_id)",
+      )
+      .in("portfolio_id", portfolioIds)
+      .eq("status", "calling")
+      .limit(1);
+    if (error) throw new Error("Could not read the AI call.");
+    const [{ count }, { data: last }] = await Promise.all([
+      db()
+        .from("ai_call_queue")
+        .select("id", { count: "exact", head: true })
+        .in("portfolio_id", portfolioIds)
+        .eq("status", "waiting"),
+      db()
+        .from("ai_call_queue")
+        .select("id")
+        .in("portfolio_id", portfolioIds)
+        .not("finished_at", "is", null)
+        .order("finished_at", { ascending: false })
+        .limit(1),
+    ]);
+    const r = rows?.[0] as
+      | {
+          id: string;
+          debtor_id: string;
+          started_at: string;
+          debtors: { name: string; loan_reference: string | null; outstanding_balance: number };
+          ai_calls: {
+            id: string;
+            bridge_started_at: string | null;
+            bridge_ended_at: string | null;
+            ended_at: string | null;
+            ledger_id: string | null;
+          } | null;
+        }
+      | undefined;
+    let answeredAt: string | null = null;
+    if (r?.ai_calls?.ledger_id) {
+      const { data: line } = await db()
+        .from("telephony_calls")
+        .select("answered_at")
+        .eq("id", r.ai_calls.ledger_id)
+        .maybeSingle();
+      answeredAt = line?.answered_at ?? null;
+    }
+    const call =
+      r && (await canOpen(data.accessToken, caller.authUserId, r.debtor_id))
+        ? {
+            callId: r.ai_calls?.id ?? "",
+            debtorId: r.debtor_id,
+            name: r.debtors.name,
+            loanReference: r.debtors.loan_reference,
+            amount: Number(r.debtors.outstanding_balance ?? 0),
+            phase: aiCallPhase({
+              bridgeStartedAt: r.ai_calls?.bridge_started_at ?? null,
+              answeredAt,
+              endedAt: r.ai_calls?.bridge_ended_at ?? r.ai_calls?.ended_at ?? null,
+            }),
+            startedAt: r.started_at,
+            answeredAt,
+            canListen: !!r.ai_calls && hasLiveSound(r.ai_calls.id),
+          }
+        : null;
+    return {
+      available: true,
+      call,
+      waiting: count ?? 0,
+      version: `${r?.id ?? ""} ${count ?? 0} ${last?.[0]?.id ?? ""}`,
+    };
+  });
+
+/** The sound since `from` and the words so far of the call going on. `from` null = words only,
+ *  -1 = start listening from now. */
+export const watchAiCall = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        accessToken: tokenSchema,
+        callId: idSchema,
+        debtorId: idSchema,
+        from: z.number().int().min(-1).nullable(),
+      })
+      .parse(d),
+  )
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      sound: string;
+      next: number;
+      seconds: number;
+      lines: LiveLine[];
+      ended: boolean;
+      wordsOff: boolean;
+    } | null> => {
+      const caller = await verifyCaller(data.accessToken);
+      if (!caller || (caller.role !== "manager" && caller.role !== "admin"))
+        throw new Error("Only managers and admins can listen to AI calls.");
+      if (!(await canOpen(data.accessToken, caller.authUserId, data.debtorId)))
+        throw new Error("You can't open this borrower.");
+      return watchCall(data.callId, caller.clientId, data.debtorId, data.from);
+    },
+  );
 
 /** Hands accounts to the AI, in the order given. Returns how many were added. */
 export const addToAiQueue = createServerFn({ method: "POST" })

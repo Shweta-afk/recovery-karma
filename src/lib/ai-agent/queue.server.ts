@@ -157,6 +157,16 @@ async function callAccount(row: Waiting): Promise<string> {
   if (!pf || pf.closed_at || pf.deleted_at || (pf.end_date && pf.end_date < today))
     throw new Error("This portfolio is closed.");
   if (!client) throw new Error("Company not found.");
+  // The manager works the same accounts by hand meanwhile: never ring someone who is on a call.
+  const { data: busy } = await db()
+    .from("telephony_calls")
+    .select("id")
+    .eq("client_id", row.client_id)
+    .eq("debtor_id", d.id)
+    .is("ended_at", null)
+    .gte("started_at", new Date(Date.now() - 30 * 60_000).toISOString())
+    .limit(1);
+  if (busy?.length) throw new Error("Someone is on a call with them.");
   if (!on.is_test) {
     const { data: calls, error } = await db()
       .from("call_logs")

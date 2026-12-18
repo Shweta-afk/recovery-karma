@@ -110,6 +110,10 @@ export interface DebtorQuery {
   queueStatuses?: QueueStatus[];
   ownOutcome?: string;
   ownReason?: string;
+  /** AI Queue: "own outcome" counts the AI's calls too (they carry no agent). */
+  withAi?: boolean;
+  /** A filter, unlike `ids`: the counts on screen stay those of the whole list. */
+  pickIds?: string[];
   outstanding?: "lt1L" | "1to5L" | "gt5L";
   dpdBand?: "lt30" | "30to60" | "61to90" | "gt90";
   scoreBand?: "high" | "mid" | "low";
@@ -136,6 +140,7 @@ const FILTER_KEYS: (keyof DebtorQuery)[] = [
   "dpdBand",
   "scoreBand",
   "intensity",
+  "pickIds",
   "sort",
   "dir",
 ];
@@ -255,6 +260,8 @@ async function toParams(q: DebtorQuery): Promise<Record<string, unknown>> {
   if (q.queueStatuses) p.queue_statuses = q.queueStatuses;
   if (q.ownOutcome) p.own_outcome = q.ownOutcome;
   if (q.ownReason) p.own_reason = q.ownReason;
+  if (q.pickIds) p.ids = q.pickIds;
+  if (q.withAi) p.with_ai = true;
   if (q.outstanding) p.outstanding = q.outstanding;
   if (q.dpdBand) p.dpd_band = q.dpdBand;
   if (q.scoreBand) p.score_band = q.scoreBand;

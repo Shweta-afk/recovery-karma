@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RecordingAudio } from "@/components/telephony/recording-audio";
 import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
 import { AiWords, aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
-import { AiCallsPanel, useAiQueue } from "@/components/call-queue/ai-calls";
+import { useAiWork } from "@/components/ai-calls/ai-live";
 import { parseTestPeople } from "@/lib/ai-agent/test-people";
 import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
@@ -38,7 +38,7 @@ export function AiTestView() {
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const queue = useAiQueue();
+  const { queue } = useAiWork();
 
   const load = useCallback(async () => {
     try {
@@ -121,8 +121,6 @@ export function AiTestView() {
           </p>
         )}
       </div>
-
-      <AiCallsPanel items={queue.items} running={queue.running} onStop={() => void queue.stop()} />
 
       <AiHandoffs refreshKey={progress} />
 

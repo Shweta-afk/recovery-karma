@@ -193,8 +193,11 @@ export function DebtorProfile({
   d,
   onClose,
   onCall,
+  initialTab,
 }: {
   d: Debtor;
+  /** "ai" opens on the AI's calls. */
+  initialTab?: "ai";
   onClose: () => void;
   /** Places a real call to this debtor. Omitted where nothing in the surrounding page can
    * actually start one (e.g. the standalone Debtors page has no dialer context) — the Call Now
@@ -348,7 +351,7 @@ export function DebtorProfile({
 
       {/* Tabs */}
       <div className="flex-1 overflow-hidden">
-        <Tabs defaultValue="overview" className="h-full flex flex-col">
+        <Tabs defaultValue={initialTab ?? "overview"} className="h-full flex flex-col">
           <TabsList className="flex-shrink-0 rounded-none border-b border-border bg-transparent px-6 h-10 justify-start gap-1">
             {[
               "overview",

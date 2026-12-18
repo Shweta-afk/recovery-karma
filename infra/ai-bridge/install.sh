@@ -44,6 +44,10 @@ if ! systemctl is-active -q asterisk; then
 fi
 
 install -m 755 "$HERE/samvadx-ai-dial" /usr/local/sbin/samvadx-ai-dial
+install -m 755 "$HERE/samvadx-ai-audio" /usr/local/sbin/samvadx-ai-audio
+# Live sound of the call going on: in memory only, and samvadx-ai-audio deletes it as the call ends.
+echo 'd /run/samvadx-ai 0750 asterisk asterisk' > /etc/tmpfiles.d/samvadx-ai.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/samvadx-ai.conf
 chown root:asterisk /etc/samvadx-ai-bridge.env; chmod 640 /etc/samvadx-ai-bridge.env
 (umask 027; "$HERE/render.sh" /etc/asterisk)
 chown -R root:asterisk /etc/asterisk; chmod -R g+rX,o-rwx /etc/asterisk
