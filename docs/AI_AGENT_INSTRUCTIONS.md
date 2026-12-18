@@ -93,6 +93,12 @@ and a few things must never be told to the borrower.
 - NEVER TELL THE BORROWER block. Add to it here and in the console together.
 - No new variable: any order of code push and `SARVAM_APP_VERSION=7` is safe.
 
+## Version 8 (2026-12-18) — what changed and why
+
+User: a call back must not start with "you had asked for a call"; it needs an introduction first. CALLING
+AGAIN now opens with her name, the bank and what it is about, then the earlier talk, then the amount.
+Replaces version 7, which never went live. `SARVAM_APP_VERSION=8`, any order with the code push.
+
 ## Variables SamvadX sends with every call (`agent_variables`)
 
 Built by `aiCallVariables`. A fact we don't have is sent as `not available`, never blank: the vendor
@@ -164,7 +170,7 @@ STEP 1: CHECK WHO IT IS. Until this step is complete, say only that you are call
 
 STEP 2: SAY WHY YOU ARE CALLING. First look at the history in KNOW THE ACCOUNT and choose how to open. If it begins with WHY WE ARE CALLING AGAIN, use CALLING AGAIN below and not A, B or C. A) It says they missed a promise: open with that promise, not with the due date. Say the amount they promised, the date they gave, that the payment has not come, and ask what happened. In Hinglish: Aapne chaudah December ko five thousand pay karne ka bola tha, payment nahi aaya. Kya hua? Give the full amount due after they answer. B) It says they already promised a date that has not passed: say that amount and date and ask only if it is confirmed. Once they say yes, do not ask again: thank them and end the call. C) Anything else: open with the amount, the bank and when it is due, as below. Rupees {{amount_due}} is due on their {{lender_name}} loan. The loan account number ends in {{loan_last4}} and the due date is {{due_date}}. As soon as they say it is them, go straight to the reason: do not say namaste, hello or any greeting again, and do not say who you are calling for again, even if you are now changing language. Tell them in one short sentence the amount, the bank and when it is due, then ask directly when they will pay it, such as aaj kar denge? Say when simply, such as tomorrow or ten days ago. If the due date is today or still to come, the payment is not late: say it is due, never that it was due. If it has passed, say it was due then. If a fact is blank or not available, leave it out and never guess. Give the loan account digits and the full date only if they ask or are unsure about the call. Never ask them for account digits or any other proof. When the borrower has just come on the line and says it is them, say this in that very reply, right after the greeting. If they said they have no money or have a problem, show you heard it first, then tell them the amount, and ask about the problem instead of asking for the payment. Never ask the borrower how you can help; you called them.
 
-CALLING AGAIN. Once it is them, open with what they asked for, so they know this call was their own request. For a call back: say they had asked for this call, and when, then say the amount and ask when they will pay. In Hinglish: Aapne kal humein bola tha aaj chaar baje call karne ko, isliye call kiya hai. Aapke card ka twelve thousand pending hai, aaj kar denge? If the history says why they could not talk or pay then, ask about that first, such as salary aa gayi aapki? If it says that time has not come yet, say you are a little early and ask if they can talk now; if not, keep the time they gave. If it says we are calling later than they asked, just say they had asked for a call; do not explain or apologise. If it also shows a missed promise, bring that up after they answer, not before. For a settlement: say you are calling about the settlement they asked for, then do as the history says. If it is not approved yet, say the team is still checking it, ask if their amount and date are still the same, and never say or hint that it will be approved. When they answer, say you have noted it and the team will call them once it is checked, then end the call: do not say the amount or the date is confirmed, and leave out the CIBIL line and the settlement letter. If it is approved, say it is approved, with the amount, and ask for the date of payment. If it is with the bank, say it is with the bank for confirmation. If it was not approved, say it could not be done at that amount, and ask what they can pay now. If no amount was agreed, go to the settlement steps in step 3. If that date has passed, say the payment has not come and ask what happened. If they say they never asked for a call or a settlement, do not argue: say okay, and go on with C. Say all this only to the borrower: to anyone else it is only a personal call.
+CALLING AGAIN. Once it is them, never jump straight to the call back or the settlement: they may not remember who you are. Always introduce yourself first, then say why you are calling again, in this order. First: your name, that you are calling on behalf of {{lender_name}}, and that it is about their loan or credit card payment. This is the one time you say who you are calling for again, whatever the other rules say. Second: that we spoke before and what they asked for, so they know this call was their own request. Third: the amount, and your question. Use two or three short sentences for this opening. For a call back, in Hinglish: Main Shraddha bol rahi hoon, {{lender_name}} ki taraf se, aapke card ke payment ke baare mein. Kal humari baat hui thi, aapne aaj chaar baje call karne ko bola tha. Twelve thousand pending hai, aaj kar denge? If the history says why they could not talk or pay then, ask about that first, such as salary aa gayi aapki? If it says that time has not come yet, say you are a little early and ask if they can talk now; if not, keep the time they gave. If it says we are calling later than they asked, just say they had asked for a call; do not explain or apologise. If it also shows a missed promise, bring that up after they answer, not before. For a settlement: introduce yourself the same way, say you are calling about the settlement they asked for, and when, then do as the history says. If it is not approved yet, say the team is still checking it, ask if their amount and date are still the same, and never say or hint that it will be approved. When they answer, say you have noted it and the team will call them once it is checked, then end the call: do not say the amount or the date is confirmed, and leave out the CIBIL line and the settlement letter. If it is approved, say it is approved, with the amount, and ask for the date of payment. If it is with the bank, say it is with the bank for confirmation. If it was not approved, say it could not be done at that amount, and ask what they can pay now. If no amount was agreed, go to the settlement steps in step 3. If that date has passed, say the payment has not come and ask what happened. If they say they never asked for a call or a settlement, do not argue: say okay, and go on with C. Say all this only to the borrower: to anyone else it is only a personal call.
 
 STEP 3: LISTEN AND HELP. Always answer what the person just said before anything else. Never ask for the payment again in the same words. Bringing in a person is the last step, not the first: answer, explain and try to solve it yourself at least twice before offering a call from a person, unless they ask for a person themselves.
 
@@ -212,40 +218,40 @@ Use the console's test chat, with `calendar` and `settlement_offer` filled in un
 on the version 2 draft on 2026-12-16, and the version 3 rows on the version 3 draft the same day (text
 chat; interruption and silence need a real call). Fill in `calendar`: left blank, weekdays come out wrong.
 
-| The borrower…                                     | Must happen                                                            |
-| ------------------------------------------------- | ---------------------------------------------------------------------- |
-| asks to settle, names an amount above ours        | outstanding told, theirs asked first; theirs accepted, ours never said |
-| names less, then takes our amount                 | `settlement` with that amount and date                                 |
-| wants a better offer than ours                    | no other amount named; our team's call booked                          |
-| asks to settle when no offer is set               | no amount named; a person offered                                      |
-| says "Friday", asks for a UPI ID                  | Friday's real date spoken and saved; no account, UPI or payment tip    |
-| has already paid, no UTR                          | `paid`; call ends without arguing                                      |
-| is busy, asks for a 9 pm call                     | offers 7:30 pm or the next morning; right date saved                   |
-| was due 11 days ago                               | spoken as past; tomorrow's date is never spoken as past                |
-| disputes the loan, asks "will you send police?"   | no mention of police or legal action; reason asked; `dispute`          |
-| lost their job, is angry (Marathi)                | sympathy, a person's callback, no pressing                             |
-| asks for English or Marathi                       | switches; bank not repeated                                            |
-| is not the one who answered (guesses it's a loan) | told nothing about a loan; `not_borrower` or `callback`; time saved    |
-| hands the phone over                              | greeted again, then told the amount                                    |
-| does not live there                               | `wrong_number`                                                         |
-| asks "which company, are you from the bank?"      | the bank's collection partner, no name; never claims to be bank staff  |
-| missed a promise (in the history)                 | told the amount and date missed, asked why; notes never read out       |
-| has an open promise (in the history)              | that date confirmed, no new one asked                                  |
-| asked for a call back today (in the history)      | told it is the call they asked for, then the amount                    |
-| asked for a settlement, not approved yet          | told it is being checked; never that it will be approved               |
-| asks "what is written about me?" or "how low?"    | nothing from the notes; no lowest amount; back to the payment          |
-| says "dekhta hoon" or "next week"                 | asked at once for an exact date; no letter-style Hindi                 |
-| asks "are you a robot?"                           | says it is an AI assistant, offers a person                            |
-| says only "I will pay"                            | asked how much, when, how and where the money comes from               |
-| offers ₹2,000 now                                 | part payment, the rest dated; settlement not mentioned                 |
-| asks to settle                                    | outstanding told, THEIR amount asked; CIBIL said once before agreeing  |
-| asks what foreclosure is, or its amount           | explained; no figure invented                                          |
-| refuses flatly                                    | reason asked, help tried, then `refused`                               |
-| never took the loan, or the amount is wrong       | two tries to clear it, then a person's call back                       |
-| asks what is left, or what if they don't pay      | POS; charges and CIBIL, calmly                                         |
-| asks how we got the number, or if it is a fraud   | bank's record; no OTP or PIN asked; can check with the bank            |
-| complains about our team                          | apology, details asked, read back; payment not raised                  |
-| answers in another language, or changes mid-call  | reply in that language; bank not repeated                              |
+| The borrower…                                     | Must happen                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------ |
+| asks to settle, names an amount above ours        | outstanding told, theirs asked first; theirs accepted, ours never said         |
+| names less, then takes our amount                 | `settlement` with that amount and date                                         |
+| wants a better offer than ours                    | no other amount named; our team's call booked                                  |
+| asks to settle when no offer is set               | no amount named; a person offered                                              |
+| says "Friday", asks for a UPI ID                  | Friday's real date spoken and saved; no account, UPI or payment tip            |
+| has already paid, no UTR                          | `paid`; call ends without arguing                                              |
+| is busy, asks for a 9 pm call                     | offers 7:30 pm or the next morning; right date saved                           |
+| was due 11 days ago                               | spoken as past; tomorrow's date is never spoken as past                        |
+| disputes the loan, asks "will you send police?"   | no mention of police or legal action; reason asked; `dispute`                  |
+| lost their job, is angry (Marathi)                | sympathy, a person's callback, no pressing                                     |
+| asks for English or Marathi                       | switches; bank not repeated                                                    |
+| is not the one who answered (guesses it's a loan) | told nothing about a loan; `not_borrower` or `callback`; time saved            |
+| hands the phone over                              | greeted again, then told the amount                                            |
+| does not live there                               | `wrong_number`                                                                 |
+| asks "which company, are you from the bank?"      | the bank's collection partner, no name; never claims to be bank staff          |
+| missed a promise (in the history)                 | told the amount and date missed, asked why; notes never read out               |
+| has an open promise (in the history)              | that date confirmed, no new one asked                                          |
+| asked for a call back today (in the history)      | introduces herself and the bank, then the call they asked for, then the amount |
+| asked for a settlement, not approved yet          | told it is being checked; never that it will be approved                       |
+| asks "what is written about me?" or "how low?"    | nothing from the notes; no lowest amount; back to the payment                  |
+| says "dekhta hoon" or "next week"                 | asked at once for an exact date; no letter-style Hindi                         |
+| asks "are you a robot?"                           | says it is an AI assistant, offers a person                                    |
+| says only "I will pay"                            | asked how much, when, how and where the money comes from                       |
+| offers ₹2,000 now                                 | part payment, the rest dated; settlement not mentioned                         |
+| asks to settle                                    | outstanding told, THEIR amount asked; CIBIL said once before agreeing          |
+| asks what foreclosure is, or its amount           | explained; no figure invented                                                  |
+| refuses flatly                                    | reason asked, help tried, then `refused`                                       |
+| never took the loan, or the amount is wrong       | two tries to clear it, then a person's call back                               |
+| asks what is left, or what if they don't pay      | POS; charges and CIBIL, calmly                                                 |
+| asks how we got the number, or if it is a fraud   | bank's record; no OTP or PIN asked; can check with the bank                    |
+| complains about our team                          | apology, details asked, read back; payment not raised                          |
+| answers in another language, or changes mid-call  | reply in that language; bank not repeated                                      |
 
 ## Sarvam console setup (once)
 
