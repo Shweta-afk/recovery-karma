@@ -162,6 +162,11 @@ together. Productive = callback, PTP, settlement, paid.
 rule). Column + sort (`sort: 'intensity'`) + band filter (`p.intensity`, `INTENSITY_BANDS` in
 debtor-page-store.ts) in `debtor_list` (`migrations/20261125_debtor_list_call_intensity.sql`,
 live). Sorting by it on a 9,274-account agent took ~1.7 s under RLS.
+**Every Call Queue column has a filter (user, 2026-12-18).** Phone (digits contained, `p.phone`),
+Scheduled (open PTP date today / overdue / upcoming / none, `p.scheduled`), Reason (= the portfolio
+filter — the text is "Uploaded via <lender>") and each bank-file column ("contains", case ignored,
+`p.extra_filters` `{column: text}` on `debtors.extra`). In `debtor_list`
+(`migrations/20261218_debtor_list_column_filters.sql`); values in `call-queue/column-filters.ts`.
 
 **If asked to wire another page/table, match this pattern** — it's a deliberate, established
 convention across the whole app, not an oversight. Don't introduce `useQuery` for it.
