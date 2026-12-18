@@ -1,6 +1,7 @@
 // The AI Report (2026-12-18): what the AI's calls did, and what people did with those borrowers
 // afterwards, so neither gets the other's credit. Pure; tested in scripts/ai-handoffs.test.ts.
 import { istDayKey } from "../monthly-trend";
+import { NO_TALK } from "./live-rules";
 import { askedForSettlement } from "./transcript";
 import type { HandoffReason } from "./handoff-rules";
 
@@ -93,13 +94,6 @@ export interface AiReport {
   borrowers: BorrowerRow[];
 }
 
-const NO_TALK = new Set([
-  "not_borrower",
-  "wrong_number",
-  "ended_early",
-  "no_conversation",
-  "voicemail",
-]);
 /** Someone picked up (the same rule as everywhere else: anything but these two). */
 const isContact = (o: string | null) => !!o && o !== "no_answer" && o !== "voicemail";
 const AGREED = new Set(["promised", "settlement", "paid", "partial_paid"]);

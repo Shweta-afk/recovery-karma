@@ -146,11 +146,29 @@ export interface AiDayItem {
   needsHuman: boolean;
 }
 
-/** What a picked-up call came to: a person spoke, nobody did, or it was a voicemail. */
-export type PickUp = "spoke" | "silent" | "voicemail";
-export function pickUpKind(outcome: string | null): PickUp {
+/** Results of a picked-up call where the borrower never talked the loan through. */
+export const NO_TALK = new Set([
+  "not_borrower",
+  "wrong_number",
+  "ended_early",
+  "no_conversation",
+  "no_answer",
+  "voicemail",
+]);
+
+/** The four things a finished AI call can be. Every screen that counts or filters uses these. */
+export const AI_CALL_GROUPS = [
+  ["talked", "Conversation"],
+  ["no_talk", "Picked up, no conversation"],
+  ["voicemail", "Voicemail"],
+  ["no_answer", "No answer"],
+] as const;
+export type AiCallGroup = (typeof AI_CALL_GROUPS)[number][0];
+
+export function aiCallGroup(answered: boolean, outcome: string | null): AiCallGroup {
+  if (!answered) return "no_answer";
   if (outcome === "voicemail") return "voicemail";
-  return !outcome || outcome === "no_conversation" || outcome === "no_answer" ? "silent" : "spoke";
+  return !outcome || NO_TALK.has(outcome) ? "no_talk" : "talked";
 }
 
 /** Why a finished call came to what it did, in words. The AI writes a summary only when somebody
@@ -163,35 +181,22 @@ export function whyResult(i: {
 }): string {
   if (!i.answered) return "";
   const after = i.seconds != null ? ` The call ended after ${i.seconds} s.` : "";
-  const kind = pickUpKind(i.outcome);
+  if (i.outcome === "voicemail") return `Voicemail answered, not a person.${after}`;
   // The greeting takes about 6 s, and the AI never ends a call before finishing it.
-  if (kind === "silent")
+  if (!i.outcome || i.outcome === "no_conversation" || i.outcome === "no_answer")
     return i.seconds != null && i.seconds < 6
       ? `Picked up, then hung up before the greeting finished (${i.seconds} s).`
       : `Picked up, but the AI heard no reply.${after}`;
-  if (kind === "voicemail") return `Voicemail answered, not a person.${after}`;
   return i.summary ?? "";
-}
-
-/** "4 spoke, 7 no reply, 2 voicemail" */
-export function pickUpWords(d: Record<PickUp, number>): string {
-  return [
-    d.spoke && `${d.spoke} spoke`,
-    d.silent && `${d.silent} no reply`,
-    d.voicemail && `${d.voicemail} voicemail`,
-  ]
-    .filter(Boolean)
-    .join(", ");
 }
 
 export const AI_PILLS = [
   ["waiting", "Waiting"],
   ["calling", "On call"],
-  ["answered", "Picked up"],
+  ...AI_CALL_GROUPS,
   ["promised", "Promised"],
   ["callback", "Call back"],
   ["person", "Needs a person"],
-  ["no_answer", "No answer"],
   ["not_called", "Not called"],
 ] as const;
 export type AiPill = (typeof AI_PILLS)[number][0];
@@ -201,16 +206,17 @@ export function inAiPill(i: AiDayItem, p: AiPill): boolean {
     case "waiting":
     case "calling":
       return i.status === p;
-    case "answered":
-      return i.status === "done" && i.answered;
+    case "talked":
+    case "no_talk":
+    case "voicemail":
+    case "no_answer":
+      return i.status === "done" && aiCallGroup(i.answered, i.outcome) === p;
     case "promised":
       return i.status === "done" && !!i.promiseAmount;
     case "callback":
       return i.status === "done" && !!i.callbackAt;
     case "person":
       return i.status === "done" && i.needsHuman;
-    case "no_answer":
-      return i.status === "done" && !i.answered;
     case "not_called":
       return i.status === "failed" || i.status === "stopped";
   }
@@ -220,17 +226,12 @@ export function inAiPill(i: AiDayItem, p: AiPill): boolean {
 export function countAiDay(items: AiDayItem[]) {
   const n = (p: AiPill) => items.filter((i) => inAiPill(i, p)).length;
   const called = items.filter((i) => i.status === "done").length;
-  const kind = (k: PickUp) =>
-    items.filter((i) => inAiPill(i, "answered") && pickUpKind(i.outcome) === k).length;
   return {
     called,
     waiting: n("waiting"),
-    answered: n("answered"),
-    pickUps: {
-      spoke: kind("spoke"),
-      silent: kind("silent"),
-      voicemail: kind("voicemail"),
-    },
+    talked: n("talked"),
+    noTalk: n("no_talk"),
+    voicemail: n("voicemail"),
     promised: n("promised"),
     promisedAmount: items.reduce(
       (s, i) => s + (i.status === "done" ? (i.promiseAmount ?? 0) : 0),

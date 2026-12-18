@@ -20,7 +20,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { getAccessToken } from "@/lib/access-token";
 import { watchAiCall, type AiLiveCall, type AiQueueItem } from "@/lib/ai-queue-actions.server";
 import { useAiQueueState, type AiQueue } from "@/lib/ai-queue-state";
-import { countAiDay, pickUpWords } from "@/lib/ai-agent/live-rules";
+import { countAiDay } from "@/lib/ai-agent/live-rules";
 import { fetchDebtorRows, type ListedDebtor } from "@/lib/debtor-page-store";
 import { LiveSound } from "@/lib/live-sound";
 import { formatINR } from "@/lib/mock-debtors";
@@ -213,8 +213,8 @@ export function AiLiveBar() {
         className="text-xs text-muted-foreground hover:underline"
         onClick={() => void navigate({ to: "/manager/queue", search: { tab: "ai" } as never })}
       >
-        {day.called} called · {day.answered} picked up
-        {day.answered > 0 && ` (${pickUpWords(day.pickUps)})`} · {day.waiting} waiting
+        {day.called} called · {day.talked} {day.talked === 1 ? "conversation" : "conversations"} ·{" "}
+        {day.noTalk} no conversation · {day.voicemail} voicemail · {day.waiting} waiting
       </button>
       <span className="ml-auto flex items-center gap-2">
         {talking && (

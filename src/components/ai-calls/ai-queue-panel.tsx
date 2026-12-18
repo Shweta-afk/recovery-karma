@@ -4,17 +4,17 @@ import { useState } from "react";
 import { BotMessageSquare, ChevronDown, Headphones, Loader2 } from "lucide-react";
 import { useAiWork } from "@/components/ai-calls/ai-live";
 import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
-import { aiResultLabel } from "@/components/ai-calls/ai-words";
+import { aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   AI_PILLS,
+  aiCallGroup,
   countAiDay,
   inAiPill,
-  pickUpKind,
-  pickUpWords,
   whyResult,
+  type AiCallGroup,
   type AiPill,
 } from "@/lib/ai-agent/live-rules";
 import type { AiQueueItem } from "@/lib/ai-queue-actions.server";
@@ -27,6 +27,13 @@ const agreed = (i: AiQueueItem) =>
     : i.callbackAt
       ? `Call back ${i.callbackAt}`
       : "";
+
+const GROUP_LOOK: Record<AiCallGroup, string> = {
+  talked: "border-success/40 bg-success/10 text-success",
+  no_talk: "border-amber-500/40 bg-amber-500/10 text-amber-600",
+  voicemail: "border-violet-500/40 bg-violet-500/10 text-violet-500",
+  no_answer: "border-border bg-muted text-muted-foreground",
+};
 
 /** One account's AI state, as its row shows it. */
 export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
@@ -60,8 +67,8 @@ export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
       title={item.reason ?? (whyResult(item) || undefined)}
       className={cn(
         "inline-flex max-w-full items-center truncate rounded border px-1 py-px text-[9px] font-bold",
-        item.status === "done" && item.answered && pickUpKind(item.outcome) === "spoke"
-          ? "border-success/40 bg-success/10 text-success"
+        item.status === "done"
+          ? GROUP_LOOK[aiCallGroup(item.answered, item.outcome)]
           : "border-border bg-muted text-muted-foreground",
       )}
     >
@@ -123,11 +130,11 @@ export function AiProgress({
   const tiles = [
     { label: "Called by the AI", value: String(day.called), sub: `${day.waiting} still waiting` },
     {
-      label: "Picked up",
-      value: String(day.answered),
-      sub: pickUpWords(day.pickUps),
+      label: day.talked === 1 ? "Conversation" : "Conversations",
+      value: String(day.talked),
+      sub: `${day.noTalk} more picked up, ${day.voicemail} voicemail`,
       cls: "text-success",
-      pill: "answered" as const,
+      pill: "talked" as const,
     },
     {
       label: "Promised",
@@ -221,6 +228,12 @@ export function AiProgress({
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{i.name}</span>
                       <AiRowBadge item={i} />
+                      {i.status === "done" && i.finishedAt && (
+                        <span className="text-xs text-muted-foreground">
+                          {aiCallTime(i.finishedAt)}
+                          {i.answered && i.seconds != null && ` · ${i.seconds} s`}
+                        </span>
+                      )}
                       {agreed(i) && <span className="text-xs">{agreed(i)}</span>}
                       {i.needsHuman && (
                         <Badge variant="outline" className="text-xs text-amber-600">

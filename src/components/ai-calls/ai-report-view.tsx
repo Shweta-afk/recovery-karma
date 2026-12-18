@@ -18,6 +18,8 @@ import { Tile } from "@/components/ai-calls/ai-test-view";
 import { aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { getAiReport } from "@/lib/ai-handoff-actions.server";
 import type { AiReport, BorrowerRow } from "@/lib/ai-agent/report";
+import { AI_CALL_GROUPS, aiCallGroup, type AiCallGroup } from "@/lib/ai-agent/live-rules";
+import { cn } from "@/lib/utils";
 import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
 import { OUTCOME_META, type CallOutcome } from "@/lib/call-queue/types";
@@ -27,6 +29,9 @@ import { downloadXlsx, reportFilename } from "@/lib/xlsx-export";
 
 /** A result word is either a call status or the AI's own outcome. */
 const label = (result: string) => aiResultLabel("connected", result);
+const NOT_ANSWERED = new Set(["requested", "placed", "no_answer", "busy", "failed", "error"]);
+const groupOf = (result: string) => aiCallGroup(!NOT_ANSWERED.has(result), result);
+const groupLabel = (g: AiCallGroup) => AI_CALL_GROUPS.find(([k]) => k === g)![1];
 const agentLabel = (o: string | null) => (o ? (OUTCOME_META[o as CallOutcome]?.label ?? o) : "");
 
 export function AiReportView() {
@@ -96,14 +101,18 @@ export function AiReportView() {
 }
 
 function Body({ r }: { r: AiReport }) {
+  const [group, setGroup] = useState<AiCallGroup | null>(null);
+  const callsIn = (g: AiCallGroup) =>
+    r.results.filter((x) => groupOf(x.result) === g).reduce((n, x) => n + x.calls, 0);
+  const borrowers = group ? r.borrowers.filter((b) => groupOf(b.aiResult) === group) : r.borrowers;
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label="AI calls" value={String(r.calls)} note={`${r.minutes} minutes`} />
         <Tile
-          label="Answered"
-          value={`${Math.round((r.answered / r.calls) * 100)}%`}
-          note={`${r.answered} answered, ${r.conversations} talked it through`}
+          label="Conversations"
+          value={String(callsIn("talked"))}
+          note={`${callsIn("no_talk")} more picked up, ${callsIn("voicemail")} voicemail, ${callsIn("no_answer")} no answer`}
         />
         <Tile
           label="Promises"
@@ -180,7 +189,28 @@ function Body({ r }: { r: AiReport }) {
         </Section>
       </div>
 
-      <Section title={`Borrowers (${r.borrowers.length})`}>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter borrowers">
+        {([[null, "All"], ...AI_CALL_GROUPS] as [AiCallGroup | null, string][]).map(([g, name]) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={group === g}
+            onClick={() => setGroup(g)}
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+              group === g
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {name}{" "}
+            <span className="opacity-60">
+              {g ? r.borrowers.filter((b) => groupOf(b.aiResult) === g).length : r.borrowers.length}
+            </span>
+          </button>
+        ))}
+      </div>
+      <Section title={`Borrowers (${borrowers.length})`}>
         <TableHeader>
           <TableRow>
             <TableHead>Borrower</TableHead>
@@ -190,7 +220,7 @@ function Body({ r }: { r: AiReport }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {r.borrowers.slice(0, 200).map((b) => (
+          {borrowers.slice(0, 200).map((b) => (
             <TableRow key={b.debtorId} className="align-top">
               <TableCell>
                 <p className="font-medium">{b.name}</p>
@@ -217,7 +247,7 @@ function Body({ r }: { r: AiReport }) {
           ))}
         </TableBody>
       </Section>
-      {r.borrowers.length > 200 && (
+      {borrowers.length > 200 && (
         <p className="text-xs text-muted-foreground">Latest 200 shown. The Excel has them all.</p>
       )}
     </>
@@ -243,8 +273,10 @@ async function excel(r: AiReport, range: { from: string; to: string }): Promise<
       headers: ["Measure", "Value"],
       rows: [
         ["AI calls", r.calls],
-        ["Answered", r.answered],
-        ["Talked it through", r.conversations],
+        ...AI_CALL_GROUPS.map(([g, name]) => [
+          name,
+          r.results.filter((x) => groupOf(x.result) === g).reduce((n, x) => n + x.calls, 0),
+        ]),
         ["AI minutes", r.minutes],
         ["Promises", r.promises],
         ["Amount promised", r.promised],
@@ -269,6 +301,7 @@ async function excel(r: AiReport, range: { from: string; to: string }): Promise<
         "Loan ID",
         "AI calls",
         "Last AI call",
+        "What happened",
         "AI result",
         "Asked for settlement",
         "AI summary",
@@ -284,6 +317,7 @@ async function excel(r: AiReport, range: { from: string; to: string }): Promise<
         b.loan,
         b.aiCalls,
         aiCallTime(b.lastAiCall),
+        groupLabel(groupOf(b.aiResult)),
         label(b.aiResult),
         b.askedSettlement ? "Yes" : "No",
         b.summary,

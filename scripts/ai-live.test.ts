@@ -6,7 +6,7 @@ import {
   inAiPill,
   LIVE_RATE,
   madeUpWords,
-  pickUpWords,
+  aiCallGroup,
   whyResult,
   parseAudioPost,
   wavOf,
@@ -101,8 +101,8 @@ test("the day's numbers", () => {
     ...o,
   });
   const items = [
-    i({ answered: true, promiseAmount: 5000 }),
-    i({ answered: true, needsHuman: true }),
+    i({ answered: true, outcome: "ptp", promiseAmount: 5000 }),
+    i({ answered: true, outcome: "paid", needsHuman: true }),
     i({}),
     i({ status: "failed" }),
     i({ status: "waiting" }),
@@ -110,7 +110,7 @@ test("the day's numbers", () => {
   ];
   expect(countAiDay(items)).toMatchObject({
     called: 3,
-    answered: 2,
+    talked: 2,
     promised: 1,
     promisedAmount: 5000,
     person: 1,
@@ -119,7 +119,7 @@ test("the day's numbers", () => {
     notCalled: 2,
     percent: 80,
   });
-  expect(inAiPill(items[2], "answered")).toBe(false);
+  expect(inAiPill(items[2], "talked")).toBe(false);
 });
 
 test("a picked-up call always says why it came to nothing", () => {
@@ -138,15 +138,13 @@ test("a picked-up call always says why it came to nothing", () => {
   expect(whyResult(call("voicemail", "Reached a recording."))).toStartWith("Voicemail answered");
   expect(whyResult(call("refused", "Will not pay."))).toBe("Will not pay.");
   expect(whyResult({ ...call(null), answered: false })).toBe("");
-  const item = (outcome: string): AiDayItem => ({
-    status: "done",
-    answered: true,
-    outcome,
-    promiseAmount: null,
-    callbackAt: null,
-    needsHuman: false,
-  });
-  const day = countAiDay(["no_conversation", "voicemail", "refused", "paid"].map(item));
-  expect(day.answered).toBe(4);
-  expect(pickUpWords(day.pickUps)).toBe("2 spoke, 1 no reply, 1 voicemail");
+});
+
+test("a finished call is in exactly one of four groups", () => {
+  expect(aiCallGroup(false, "no_answer")).toBe("no_answer");
+  expect(aiCallGroup(true, "no_conversation")).toBe("no_talk");
+  expect(aiCallGroup(true, null)).toBe("no_talk");
+  expect(aiCallGroup(true, "not_borrower")).toBe("no_talk");
+  expect(aiCallGroup(true, "voicemail")).toBe("voicemail");
+  expect(aiCallGroup(true, "refused")).toBe("talked");
 });
