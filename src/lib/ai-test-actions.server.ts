@@ -1,5 +1,5 @@
 // Manager → AI Calls (pilot, 2026-12-18): the AI test portfolio's manager keeps the list of our own team's
-// phones, sees how many lines and numbers are free, and reads and marks each AI call. Everyone
+// phones, and reads and marks each AI call. Everyone
 // else is answered "off" and never sees the page in the menu.
 import { createServerFn } from "@tanstack/react-start";
 import { idSchema, tokenSchema, z } from "./schemas";
@@ -11,7 +11,6 @@ import { todayIstKey } from "./date-filter";
 import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
 import { madeUpLoan, TEST_PEOPLE_MAX } from "./ai-agent/test-people";
 import { testPortfolio } from "./ai-agent/test-people.server";
-import { channelsFor, loadCompanyDids, loadTelephonySettings } from "./telephony/guard.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -58,8 +57,6 @@ export interface AiTestCall {
 export interface AiTestView {
   people: AiTestPersonRow[];
   calls: AiTestCall[];
-  lines: { limit: number | null; free: number };
-  numbers: { total: number; manual: number; queue: number; daily: number; forAi: number };
   today: { calls: number; answered: number; minutes: number };
 }
 
@@ -69,9 +66,8 @@ export const getAiTestView = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AiTestView | null> => {
     const c = await testManager(data.accessToken);
     if (!c) return null;
-    const settings = await loadTelephonySettings(c.clientId);
     const dayStart = new Date(`${todayIstKey()}T00:00:00+05:30`).toISOString();
-    const [people, calls, today, lines, dids, chosen] = await Promise.all([
+    const [people, calls, today] = await Promise.all([
       db()
         .from("debtors")
         .select("id, name, phone_primary, extra")
@@ -96,9 +92,6 @@ export const getAiTestView = createServerFn({ method: "POST" })
         .not("debtor_id", "is", null)
         .gte("created_at", dayStart)
         .limit(1000),
-      channelsFor(c.clientId, settings),
-      loadCompanyDids(c.clientId),
-      db().from("portfolio_dids").select("did_id").eq("portfolio_id", c.portfolioId),
     ]);
     if (people.error || calls.error || today.error)
       throw new Error("Could not load the AI calls. Please try again.");
@@ -107,7 +100,6 @@ export const getAiTestView = createServerFn({ method: "POST" })
       c.clientId,
     );
     const rows = (today.data ?? []) as { status: string; billed_minutes: number | null }[];
-    const manual = dids.filter((d) => d.manual && !d.rotation).length;
     return {
       people: (
         (people.data ?? []) as {
@@ -153,15 +145,6 @@ export const getAiTestView = createServerFn({ method: "POST" })
         review: r.review,
         note: r.review_note,
       })),
-      lines: { limit: settings?.channel_limit ?? null, free: lines.lines },
-      numbers: {
-        total: dids.length,
-        manual,
-        daily: dids.filter((d) => d.rotation).length,
-        queue: dids.filter((d) => !d.manual && !d.rotation).length,
-        // No numbers picked for the test portfolio: its calls use the Manual Dial ones.
-        forAi: chosen.data?.length || manual,
-      },
       today: {
         calls: rows.length,
         answered: rows.filter((r) => r.status === "connected").length,

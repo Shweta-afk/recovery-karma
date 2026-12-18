@@ -114,31 +114,12 @@ export function AiTestView() {
           Test the AI on your own team&apos;s phones, with made-up loans. It can only call the
           people on this list, between 8 am and 8 pm.
         </p>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile
-          label="Phone lines"
-          value={view.lines.limit == null ? "—" : `${view.lines.free} free`}
-          note={
-            view.lines.limit == null ? "No limit set" : `of ${view.lines.limit}, shared with agents`
-          }
-        />
-        <Tile
-          label="Calling numbers"
-          value={String(view.numbers.total)}
-          note={`${view.numbers.manual} Manual Dial, ${view.numbers.queue} Call Queue, ${view.numbers.daily} daily fresh`}
-        />
-        <Tile
-          label="AI calls at once"
-          value="1"
-          note={`The AI has one extension. It rotates over ${view.numbers.forAi} numbers.`}
-        />
-        <Tile
-          label="AI calls today"
-          value={String(view.today.calls)}
-          note={`${view.today.answered} answered, ${view.today.minutes} AI minutes`}
-        />
+        {view.today.calls > 0 && (
+          <p className="mt-1 text-sm">
+            Today: {view.today.calls} {view.today.calls === 1 ? "call" : "calls"},{" "}
+            {view.today.answered} answered, {view.today.minutes} minutes
+          </p>
+        )}
       </div>
 
       <AiCallsPanel items={queue.items} running={queue.running} onStop={() => void queue.stop()} />

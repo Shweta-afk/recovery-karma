@@ -53,9 +53,7 @@ export function useAiQueue() {
     try {
       const r = await addToAiQueue({ data: { accessToken: await getAccessToken(), debtorIds } });
       if (r.added)
-        toast.success(
-          `${r.added} ${r.added === 1 ? "account" : "accounts"} given to the AI, called one at a time.`,
-        );
+        toast.success(`${r.added} ${r.added === 1 ? "account" : "accounts"} given to the AI.`);
       else toast("Already waiting for the AI.");
     } catch (e) {
       toast.error(errorText(e, "Could not start the AI calls"));
@@ -88,6 +86,8 @@ export function useAiQueue() {
   };
 }
 
+export type AiQueue = ReturnType<typeof useAiQueue>;
+
 const STATUS: Record<AiQueueItem["status"], string> = {
   waiting: "Waiting",
   calling: "On call",
@@ -114,7 +114,7 @@ export function AiCallsPanel({
           <BotMessageSquare className="h-4 w-4 text-blue-500" />
           <span className="font-semibold">AI calls today</span>
           <span className="text-xs text-muted-foreground">
-            {items.filter((i) => i.status === "done").length} done · {left} waiting · one at a time
+            {items.filter((i) => i.status === "done").length} done · {left} waiting
           </span>
         </div>
         {running && (
