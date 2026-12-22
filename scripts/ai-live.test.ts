@@ -129,10 +129,10 @@ test("a picked-up call always says why it came to nothing", () => {
     answered: true,
     outcome,
     summary,
-    seconds: 5,
+    seconds: 3,
   });
   expect(whyResult(call("no_conversation"))).toBe(
-    "Picked up, then hung up before the greeting finished (5 s).",
+    "Picked up, then hung up before the greeting finished (3 s).",
   );
   expect(whyResult({ ...call("no_conversation"), seconds: 11 })).toBe(
     "Picked up, but the AI heard no reply. The call ended after 11 s.",

@@ -357,6 +357,8 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     saidBorrowerDied(r.transcript, word === "not_borrower" || word === "wrong_number")
   )
     return { ...base, outcome: "deceased", aiOutcome: "deceased", needsHuman: true };
+  // In hospital, paralysed, too ill to talk: a person collects the document; the AI stops ringing.
+  if (word === "medical") return { ...base, outcome: "callback", needsHuman: true };
   switch (word) {
     case "ptp":
     case "settlement": {

@@ -54,7 +54,7 @@ export function onlyCallScreening(raw: unknown): boolean {
 }
 
 const DIED =
-  /passed away|\b(has|have|had|is|are) (died|dead)\b|\b(he|she|they) (just )?died\b|\b(he|she) is no more\b|\b(has|had) expired\b|गुज़?र (गए|गये|गया|गई|चुके)|मौत हो|देहांत|डेथ हो|मृत्यु|वारले|અવસાન/i;
+  /passed away|\b(has|have|had|is|are) (died|dead)\b|\b(he|she|they) (just )?died\b|\b(he|she) is no more\b|\b(has|had) expired\b|गुज़?र (गए|गये|गया|गई|चुके)|मर (गए|गये|गया|गई|चुके)|(वो|वह|वे) (अब )?नहीं रहे|मौत हो|देहांत|डेथ हो|मृत्यु|वारले|અવસાન/i;
 
 /** The person who answered said the borrower has died (2026-12-22: the AI booked a call back). A
  *  borrower speaking of their own family ("my father passed away") is not that. */

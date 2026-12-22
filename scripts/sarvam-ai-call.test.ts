@@ -340,6 +340,7 @@ describe("webhook", () => {
     );
     expect(said("not_borrower", "My father has passed away.")).toMatchObject(dead);
     expect(said("deceased", "Hello")).toMatchObject(dead);
+    expect(said("callback", "राहुल शर्मा तो मर गए हैं, वो नहीं रहे")).toMatchObject(dead);
     // The borrower's own loss is a hardship, not the borrower's death.
     expect(said("callback", "My mother has passed away, call me later").aiOutcome).toBe("callback");
     expect(said("dispute", "My card has expired").aiOutcome).toBe("dispute");

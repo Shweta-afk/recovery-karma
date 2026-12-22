@@ -3,6 +3,7 @@
 // Tested in scripts/ai-call-queue.test.ts.
 
 import { createHash } from "node:crypto";
+import { TOO_ILL } from "./history";
 import { AI_LANGUAGES, type AiLanguage } from "./languages";
 export { AI_QUEUE_MAX, AI_QUEUE_KEEP_DAYS } from "./live-rules";
 import type { AiCallVariablesInput, AiOutcome, SarvamCallStatus } from "./sarvam-rules";
@@ -151,6 +152,7 @@ export function callLogFor(status: SarvamCallStatus, o: AiOutcome): AiCallLog | 
       outcome: "deceased",
       notes: `AI call. Told the borrower has died: please check. ${said.join(" ")}`.trim(),
     };
+  if (o.aiOutcome === "medical") return callBack(TOO_ILL);
   if (o.aiOutcome === "voicemail") return { ...log, outcome: "voicemail" };
   if (o.aiOutcome === "wrong_number") return { ...log, outcome: "wrong_number" };
   if (o.aiOutcome === "not_borrower") return callBack("Third Party Call Back");

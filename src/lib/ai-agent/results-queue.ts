@@ -84,6 +84,7 @@ export const AI_RESULT_FILTERS: Filter[] = [
   { key: "not_borrower", label: "Someone else answered", test: word("not_borrower") },
   { key: "wrong_number", label: "Wrong number", test: word("wrong_number") },
   { key: "deceased", label: "Reported deceased", test: word("deceased") },
+  { key: "medical", label: "Too ill to talk", test: word("medical") },
   { key: "person", label: "Needs a person", test: (r) => r.needsHuman },
 ];
 

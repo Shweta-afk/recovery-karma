@@ -183,9 +183,9 @@ export function whyResult(i: {
   if (!i.answered) return "";
   const after = i.seconds != null ? ` The call ended after ${i.seconds} s.` : "";
   if (i.outcome === "voicemail") return `Voicemail answered, not a person.${after}`;
-  // The greeting takes about 6 s, and the AI never ends a call before finishing it.
+  // The greeting takes about 4 s, and the AI never ends a call before finishing it.
   if (!i.outcome || i.outcome === "no_conversation" || i.outcome === "no_answer")
-    return i.seconds != null && i.seconds < 6
+    return i.seconds != null && i.seconds < 4
       ? `Picked up, then hung up before the greeting finished (${i.seconds} s).`
       : `Picked up, but the AI heard no reply.${after}`;
   return i.summary ?? "";

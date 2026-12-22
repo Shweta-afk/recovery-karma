@@ -15,6 +15,7 @@ const RESULT: Record<string, string> = {
   not_borrower: "Someone else answered",
   wrong_number: "Wrong number",
   deceased: "Reported deceased",
+  medical: "Too ill to talk",
   ended_early: "Cut off early",
   voicemail: "Voicemail",
   call_screening: "Call screening",
