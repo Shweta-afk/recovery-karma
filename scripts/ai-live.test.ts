@@ -11,6 +11,8 @@ import {
   parseAudioPost,
   wavOf,
   type AiDayItem,
+  aiQueueDuration,
+  AI_QUEUE_MAX,
 } from "../src/lib/ai-agent/live-rules";
 
 /** [seconds, loud] pieces as 8 kHz sound. */
@@ -148,4 +150,13 @@ test("a finished call is in exactly one of four groups", () => {
   expect(aiCallGroup(true, "not_borrower")).toBe("no_talk");
   expect(aiCallGroup(true, "voicemail")).toBe("voicemail");
   expect(aiCallGroup(true, "refused")).toBe("talked");
+});
+
+describe("how long an AI list takes", () => {
+  test("hours within a day, calling days beyond", () => {
+    expect(aiQueueDuration(10)).toBe("under an hour");
+    expect(aiQueueDuration(54)).toBe("about 2 hours");
+    expect(aiQueueDuration(700)).toBe("about 3 calling days (8 am to 8 pm)");
+    expect(AI_QUEUE_MAX).toBeGreaterThanOrEqual(5000);
+  });
 });

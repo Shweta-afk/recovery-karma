@@ -4,10 +4,8 @@
 
 import { createHash } from "node:crypto";
 import { AI_LANGUAGES, type AiLanguage } from "./languages";
+export { AI_QUEUE_MAX, AI_QUEUE_KEEP_DAYS } from "./live-rules";
 import type { AiCallVariablesInput, AiOutcome, SarvamCallStatus } from "./sarvam-rules";
-
-/** Most accounts handed over at once (Manager → AI Calls, "Call everyone"). */
-export const AI_QUEUE_MAX = 200;
 
 export interface QueueAccount {
   name: string;

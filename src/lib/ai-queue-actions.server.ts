@@ -74,19 +74,27 @@ export const getAiQueue = createServerFn({ method: "POST" })
     if (!caller || caller.role === "agent") return OFF;
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
     if (!portfolioIds.length) return OFF;
-    const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-    const { data: rows } = await db()
-      .from("ai_call_queue")
-      .select(
-        "id, debtor_id, status, reason, created_at, finished_at, position, debtors(name), ai_calls(outcome, ai_outcome, duration_seconds, summary, promise_amount, promise_date, callback_at, needs_human, status)",
-      )
-      .in("portfolio_id", portfolioIds)
-      .gt("created_at", since)
-      // Newest first, so a long day keeps the accounts still waiting; shown in calling order below.
-      .order("created_at", { ascending: false })
-      .order("position", { ascending: false })
-      .limit(1000);
-    const mine = ((rows ?? []) as unknown[]).reverse() as {
+    const today = todayIstKey();
+    const dayStart = new Date(`${today}T00:00:00+05:30`).toISOString();
+    // Today's calls, and accounts still waiting from an earlier day (they carry on at 8 am).
+    const rows: unknown[] = [];
+    for (let from = 0; from < 6000; from += 1000) {
+      const { data: page } = await db()
+        .from("ai_call_queue")
+        .select(
+          "id, debtor_id, status, reason, created_at, finished_at, position, debtors(name), ai_calls(outcome, ai_outcome, duration_seconds, summary, promise_amount, promise_date, callback_at, needs_human, status)",
+        )
+        .in("portfolio_id", portfolioIds)
+        .or(
+          `status.in.(waiting,calling),created_at.gte."${dayStart}",finished_at.gte."${dayStart}"`,
+        )
+        .order("created_at", { ascending: true })
+        .order("position", { ascending: true })
+        .range(from, from + 999);
+      rows.push(...(page ?? []));
+      if ((page ?? []).length < 1000) break;
+    }
+    const mine = rows as {
       id: string;
       debtor_id: string;
       status: AiQueueItem["status"];
@@ -106,7 +114,6 @@ export const getAiQueue = createServerFn({ method: "POST" })
         status: string;
       } | null;
     }[];
-    const today = todayIstKey();
     // Names and results only for accounts this person can open.
     const visible = new Set<string>();
     const ids = [...new Set(mine.map((r) => r.debtor_id))];
@@ -122,7 +129,7 @@ export const getAiQueue = createServerFn({ method: "POST" })
       portfolioIds,
       portfolios: await aiPortfolioNames(portfolioIds),
       items: mine
-        .filter((r) => visible.has(r.debtor_id) && istDayKey(r.created_at) === today)
+        .filter((r) => visible.has(r.debtor_id))
         .map((r) => ({
           id: r.id,
           debtorId: r.debtor_id,
@@ -292,17 +299,20 @@ export const addToAiQueue = createServerFn({ method: "POST" })
     enforceRateLimit(`ai-queue:${caller.authUserId}`, 30, 60_000);
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
     if (!portfolioIds.length) throw new Error("AI calls are not switched on for these accounts.");
-    if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, new Date()))
-      throw new Error("AI calls are only placed between 08:00 and 20:00 IST.");
-    const { data: seen, error } = await asCaller(data.accessToken)
-      .from("debtors")
-      .select("id, portfolio_id")
-      .in("id", data.debtorIds)
-      .in("portfolio_id", portfolioIds);
-    if (error) throw new Error("Could not read these accounts.");
-    const byId = new Map(
-      ((seen ?? []) as { id: string; portfolio_id: string }[]).map((d) => [d.id, d.portfolio_id]),
-    );
+    // Added outside 8 am–8 pm, they wait for the morning.
+    const byId = new Map<string, string>();
+    const asked = [...new Set(data.debtorIds)];
+    // In batches: the ids travel in the address, which has a length limit.
+    for (let i = 0; i < asked.length; i += 200) {
+      const { data: seen, error } = await asCaller(data.accessToken)
+        .from("debtors")
+        .select("id, portfolio_id")
+        .in("id", asked.slice(i, i + 200))
+        .in("portfolio_id", portfolioIds);
+      if (error) throw new Error("Could not read these accounts.");
+      for (const d of (seen ?? []) as { id: string; portfolio_id: string }[])
+        byId.set(d.id, d.portfolio_id);
+    }
     const ids = [...new Set(data.debtorIds)].filter((id) => byId.has(id));
     if (!ids.length) throw new Error("AI calls are not switched on for these accounts.");
     let added = 0;
@@ -315,16 +325,19 @@ export const addToAiQueue = createServerFn({ method: "POST" })
       position,
       created_at: createdAt,
     }));
-    // All at once; one by one only when some are already waiting.
-    const { error: all } = await db().from("ai_call_queue").insert(rows);
-    if (!all) added = rows.length;
-    else if (all.code !== "23505") throw new Error("Could not add these accounts.");
-    else
-      for (const row of rows) {
-        const { error: e } = await db().from("ai_call_queue").insert(row);
-        if (!e) added++;
-        else if (e.code !== "23505") throw new Error("Could not add these accounts.");
-      }
+    // 500 at a time; one by one only in a batch where some are already waiting.
+    for (let i = 0; i < rows.length; i += 500) {
+      const batch = rows.slice(i, i + 500);
+      const { error: all } = await db().from("ai_call_queue").insert(batch);
+      if (!all) added += batch.length;
+      else if (all.code !== "23505") throw new Error("Could not add these accounts.");
+      else
+        for (const row of batch) {
+          const { error: e } = await db().from("ai_call_queue").insert(row);
+          if (!e) added++;
+          else if (e.code !== "23505") throw new Error("Could not add these accounts.");
+        }
+    }
     return { added, alreadyWaiting: ids.length - added };
   });
 

@@ -15,6 +15,7 @@ import {
   callLogFor,
   callState,
   enoughForToday,
+  AI_QUEUE_KEEP_DAYS,
   type QueueAccount,
   type RunningCall,
 } from "./queue-rules";
@@ -88,6 +89,18 @@ async function stillCalling(): Promise<boolean> {
 export async function aiQueueTick(): Promise<void> {
   if (!sarvamConfig().ok) return;
   if (await stillCalling()) return;
+  // Outside 8 am–8 pm nobody is rung; the list simply waits for the morning (user, 2026-12-22).
+  if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, new Date())) return;
+  // A list nobody stopped doesn't run on for ever.
+  await db()
+    .from("ai_call_queue")
+    .update({
+      status: "stopped",
+      reason: `Waited more than ${AI_QUEUE_KEEP_DAYS} days.`,
+      finished_at: new Date().toISOString(),
+    })
+    .eq("status", "waiting")
+    .lt("created_at", new Date(Date.now() - AI_QUEUE_KEEP_DAYS * 86_400_000).toISOString());
   const { data, error } = await db()
     .from("ai_call_queue")
     .select("id, client_id, debtor_id, ai_call_id, started_at")
@@ -100,18 +113,6 @@ export async function aiQueueTick(): Promise<void> {
   const next = (data as Waiting[])[0];
   if (!next) return;
 
-  // Nobody is rung tomorrow morning from a list started this evening.
-  if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, new Date())) {
-    await db()
-      .from("ai_call_queue")
-      .update({
-        status: "stopped",
-        reason: "Calling hours ended (08:00 to 20:00).",
-        finished_at: new Date().toISOString(),
-      })
-      .eq("status", "waiting");
-    return;
-  }
   try {
     await assertBridgeFree();
   } catch {

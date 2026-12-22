@@ -820,6 +820,11 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   off) never say "you asked us". A call back due today may be made although they were spoken to today
   (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
   TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Whole list, carried over (user, 2026-12-22).** "AI call all shown" hands over the whole filtered
+  Call Queue (`AI_QUEUE_MAX` 5,000, was 200). At 8 pm waiting accounts are NOT stopped any more: they
+  carry on at 8 am, in order, until Stop or `AI_QUEUE_KEEP_DAYS` (7). The AI Queue panel shows today's
+  calls plus everything still waiting. One line ≈ 27 calls an hour: a no answer is reported by the AI
+  service ~92 s after the line rings out, and the queue waits for that report (not yet shortened).
 - **Call screening (2026-12-19).** A phone's own assistant ("Thanks. Please stay on the line.") is not
   a person: `onlyCallScreening` (transcript.ts) → `call_screening`, no answer, no call back. Agent
   version 10 tells it who is calling and waits for the person.

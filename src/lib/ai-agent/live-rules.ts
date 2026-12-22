@@ -250,3 +250,18 @@ export function countAiDay(items: AiDayItem[]) {
     })(),
   };
 }
+
+/** Most accounts handed over at once: a whole filtered Call Queue (user, 2026-12-22). */
+export const AI_QUEUE_MAX = 5000;
+/** Accounts still waiting at 8 pm carry on at 8 am (user, 2026-12-22), for at most this many days. */
+export const AI_QUEUE_KEEP_DAYS = 7;
+/** About how many accounts the one AI line gets through in an hour (measured 2026-12-22). */
+export const AI_CALLS_PER_HOUR = 27;
+
+/** "about 3 hours", "about 2 calling days (8 am to 8 pm)": how long a list will take. */
+export function aiQueueDuration(accounts: number): string {
+  const hours = accounts / AI_CALLS_PER_HOUR;
+  if (hours < 1) return "under an hour";
+  if (hours <= 12) return `about ${Math.ceil(hours)} ${Math.ceil(hours) === 1 ? "hour" : "hours"}`;
+  return `about ${Math.ceil(hours / 12)} calling days (8 am to 8 pm)`;
+}

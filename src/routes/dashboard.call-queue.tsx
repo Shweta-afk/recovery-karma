@@ -109,7 +109,7 @@ import {
 import { DebtorProfile } from "@/components/debtor-profile";
 import { AiProgress, AiRowBadge, AiRowButton } from "@/components/ai-calls/ai-queue-panel";
 import type { AiQueue } from "@/lib/ai-queue-state";
-import { inAiPill, type AiPill } from "@/lib/ai-agent/live-rules";
+import { AI_QUEUE_MAX, aiQueueDuration, inAiPill, type AiPill } from "@/lib/ai-agent/live-rules";
 import { Checkbox } from "@/components/ui/checkbox";
 // Re-export so existing importers of this route file (e.g. manager.queue.tsx) keep working —
 // these live in proper shared modules now, not in this route file.
@@ -241,9 +241,6 @@ function secondsBetween(from: string | undefined, to: string | undefined): numbe
   if (Number.isNaN(a) || Number.isNaN(b) || b < a) return undefined;
   return Math.round((b - a) / 1000);
 }
-
-/** Most accounts handed to the AI in one press; the server refuses more (AI_QUEUE_MAX). */
-const AI_AT_ONCE = 200;
 
 export function CallQueueContent({
   agentId: agentIdProp,
@@ -1102,7 +1099,7 @@ export function CallQueueContent({
         ? [...picked]
         : (await fetchAllDebtorRows(queueQuery)).map((d) => d.id);
       const free = ids.filter((id) => !aiQueue.stateOf(id));
-      const now = free.slice(0, AI_AT_ONCE);
+      const now = free.slice(0, AI_QUEUE_MAX);
       if (!now.length) {
         toast(ids.length ? "These accounts are already waiting for the AI." : "No accounts here.");
         return;
@@ -1111,7 +1108,7 @@ export function CallQueueContent({
       const rest = free.length > now.length ? ` (the first ${now.length} of ${free.length})` : "";
       if (
         !window.confirm(
-          `The AI will call ${now.length} ${kind} ${now.length === 1 ? "account" : "accounts"}${rest}, one after another, between 8 am and 8 pm.\n\nPortfolio: ${aiPortfolio.name}. Start?`,
+          `The AI will call ${now.length} ${kind} ${now.length === 1 ? "account" : "accounts"}${rest}, one after another, between 8 am and 8 pm. That takes ${aiQueueDuration(now.length)}: whatever is left at 8 pm carries on from 8 am the next day, until you press Stop.\n\nPortfolio: ${aiPortfolio.name}. Start?`,
         )
       )
         return;
@@ -1620,7 +1617,7 @@ export function CallQueueContent({
                 )}
                 {picked.size
                   ? `AI call ${picked.size} selected`
-                  : `AI call ${(queueList.total ?? 0) > AI_AT_ONCE ? `the first ${AI_AT_ONCE}` : `all ${queueList.total ?? 0}`} shown`}
+                  : `AI call all ${queueList.total ?? 0} shown`}
               </Button>
             </div>
           )}
