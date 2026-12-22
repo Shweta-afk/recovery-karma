@@ -57,10 +57,12 @@ into that line's queue and records the line on the call (`ai_calls.bridge_line`)
 Going live, after 20:00 with no AI call running:
 
 1. Database: `src/supabase/migrations/20261222_ai_call_lines.sql`.
-2. Railway: `AI_BRIDGE_LINES=8612:3106,8625:3108,8626:3109,8627:3110` (wins over
-   `AI_BRIDGE_EXTENSION`/`AI_BRIDGE_QUEUE`), then deploy SamvadX.
-3. On the Mac: `infra/ai-bridge/send-to-server.sh --lines "8612 8625 8626 8627"`. It asks the SIP
-   password of each new extension and must end with every extension `registered: OK`.
+2. On the Mac, after 8 pm with no AI call running:
+   `infra/ai-bridge/send-to-server.sh --lines "8612 8625 8626 8627"`. Nothing is asked (every
+   extension uses 8612's SIP password). It must end with every extension `registered: OK`.
+3. Only then, Railway: `AI_BRIDGE_LINES=8612:3106,8625:3108,8626:3109,8627:3110`, and drop the
+   database trigger `ai_queue_one_calling_guard`. Never set Railway first: on 2026-12-22 it listed
+   four lines while the gateway had one, and 11 accounts were started but never rung.
 4. Test with two or more calls at once to pilot numbers (Superadmin → AI Calls, or a test portfolio).
 
 Not proven until then: that SkyCRM has queues 3108–3110 and has 8625–8627 set up for browsers
