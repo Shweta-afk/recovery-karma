@@ -7,6 +7,7 @@
 import { z, tokenSchema } from "./schemas";
 import { createServerFn } from "@tanstack/react-start";
 import { getSupabaseAdmin, verifySuperadminCaller } from "./supabase-admin.server";
+import { requireRevenueUnlock } from "./revenue-unlock-check.server";
 import { fetchAllRows } from "./fetch-all-rows";
 import { todayIstKey } from "./date-filter";
 import {
@@ -57,6 +58,7 @@ export const getRevenueReport = createServerFn({ method: "POST" })
     z
       .object({
         accessToken: tokenSchema,
+        revenueToken: z.string().max(200).optional(),
         from: daySchema.optional(),
         to: daySchema.optional(),
       })
@@ -65,6 +67,7 @@ export const getRevenueReport = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<RevenueReportResponse> => {
     const caller = await verifySuperadminCaller(data.accessToken);
     if (!caller) throw new Error("Not authenticated as superadmin");
+    await requireRevenueUnlock(data.revenueToken, caller.superadminId);
     const admin = getSupabaseAdmin();
     const today = todayIstKey();
     const range = boundedRange({ from: data.from ?? "", to: data.to ?? "" }, today);
