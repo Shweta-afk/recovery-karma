@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AI_AGENTS,
-  RINGS_PER_AI,
+  AI_PER_TEAM,
   borrowerFromCaller,
   ringOver,
   teamsToDial,
@@ -18,33 +18,28 @@ const t = (teamId: string, o: Partial<TeamState> = {}): TeamState => ({
 });
 
 describe("AI Productive Dial pacing", () => {
-  test("a talking team dials nobody more; a full team waits", () => {
-    expect(teamsToDial([t("a", { talking: 1 }), t("b", { ringing: RINGS_PER_AI })])).toEqual([]);
-  });
-  test("at most AI_AGENTS teams work at once, longest-waiting first", () => {
-    const teams = [
-      t("busy1", { ringing: 1, lastStartedAt: "2026-12-22T11:00:00Z" }),
-      ...Array.from({ length: 6 }, (_, i) =>
-        t(`n${i}`, { lastStartedAt: `2026-12-22T10:0${i}:00Z` }),
-      ),
-    ];
-    const out = teamsToDial(teams);
-    // One extension is taken by busy1's ringing borrower: three more dials, oldest teams first.
-    expect(out).toEqual(["n0", "n1", "n2"]);
-    expect(out.length).toBe(AI_AGENTS - 1);
+  test("a team at its limit waits; one below it dials", () => {
+    expect(
+      teamsToDial([t("a", { talking: 1, ringing: AI_PER_TEAM - 1 }), t("b", { talking: 1 })]),
+    ).toEqual(["b"]);
   });
   test("never more ringing or talking than AI extensions", () => {
-    const teams = [t("a", { talking: 1 }), t("b", { ringing: 2 }), t("c"), t("d")];
-    expect(teamsToDial(teams)).toEqual(["c"]);
-    expect(
-      teamsToDial([
-        t("a", { talking: 1 }),
-        t("b", { talking: 1 }),
-        t("c", { talking: 1 }),
-        t("d", { talking: 1 }),
-        t("e"),
-      ]),
-    ).toEqual([]);
+    const full = Array.from({ length: AI_AGENTS }, (_, i) => t(`f${i}`, { talking: 1 }));
+    expect(teamsToDial([...full, t("x")])).toEqual([]);
+    const nearly = [
+      t("a", { talking: AI_PER_TEAM }),
+      t("b", { ringing: AI_AGENTS - AI_PER_TEAM - 1 }),
+      t("c"),
+    ];
+    expect(teamsToDial(nearly).length).toBe(1);
+  });
+  test("longest-waiting teams first, one dial each per step", () => {
+    const teams = [
+      t("late", { lastStartedAt: "2026-12-22T11:00:00Z" }),
+      t("early", { lastStartedAt: "2026-12-22T10:00:00Z" }),
+      t("never"),
+    ];
+    expect(teamsToDial(teams)).toEqual(["never", "early", "late"]);
   });
   test("teams with nothing waiting are skipped", () => {
     expect(teamsToDial([t("a", { hasWaiting: false }), t("b")])).toEqual(["b"]);

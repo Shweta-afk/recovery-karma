@@ -7,11 +7,12 @@
  *  (user, 2026-12-22: "add extensions"). The calling service gives a borrower who picks up to any
  *  free one; with a single extension a second pick-up waited unheard (test, 2026-12-22 17:08).
  *  Must belong to nobody: checked before every dial. */
-export const PRODUCTIVE_EXTRA_EXTENSIONS = ["8622", "8623", "8638"];
-/** AI conversations at once (user: "all 4 work separately on each team"): one per extension. */
+export const PRODUCTIVE_EXTRA_EXTENSIONS = ["8622", "8623", "8638", "8639", "8641", "8642"];
+/** AI conversations at once: one per extension (user, 2026-12-22: "add more ai", 7). */
 export const AI_AGENTS = 1 + PRODUCTIVE_EXTRA_EXTENSIONS.length;
-/** Borrowers ringing at once for one team's AI agent while it waits for a pick-up. */
-export const RINGS_PER_AI = 2;
+/** Borrowers ringing or talking at once for one team, so one busy team can't take every AI agent
+ *  while another waits (user, 2026-12-22: up to 4 per team, like a small team of agents). */
+export const AI_PER_TEAM = 4;
 /** The calling service sends nothing for an unanswered predictive call: give up after this. */
 export const SILENT_RING_SECONDS = 45;
 /** Dials started in one 10 s step at most. */
@@ -28,24 +29,17 @@ export interface TeamState {
   hasWaiting: boolean;
 }
 
-/** Which teams get one more borrower dialled now. A team whose AI agent is talking dials nobody
- *  more; a team not yet working joins only while fewer than AI_AGENTS teams are. Never more
- *  borrowers ringing or talking than there are AI extensions, so whoever picks up has one free. */
+/** Which teams get one more borrower dialled now, longest-waiting first: one each per step, a team
+ *  up to AI_PER_TEAM ringing or talking, and never more in all than there are AI extensions, so
+ *  whoever picks up has one free. */
 export function teamsToDial(teams: TeamState[]): string[] {
   const at = (t: TeamState) => (t.lastStartedAt ? Date.parse(t.lastStartedAt) : -Infinity);
-  let working = teams.filter((t) => t.talking + t.ringing > 0).length;
   const busy = teams.reduce((n, t) => n + t.talking + t.ringing, 0);
   const room = Math.min(DIALS_PER_STEP, AI_AGENTS - busy);
   const out: string[] = [];
   for (const t of [...teams].sort((a, b) => at(a) - at(b))) {
     if (out.length >= room) break;
-    if (!t.hasWaiting || t.talking > 0 || t.ringing >= RINGS_PER_AI) continue;
-    const isWorking = t.talking + t.ringing > 0;
-    if (!isWorking) {
-      if (working >= AI_AGENTS) continue;
-      working++;
-    }
-    out.push(t.teamId);
+    if (t.hasWaiting && t.talking + t.ringing < AI_PER_TEAM) out.push(t.teamId);
   }
   return out;
 }
