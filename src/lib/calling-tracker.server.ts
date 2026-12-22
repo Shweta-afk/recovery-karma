@@ -97,7 +97,9 @@ export const getCallingTracker = createServerFn({ method: "POST" })
         db().from("skycrm_users").select("username, client_id, agents(name)"),
         db()
           .from("telephony_dids")
-          .select("number, prefix, label, status, client_id, manual, rotation, cooling_until")
+          .select(
+            "number, prefix, label, status, client_id, manual, rotation, ai_only, cooling_until",
+          )
           .order("number"),
       ]);
     for (const r of [clientsRes, settingsRes, teamsRes, agentsRes, didsRes])
@@ -173,6 +175,7 @@ export const getCallingTracker = createServerFn({ method: "POST" })
         client_id: string | null;
         manual: boolean | null;
         rotation: boolean | null;
+        ai_only: boolean | null;
         cooling_until: string | null;
       }>
     ).map((d) => ({
@@ -183,6 +186,7 @@ export const getCallingTracker = createServerFn({ method: "POST" })
       company: company(d.client_id),
       manual: !!d.manual,
       rotation: !!d.rotation,
+      aiOnly: !!d.ai_only,
       assignable: isAssignable({ status: d.status as never, cooling_until: d.cooling_until }, now),
       coolingUntil: d.cooling_until,
     }));

@@ -9,7 +9,6 @@ import {
   didPrefix,
   doNotCallSet,
   ledgerByProviderCallId,
-  portfolioNumberIds,
   prepareCall,
   updateLedger,
   updateLedgerIfOpen,
@@ -108,18 +107,6 @@ async function assertLineIsTheAis(line: BridgeLine): Promise<void> {
   if (team.data?.length) throw new Error(`Queue ${line.queue} belongs to a team.`);
 }
 
-/** The borrower's portfolio, if calling numbers were picked for it. */
-async function portfolioWithNumbers(debtorId: string | null): Promise<string | null> {
-  if (!debtorId) return null;
-  const { data } = await db()
-    .from("debtors")
-    .select("portfolio_id")
-    .eq("id", debtorId)
-    .maybeSingle();
-  const id = (data as { portfolio_id: string | null } | null)?.portfolio_id;
-  return id && (await portfolioNumberIds(id)).size ? id : null;
-}
-
 export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
   const began = Date.now();
   const line = lineFor(cfg, e.line);
@@ -154,11 +141,10 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   try {
     const pd = prov.predictive;
     if (!pd) throw new Error("This calling service can't ring the borrower first.");
-    const [dnc, paused, pilotNumbers, portfolioId] = await Promise.all([
+    const [dnc, paused, pilotNumbers] = await Promise.all([
       doNotCallSet(call.client_id, [call.phone]),
       pausedServices(call.client_id),
       aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
-      portfolioWithNumbers(call.debtor_id),
       assertLineIsTheAis(line),
     ]);
     const refusal = aiCallRefusal({
@@ -178,10 +164,8 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
       debtorPhone: call.phone,
       refId: call.id,
       debtorId: call.debtor_id,
-      // A portfolio with its own calling numbers uses those, leaving the Manual Dial numbers to
-      // agents; a superadmin test call belongs to no portfolio.
-      kind: portfolioId ? "queue" : "manual",
-      portfolioId,
+      // Only the numbers kept for the AI (user, 2026-12-23): agents' numbers are never used.
+      kind: "ai",
       predictive: { queue: line.queue },
     });
     ledgerId = prepared.ledgerId;
@@ -235,11 +219,10 @@ export async function productiveDial(aiCallId: string): Promise<void> {
   const prov = getTelephonyProvider();
   const pd = prov.predictive;
   if (!pd) throw new Error("This calling service can't ring the borrower first.");
-  const [dnc, paused, pilotNumbers, portfolioId] = await Promise.all([
+  const [dnc, paused, pilotNumbers] = await Promise.all([
     doNotCallSet(call.client_id, [call.phone]),
     pausedServices(call.client_id),
     aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
-    portfolioWithNumbers(call.debtor_id),
     assertLineIsTheAis(line),
     ...PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) => assertExtensionIsTheAis(extension)),
   ]);
@@ -259,8 +242,7 @@ export async function productiveDial(aiCallId: string): Promise<void> {
     debtorPhone: call.phone,
     refId: call.id,
     debtorId: call.debtor_id,
-    kind: portfolioId ? "queue" : "manual",
-    portfolioId,
+    kind: "ai",
     predictive: { queue: line.queue },
   });
   const ledgerId = prepared.ledgerId;

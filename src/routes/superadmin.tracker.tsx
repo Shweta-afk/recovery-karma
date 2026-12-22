@@ -175,12 +175,13 @@ function TrackerPage() {
       },
       {
         name: "Numbers by company",
-        headers: ["Company", "Manual Dial", "Call Queue", "Daily fresh", "Total"],
+        headers: ["Company", "Manual Dial", "Call Queue", "Daily fresh", "AI only", "Total"],
         rows: data.numberSummary.byCompany.map((c) => [
           c.company,
           c.manual,
           c.queue,
           c.rotation,
+          c.ai,
           c.total,
         ]),
       },
@@ -544,6 +545,7 @@ function NumbersCard({ data }: { data: CallingTracker }) {
                 <th className="py-1.5 pr-3 text-right font-medium">Manual Dial</th>
                 <th className="py-1.5 pr-3 text-right font-medium">Call Queue</th>
                 <th className="py-1.5 pr-3 text-right font-medium">Daily fresh</th>
+                <th className="py-1.5 pr-3 text-right font-medium">AI only</th>
                 <th className="py-1.5 text-right font-medium">Total</th>
               </tr>
             </thead>
@@ -554,6 +556,7 @@ function NumbersCard({ data }: { data: CallingTracker }) {
                   <td className="py-1.5 pr-3 text-right">{c.manual}</td>
                   <td className="py-1.5 pr-3 text-right">{c.queue}</td>
                   <td className="py-1.5 pr-3 text-right">{c.rotation}</td>
+                  <td className="py-1.5 pr-3 text-right">{c.ai}</td>
                   <td className="py-1.5 text-right font-medium">{c.total}</td>
                 </tr>
               ))}

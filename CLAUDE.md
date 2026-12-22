@@ -510,6 +510,17 @@ numbers and ones whose pick-ups say spam (`didHealth` "rest") — and notifies t
 The 109 unused numbers (prefixes 3734–3899) were added 2026-12-08 labelled "Fresh pool (added
 2026-12-08)"; Axiotta's set = 3734–3759 (10 numbers).
 
+**Numbers only the AI uses (user, 2026-12-23).** `telephony_dids.ai_only`
+(`migrations/20261223_ai_only_numbers.sql`): each company's AI has its own numbers, given by a
+superadmin on Numbers & Lines ("For AI only", company's own numbers only). AI calls (`CallKind`
+"ai", both the ordinary and Productive bridge dials and superadmin test calls) use only these; Manual
+Dial, portfolios and the daily set can never use one (CHECK constraint + `pickCallerNumber`). A
+company with none: its AI list WAITS and says why (`aiNumberRefusal`), it never borrows agents'
+numbers. For the AI the daily limit is a STOP (for people it is a warning). The admin sees them in
+Settings → Calling numbers (calls today, pick-up share) and sets one limit for all of them
+(`setAiDailyLimit`, up to the platform's 150); Number Usage counts AI calls apart. A trigger clears
+the flag when a number leaves its company. Tested in `scripts/telephony-numbers.test.ts`.
+
 Older rules from 2026-10-26 still hold: one owner per number, the DIALLED number decides an
 inbound call's company (`recordInbound`), a number taken back rests `did_cooling_days` (history:
 `telephony_did_assignments`), daily caps per IST day, `channel_reserved` + `channel_limit` per

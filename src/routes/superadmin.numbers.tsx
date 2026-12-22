@@ -425,7 +425,7 @@ function CompaniesCard({ data }: { data: NumbersOverview }) {
 
 // ─── Numbers ────────────────────────────────────────────────────────────────────
 
-type StatusFilter = "all" | "free" | DidStatus | "attention" | "rotation";
+type StatusFilter = "all" | "free" | DidStatus | "attention" | "rotation" | "ai";
 
 function NumbersCard({
   data,
@@ -457,6 +457,7 @@ function NumbersCard({
       if (statusFilter === "free") return n.assignable;
       if (statusFilter === "attention") return n.health === "rest" || n.health === "watch";
       if (statusFilter === "rotation") return n.rotation;
+      if (statusFilter === "ai") return n.aiOnly;
       return n.status === statusFilter;
     });
   }, [data.numbers, statusFilter, companyFilter, search]);
@@ -532,6 +533,7 @@ function NumbersCard({
                       "Company",
                       "Prefix",
                       "Manual Dial",
+                      "AI only",
                       "Daily fresh-number set",
                       "Last fresh day",
                       "Portfolios using it",
@@ -551,6 +553,7 @@ function NumbersCard({
                       n.clientName ?? "",
                       n.prefix ?? "",
                       n.manual ? "Yes" : "",
+                      n.aiOnly ? "Yes" : "",
                       n.rotation ? (n.freshToday ? "Yes (fresh today)" : "Yes") : "",
                       n.rotationActiveOn ?? "",
                       n.portfolios,
@@ -581,6 +584,7 @@ function NumbersCard({
               <SelectItem value="cooling">Resting after release</SelectItem>
               <SelectItem value="attention">Pick-ups dropping</SelectItem>
               <SelectItem value="rotation">Daily fresh-number sets</SelectItem>
+              <SelectItem value="ai">For AI only</SelectItem>
               <SelectItem value="blocked">Blocked</SelectItem>
               <SelectItem value="retired">Retired</SelectItem>
             </SelectContent>
@@ -657,6 +661,37 @@ function NumbersCard({
               onClick={() => act({ action: "rotation_off" }, "Back to regular:")}
             >
               Remove from daily set
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={busy}
+              title="The company's AI calls from these and nothing else. They come off Manual Dial and every portfolio."
+              onClick={() => {
+                const used = chosen.filter(
+                  (n) => n.manual || n.portfolios > 0 || n.rotation,
+                ).length;
+                if (
+                  used &&
+                  !window.confirm(
+                    `${used} of these ${used === 1 ? "is" : "are"} used by the company's people now. Keeping ${used === 1 ? "it" : "them"} for the AI takes ${used === 1 ? "it" : "them"} off Manual Dial, the daily set and every portfolio. Continue?`,
+                  )
+                )
+                  return;
+                void act({ action: "ai_on" }, "For AI only:");
+              }}
+            >
+              For AI only
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs"
+              disabled={busy}
+              onClick={() => act({ action: "ai_off" }, "Back from the AI:")}
+            >
+              Take back from AI
             </Button>
             <Button
               size="sm"
@@ -814,6 +849,9 @@ function NumbersCard({
                           ? "Daily set · fresh number today"
                           : `Daily set · ${n.rotationActiveOn ? `last fresh ${fmtDate(n.rotationActiveOn)}` : "not used yet"}`}
                       </div>
+                    )}
+                    {n.clientId && n.aiOnly && (
+                      <div className="text-[11px] font-medium text-primary">AI calls only</div>
                     )}
                     {n.clientId && !n.rotation && (n.manual || n.portfolios > 0) && (
                       <div className="text-[11px] text-muted-foreground">

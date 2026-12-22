@@ -129,16 +129,17 @@ describe("numbers", () => {
       n({ status: "assigned", company: "A", manual: true }),
       n({ status: "assigned", company: "A" }),
       n({ status: "assigned", company: "A", rotation: true }),
+      n({ status: "assigned", company: "A", aiOnly: true }),
       n({ status: "assigned", company: "B" }),
       n({}),
       n({ status: "cooling", assignable: false }),
       n({ status: "cooling", assignable: true }),
       n({ status: "blocked", assignable: false }),
     ]);
-    expect(s).toMatchObject({ total: 8, held: 4, free: 2, resting: 1, blocked: 1, retired: 0 });
+    expect(s).toMatchObject({ total: 9, held: 5, free: 2, resting: 1, blocked: 1, retired: 0 });
     expect(s.byCompany).toEqual([
-      { company: "A", manual: 1, queue: 1, rotation: 1, total: 3 },
-      { company: "B", manual: 0, queue: 1, rotation: 0, total: 1 },
+      { company: "A", manual: 1, queue: 1, rotation: 1, ai: 1, total: 4 },
+      { company: "B", manual: 0, queue: 1, rotation: 0, ai: 0, total: 1 },
     ]);
   });
 

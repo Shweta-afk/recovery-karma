@@ -10,7 +10,13 @@ import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
-import { channelsFor, loadTelephonySettings, updateLedgerIfOpen } from "../telephony/guard.server";
+import {
+  aiNumberRefusal,
+  channelsFor,
+  loadTelephonySettings,
+  updateLedgerIfOpen,
+} from "../telephony/guard.server";
+import { getTelephonyProvider } from "../telephony";
 import {
   accountInput,
   callLogFor,
@@ -57,6 +63,22 @@ async function finish(id: string, status: "done" | "failed", reason: string | nu
 /** Agents' calling comes first (user, 2026-12-22): the AI starts a call only while this many of the
  *  company's lines would still be free for its people afterwards. */
 export const LINES_KEPT_FOR_AGENTS = 4;
+
+/** Why the AI can't call for this company now for want of a number, or null. The list waits. */
+export function noAiNumber(clientId: string): Promise<string | null> {
+  return aiNumberRefusal(clientId, getTelephonyProvider().name === "skycrm");
+}
+
+const shownReason = new Map<string, { at: number; reason: string | null }>();
+
+/** The same for the AI Queue screen, which asks every few seconds: counted once a minute. */
+export async function noAiNumberForScreen(clientId: string): Promise<string | null> {
+  const known = shownReason.get(clientId);
+  if (known && Date.now() - known.at < 60_000) return known.reason;
+  const reason = await noAiNumber(clientId).catch(() => null);
+  shownReason.set(clientId, { at: Date.now(), reason });
+  return reason;
+}
 
 /** Most accounts "calling" at once: a call stays "calling" until the AI service reports, which for
  *  an unanswered call is ~1.5 min after its line is free again. */
@@ -181,6 +203,7 @@ export async function aiQueueTick(): Promise<void> {
   // The company's agents are using nearly every line: wait, never take one from them.
   const { lines } = await channelsFor(next.client_id, await loadTelephonySettings(next.client_id));
   if (lines <= LINES_KEPT_FOR_AGENTS) return;
+  if (await noAiNumber(next.client_id)) return;
   const { data: claimed, error: claimError } = await db()
     .from("ai_call_queue")
     .update({ status: "calling", started_at: new Date().toISOString() })
@@ -306,6 +329,7 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
       await loadTelephonySettings(next.client_id),
     );
     if (lines <= LINES_KEPT_FOR_AGENTS) return true;
+    if (await noAiNumber(next.client_id)) continue;
     const { data: claimed } = await db()
       .from("ai_call_queue")
       .update({ status: "calling", started_at: new Date().toISOString() })

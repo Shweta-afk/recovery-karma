@@ -153,6 +153,11 @@ export function AiProgress({
   ];
   return (
     <section className="space-y-3" aria-label="AI calls today">
+      {queue.noNumber && (
+        <Card className="border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm">
+          {queue.noNumber} The waiting accounts keep their place.
+        </Card>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
           <Card key={t.label} className="overflow-hidden">

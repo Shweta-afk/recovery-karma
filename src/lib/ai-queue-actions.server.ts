@@ -10,6 +10,7 @@ import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
 import { aiPortfolioNames, aiPortfolios, asCaller } from "./ai-agent/access.server";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
+import { noAiNumberForScreen } from "./ai-agent/queue.server";
 import { latestByBorrower, type AiResultCall, type AiResultRow } from "./ai-agent/results-queue";
 import { aiCallPhase, type AiCallPhase } from "./ai-agent/live-rules";
 import { hasLiveSound, requestBarge, watchCall, type LiveLine } from "./ai-agent/live.server";
@@ -56,6 +57,8 @@ export interface AiLiveStatus {
   /** Every AI call going on, one per AI line, newest first. */
   calls: AiLiveCall[];
   waiting: number;
+  /** Why the waiting accounts can't be called for want of a number; null when they can. */
+  noNumber?: string | null;
   /** Changes whenever an account starts or finishes: time to read the list again. */
   version: string;
 }
@@ -258,6 +261,7 @@ export const getAiLive = createServerFn({ method: "POST" })
       call: calls.find((c) => c.phase === "talking") ?? calls[0] ?? null,
       calls,
       waiting: count ?? 0,
+      noNumber: count ? await noAiNumberForScreen(caller.clientId) : null,
       version: `${going.map((r) => r.id).join(",")} ${count ?? 0} ${last?.[0]?.id ?? ""}`,
     };
   });

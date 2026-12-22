@@ -98,6 +98,27 @@ describe("number usage", () => {
     expect(JSON.stringify(s)).not.toContain("Asha");
   });
 
+  test("AI calls are counted apart from the team's Call Queue calls", () => {
+    const r = buildUsageReport({
+      numbers: [
+        ...numbers,
+        { id: "ai1", number: "0796926201", manual: false, ai: true, dailyCap: 60, resting: false },
+      ],
+      portfolios,
+      calls: [
+        ...calls(4, { didId: "ai1", agentId: null, portfolioId: "pA" }),
+        ...calls(2, { didId: "q1", agentId: "a1", portfolioId: "pA" }),
+      ],
+      agentManager,
+      defaultCap: 150,
+      elapsed: 1,
+    });
+    expect(r.totals).toMatchObject({ aiNumbers: 1, aiCalls: 4, aiCapacity: 60, queueNumbers: 2 });
+    expect(r.managers[0]).toMatchObject({ managerId: "A", queueCalls: 2, aiCalls: 4 });
+    expect(r.portfolios.find((p) => p.id === "pA")!.calls).toBe(2);
+    expect(r.numbers.at(-1)).toMatchObject({ id: "ai1", ai: true, calls: 4, portfolios: [] });
+  });
+
   test("pace: projection over the shift", () => {
     expect(shiftElapsed("2026-12-02", new Date("2026-12-02T08:30:00Z"))).toBeCloseTo(0.5, 5); // 14:00 IST
     expect(shiftElapsed("2026-12-02", new Date("2026-12-02T15:00:00Z"))).toBe(1);
