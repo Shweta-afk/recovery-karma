@@ -28,8 +28,9 @@ import { cn } from "@/lib/utils";
 
 interface AiWork {
   queue: AiQueue;
-  /** Opens the live window; `listen` starts the sound (call it from a click). */
-  openLive: (listen: boolean) => void;
+  /** Opens the live window on that call (else the one in conversation); `listen` starts the sound
+   *  (call it from a click). */
+  openLive: (listen: boolean, callId?: string) => void;
   /** Opens a borrower's profile on their AI calls. */
   openBorrower: (debtorId: string) => void;
 }
@@ -70,7 +71,9 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<ListedDebtor | null>(null);
   const [sound, setSound] = useState<LiveSound | null>(null);
   const [windowOpen, setWindowOpen] = useState(false);
-  const told = useRef("");
+  // Several AI lines (2026-12-22): the call the window shows, picked by Listen / Read on it.
+  const [focus, setFocus] = useState<string | null>(null);
+  const told = useRef(new Set<string>());
 
   const openBorrower = useCallback((debtorId: string) => {
     void fetchDebtorRows({ ids: [debtorId], queue: true }, 0, 1)
@@ -93,38 +96,53 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
     setSound(null);
   };
   const openLive = useCallback(
-    (listen: boolean) => {
+    (listen: boolean, callId?: string) => {
       setWindowOpen(true);
-      if (told.current) toast.dismiss(`ai-${told.current}`);
+      if (callId) {
+        toast.dismiss(`ai-${callId}`);
+        if (callId !== focus) {
+          setFocus(callId);
+          // Another call's sound must not run on into this one.
+          if (sound) {
+            sound.close();
+            setSound(listen ? new LiveSound() : null);
+            return;
+          }
+        }
+      }
       if (listen && !sound) setSound(new LiveSound());
     },
-    [sound],
+    [sound, focus],
   );
 
   // Told once per call, the moment the borrower picks up.
-  const call = queue.live;
-  const talking = call?.phase === "talking";
+  const calls = queue.liveCalls;
+  const call = calls.find((c) => c.callId === focus) ?? queue.live;
+  const pickedUp = calls.filter((c) => c.phase === "talking" && !told.current.has(c.callId));
   useEffect(() => {
-    if (!call || !talking || told.current === call.callId) return;
-    told.current = call.callId;
-    toast.success(`${call.name} picked up the AI's call`, {
-      id: `ai-${call.callId}`,
-      description: "Listen in, or read the conversation as it happens.",
-      duration: 15_000,
-      action: { label: "Listen", onClick: () => openLive(true) },
-      cancel: { label: "Read", onClick: () => openLive(false) },
-    });
-    try {
-      if (
-        document.hidden &&
-        typeof Notification !== "undefined" &&
-        Notification.permission === "granted"
-      )
-        new Notification(`${call.name} picked up the AI's call`, { tag: `ai-${call.callId}` });
-    } catch {
-      // A bonus: the bar and the message on screen say the same.
+    for (const c of pickedUp) {
+      if (told.current.size > 200) told.current.clear();
+      told.current.add(c.callId);
+      toast.success(`${c.name} picked up the AI's call`, {
+        id: `ai-${c.callId}`,
+        description: "Listen in, or read the conversation as it happens.",
+        duration: 15_000,
+        action: { label: "Listen", onClick: () => openLive(true, c.callId) },
+        cancel: { label: "Read", onClick: () => openLive(false, c.callId) },
+      });
+      try {
+        if (
+          document.hidden &&
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted"
+        )
+          new Notification(`${c.name} picked up the AI's call`, { tag: `ai-${c.callId}` });
+      } catch {
+        // A bonus: the bar and the message on screen say the same.
+      }
     }
-  }, [call, talking, openLive]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedUp.map((c) => c.callId).join()]);
 
   return (
     <Ctx.Provider value={{ queue, openLive, openBorrower }}>
@@ -132,8 +150,10 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
       {windowOpen && (
         <LiveWindow
           call={call}
+          others={calls.filter((c) => c.phase === "talking" && c.callId !== call?.callId)}
+          onSwitch={(id) => openLive(!!sound, id)}
           sound={sound}
-          onListen={() => openLive(true)}
+          onListen={() => openLive(true, call?.callId)}
           onMute={stopSound}
           onOpen={openBorrower}
           onClose={() => {
@@ -167,12 +187,11 @@ const PHASE: Record<AiLiveCall["phase"], string> = {
 export function AiLiveBar() {
   const { queue, openLive } = useAiWork();
   const navigate = useNavigate();
-  const call = queue.live;
-  const talking = call?.phase === "talking";
-  const now = useNow(queue.running && !!call);
+  const calls = queue.liveCalls;
+  const talking = calls.some((c) => c.phase === "talking");
+  const now = useNow(queue.running && calls.length > 0);
   if (!queue.running) return null;
   const day = countAiDay(queue.items);
-  const since = call ? Date.parse((talking && call.answeredAt) || call.startedAt) : now;
   return (
     <div
       role="status"
@@ -183,31 +202,58 @@ export function AiLiveBar() {
           : "border-border bg-card",
       )}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
-          {talking && (
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
-          )}
-          <span
-            className={cn(
-              "relative inline-flex h-2.5 w-2.5 rounded-full",
-              talking ? "bg-success" : call ? "bg-amber-500" : "bg-muted-foreground",
-            )}
-          />
+      {calls.length === 0 && (
+        <span className="flex items-center gap-2">
+          <span className="inline-flex h-2.5 w-2.5 rounded-full bg-muted-foreground" />
+          AI: next call in about a minute
         </span>
-        <span className="truncate">
-          {call ? (
-            <>
-              AI: {PHASE[call.phase]} <strong>{call.name}</strong>{" "}
-              {call.phase !== "saving" && (
+      )}
+      {/* One per AI line: green while the AI is talking, amber while it rings. */}
+      {calls.map((c) => {
+        const on = c.phase === "talking";
+        const since = Date.parse((on && c.answeredAt) || c.startedAt);
+        return (
+          <span key={c.callId || c.debtorId} className="flex min-w-0 items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
+              {on && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
+              )}
+              <span
+                className={cn(
+                  "relative inline-flex h-2.5 w-2.5 rounded-full",
+                  on ? "bg-success" : c.phase === "saving" ? "bg-muted-foreground" : "bg-amber-500",
+                )}
+              />
+            </span>
+            <span className="truncate">
+              {calls.length === 1 && "AI: "}
+              {PHASE[c.phase]} <strong>{c.name}</strong>{" "}
+              {c.phase !== "saving" && (
                 <span className="tabular-nums">{clock((now - since) / 1000)}</span>
               )}
-            </>
-          ) : (
-            "AI: next call in about a minute"
-          )}
-        </span>
-      </span>
+            </span>
+            {on && (
+              <>
+                <Button
+                  size="sm"
+                  className="h-7 gap-1.5 text-xs"
+                  onClick={() => openLive(true, c.callId)}
+                >
+                  <Headphones className="h-3.5 w-3.5" /> Listen
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1.5 text-xs"
+                  onClick={() => openLive(false, c.callId)}
+                >
+                  <FileText className="h-3.5 w-3.5" /> Read live
+                </Button>
+              </>
+            )}
+          </span>
+        );
+      })}
       <button
         type="button"
         className="text-xs text-muted-foreground hover:underline"
@@ -217,21 +263,6 @@ export function AiLiveBar() {
         {day.noTalk} no conversation · {day.voicemail} voicemail · {day.waiting} waiting
       </button>
       <span className="ml-auto flex items-center gap-2">
-        {talking && (
-          <>
-            <Button size="sm" className="h-7 gap-1.5 text-xs" onClick={() => openLive(true)}>
-              <Headphones className="h-3.5 w-3.5" /> Listen
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1.5 text-xs"
-              onClick={() => openLive(false)}
-            >
-              <FileText className="h-3.5 w-3.5" /> Read live
-            </Button>
-          </>
-        )}
         {day.waiting > 0 && (
           <Button
             size="sm"
@@ -252,6 +283,8 @@ type Line = { who: "ai" | "borrower"; text: string; at: number };
 /** The call going on: its words and its sound. Moves on to the next one by itself. */
 function LiveWindow({
   call,
+  others,
+  onSwitch,
   sound,
   onListen,
   onMute,
@@ -259,6 +292,9 @@ function LiveWindow({
   onClose,
 }: {
   call: AiLiveCall | null;
+  /** Other AI lines in a conversation now. */
+  others: AiLiveCall[];
+  onSwitch: (callId: string) => void;
   sound: LiveSound | null;
   onListen: () => void;
   onMute: () => void;
@@ -365,6 +401,21 @@ function LiveWindow({
         </button>
       </header>
 
+      {others.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2 text-xs">
+          <span className="text-muted-foreground">Also talking:</span>
+          {others.map((o) => (
+            <button
+              key={o.callId}
+              type="button"
+              onClick={() => onSwitch(o.callId)}
+              className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-success hover:bg-success/20"
+            >
+              {o.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="min-h-32 flex-1 space-y-2.5 overflow-y-auto px-4 py-3 text-sm">
         {lines.map((l, i) => (
           <div key={i} className={cn("flex", l.who === "borrower" && "justify-end")}>

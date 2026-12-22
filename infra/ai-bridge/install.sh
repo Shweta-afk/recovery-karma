@@ -69,6 +69,10 @@ systemctl restart asterisk
 sleep 12
 echo "== Listening (expect only $PUBLIC_IP:$PUBLIC_SIP_PORT and $TUNNEL_IP:$TUNNEL_SIP_PORT)"
 ss -lunp | grep asterisk || true
-echo "== SkyCRM extension $AI_EXTENSION"
-if asterisk -rx "pjsip show registrations" | grep -q "Registered"; then echo "registered: OK"
-else echo "NOT registered: see /var/log/asterisk/messages" >&2; exit 1; fi
+ok=1
+for l in ${AI_LINES:-$AI_EXTENSION}; do
+  if asterisk -rx "pjsip show registrations" | grep -E "^ *skycrm-registration-$l/" | grep -q "Registered"; then
+    echo "SkyCRM extension $l registered: OK"
+  else echo "SkyCRM extension $l NOT registered: see /var/log/asterisk/messages" >&2; ok=0; fi
+done
+[[ $ok == 1 ]] || exit 1

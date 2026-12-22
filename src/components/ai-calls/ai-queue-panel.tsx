@@ -40,7 +40,7 @@ export function AiRowBadge({ item }: { item: AiQueueItem | undefined }) {
   const { queue } = useAiWork();
   if (!item) return null;
   if (item.status === "calling") {
-    const phase = queue.live?.debtorId === item.debtorId ? queue.live.phase : null;
+    const phase = queue.liveCalls.find((c) => c.debtorId === item.debtorId)?.phase ?? null;
     const talking = phase === "talking";
     return (
       <span
@@ -87,7 +87,7 @@ export function AiRowButton({ debtorId, talking }: { debtorId: string; talking: 
       <Button
         size="sm"
         className="h-7 gap-1 bg-success px-2 text-xs text-success-foreground hover:bg-success/90"
-        onClick={() => openLive(true)}
+        onClick={() => openLive(true, queue.liveCalls.find((c) => c.debtorId === debtorId)?.callId)}
       >
         <Headphones className="h-3 w-3" /> Listen
       </Button>

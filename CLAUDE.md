@@ -359,7 +359,7 @@ code — always go through this.
 | Simulator         | `sim` (default) | Local dev — no real calls, drives the same dialer engine/state machine so the UI behaves identically to production                                                 |
 | Exotel            | —               | **Removed 2026-09-19** (`exotel-provider.ts` deleted, `exotel` no longer a valid `TELEPHONY_PROVIDER`). Old notes elsewhere in this file about Exotel are history. |
 | KooKoo (Ozonetel) | `kookoo`        | Implemented (`kookoo-provider.ts`) but not the active choice — evaluated as an alternative, not currently used in production                                       |
-| SkyCRM-ACD        | `skycrm`        | **Chosen 2026-09-26** (MSA with Intellect Infotrade signed, effective 2026-09-25). `skycrm-provider.ts`. Not yet switched on in production — see "SkyCRM" below. |
+| SkyCRM-ACD        | `skycrm`        | **Chosen 2026-09-26** (MSA with Intellect Infotrade signed, effective 2026-09-25). `skycrm-provider.ts`. Not yet switched on in production — see "SkyCRM" below.   |
 
 ### SkyCRM (2026-09-26) — one account shared by every company
 
@@ -453,6 +453,7 @@ every call sent the agent's extension as the prefix, so each agent always showed
 borrowers in escalations tied those numbers to us. That is why numbers now rotate.
 
 Who decides what (user, 2026-11-20):
+
 - **Superadmin** → Numbers & Lines: paste numbers WITH prefixes (`parseNumbersWithPrefixes` reads
   SkyCRM's two-column list), give each company its numbers. Prefix editable per number; unique.
   A number with no prefix can't be used on SkyCRM. Taking a number back clears its Manual Dial
@@ -599,6 +600,7 @@ retries once, then tells the agent to press the phone's red button. Tested in
 linked to SamvadX; Send Pay Link stays removed) or made real: Share Details (text to copy/email),
 Settlement, Create Follow-up (a `callback` reminder whose message starts `FOLLOW_UP`), Escalate.
 `scripts/no-pretend-buttons.test.ts` guards this.
+
 - **Call outcomes**: `saveDispositionKeepingIt` keeps the form in localStorage (`outcome-outbox.ts`)
   until the log, its reminder (`reminderFor`) and settlement proposal are all saved; retried every
   minute and on the next sign-in (`UnsavedOutcomes`). All three reuse the call's own id, so retries
@@ -637,6 +639,7 @@ Flow (`predictiveDial()`): `login_in_queue1` once per agent on the run → `pred
 run stops or is evicted by `sweepRuns`. SkyCRM dials the borrower and connects the answer to any
 free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, tested in
 `scripts/predictive-dial.test.ts`:
+
 - **Lines per agent (user, 2026-11-20): `PortfolioSettings.linesPerAgent`, default 5, 1–10.**
   Set by the portfolio's manager (upload step 4 / Edit Portfolio) or an admin (the "N lines /
   agent" button on the portfolio header, `dial-lines-button.tsx`). Pacing:
@@ -820,6 +823,14 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   off) never say "you asked us". A call back due today may be made although they were spoken to today
   (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
   TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Four AI lines (user, 2026-12-22).** Up to four AI calls at once, one per line = a spare
+  extension + its own queue: 8612/3106, 8625/3108, 8626/3109, 8627/3110 (Railway `AI_BRIDGE_LINES`;
+  without it the single `AI_BRIDGE_EXTENSION`/`_QUEUE`). The gateway puts each AI service call on a
+  free line and names it; SamvadX dials into that line's queue and records `ai_calls.bridge_line`
+  (`migrations/20261222_ai_call_lines.sql`). One call per line, 60 s gap per line (`bridgeBusy`,
+  `freeLines` in `ai-agent/bridge-rules.ts`). The queue runner starts one call per tick while a
+  line is free, without waiting for the last call's result. Live bar/window show every line. Each
+  AI call takes one of the company's 20 lines. Rollout steps: `infra/ai-bridge/README.md`.
 - **Two AI queues + borrower History (user, 2026-12-22).** Manager → Call Queue → AI Queue has a
   switch: **Queue** (the Call Queue screen, by the agents' dispositions) and **AI results** (every
   account the AI has called in that portfolio, by the AI's own result on its LATEST AI call — filters
@@ -978,14 +989,15 @@ numbers are not shown.
 all (PDF)" = every completed lookup on that borrower in one file; admins also get a "PDF" per
 lookup, per CIBIL report, and per typed-in lookup on Admin → Insights. Agents get none. Server
 `insights-pdf.server.ts` (`getInsightsPdf`, read-only — never runs or charges a lookup; borrower
-+ traces read AS THE CALLER so RLS decides; CIBIL only while the company's switch is on) returns
-a model; the browser draws a real .pdf with jsPDF + jspdf-autotable loaded on demand
-(`insights-pdf-render.ts`). Pure rules in `lib/profilex/insights-pdf.ts` (tested in
-`scripts/insights-pdf.test.ts`): body from `buildReportLayout`, lists wider than 7 columns print
-one record per item, Latin-1 only (₹ → "Rs", other scripts → "?"). Every page: faint diagonal
-tiled "SamvadX" / company-name watermark + "Downloaded by <name> (<role>) on <IST time>" (server
-time) in each tile and the footer; header = the full SamvadX logo (`public/logo.png`). Companies have no logo stored, so the company mark is its
-name. Typed-in mobile/UAN/GSTIN/PAN are left out of the PDF.
+
+- traces read AS THE CALLER so RLS decides; CIBIL only while the company's switch is on) returns
+  a model; the browser draws a real .pdf with jsPDF + jspdf-autotable loaded on demand
+  (`insights-pdf-render.ts`). Pure rules in `lib/profilex/insights-pdf.ts` (tested in
+  `scripts/insights-pdf.test.ts`): body from `buildReportLayout`, lists wider than 7 columns print
+  one record per item, Latin-1 only (₹ → "Rs", other scripts → "?"). Every page: faint diagonal
+  tiled "SamvadX" / company-name watermark + "Downloaded by <name> (<role>) on <IST time>" (server
+  time) in each tile and the footer; header = the full SamvadX logo (`public/logo.png`). Companies have no logo stored, so the company mark is its
+  name. Typed-in mobile/UAN/GSTIN/PAN are left out of the PDF.
 
 **A blank price on a company's price list = that company's "found" price (user, 2026-10-21).**
 `priceFor(service, status, rateCard)`: a status the company's `rate_card` sets → that price; a
@@ -1047,6 +1059,7 @@ Unlike every other integration here:
 (b2b.payprime.in; API spec at `/cibilDocs`). Server `src/lib/cibil-actions.server.ts`, pure logic
 `src/lib/cibil/payprime.ts` (tested in `scripts/cibil-payprime.test.ts`); `runProfilexTrace` /
 `runManualInsight` refuse it.
+
 - **One switch per company** (superadmin → company → Insights card → "CIBIL reports",
   `setCompanyCibil`). On = `cibil-report` in `enabled_services` AND `cibil_consent_at` set —
   turning it on asks where the consent agreement is (every request asserts borrower consent).
@@ -1267,6 +1280,7 @@ one full read per tab, re-reads only the last 3 h (`mergeRecent`), full every 10
 
 **Fewer, cheaper reads (2026-12-04).** Measured over 6.5 h: `debtor_list`, call_logs and payments
 reads were ~95% of listed database time, ~12 / 10 / 7 of them per saved call. Three causes, fixed:
+
 - `fetchAllRows` always asked for 4 pages; now one, and more only if it is full.
 - `dispositions-updated` carries `{ listChanged }`; `useDebtorList` ignores it when false (nothing a
   debtor list shows changed — `noteListCalls`, refresh-coalesce.ts, tested). **After writing a call
@@ -1771,6 +1785,7 @@ the data is cross-company and only the service role may read it.
 `migrations/20261201_company_controls.sql` (live). Rules pure in `company-controls.ts` (tested in
 `scripts/company-controls.test.ts`); actions `company-controls.server.ts`; tab
 `components/superadmin/company-controls-tab.tsx`.
+
 - **Block** (`clients.blocked_at/_reason`): every login of the company banned (`ban_duration`),
   session nonces rotated (open tabs evicted), `verifyCaller` refuses (`companySignInAllowed` in
   supabase-admin.server.ts), the app shows a "company blocked" screen with the reason. Data kept.
@@ -1799,52 +1814,52 @@ the data is cross-company and only the service role may read it.
   notification to every active company admin + email (when Resend is set up); admins answer on
   **Admin → Questions from SamvadX** (`admin.questions.tsx`, blue banner on every admin page while
   one is open); a reply emails the superadmins. Status open → answered → closed (`statusAfterMessage`).
-**Calling Tracker (`/superadmin/tracker`, user, 2026-12-18)** — one page listing every line,
-queue, number and extension and who holds each; tracking only (giving out stays on Numbers & Lines
-and the company Calling tab). Extensions and queues have no table: the blocks SkyCRM gave us are
-ranges on `telephony_platform` (`extension_from/_to`, `queue_from/_to`,
-`migrations/20261218_calling_tracker_ranges.sql`; defaults 8601–8669 and 3101–3120 until applied),
-editable on the page; held ones outside a range (e.g. inbound queue 1081) are listed too. Server
-`calling-tracker.server.ts`; rules `telephony/calling-tracker.ts` (tested in
-`scripts/calling-tracker.test.ts`). A company's line cap is a ceiling, not lines set aside: "not
-given" = outgoing lines (trunk − inbound reserve) minus the sum of calling-on companies' caps.
-**Health Check (`/superadmin/health`, 2026-11-20)** — the daily check for bugs we have already
-had once: wrong recording on a call, calls ended on screen while the agent talked, stuck-open
-calls, extensions with no end records, phones going offline, failed-call share, calls with no
-SkyCRM id, talk time not copied, data crossing between companies, Insights errors / ProfileX
-wallet empty / stuck lookups / lookups charged below ProfileX's cost or ₹0. SQL only counts
-(`platform_health_checks(since, until)`, `migrations/20261120_platform_health_checks.sql`, live,
-service_role only); thresholds and wording are pure in `src/lib/health-checks.ts` (tested in
-`scripts/health-checks.test.ts`); server `health-checks.server.ts`; Overview shows a one-line
-banner. **When you fix a new class of bug, add its symptom here** so it can't hide for days again.
-**Failed calls and missing call ids (2026-12-01).** SkyCRM's end record calls a call FAILED when
-the AGENT pressed End before the borrower answered (186 of 240 "failed" on 1 Dec). The webhook now
-records those as `canceled` (`agentCancelled`, webhook-reconcile.server.ts; ledger `ended_by` is
-read for it), and `calls_failed` leaves agent-ended calls out; `no_callid` leaves out `canceled` /
-`superseded` calls (ended or redialled before SkyCRM's first event — no id is expected)
-(`migrations/20261201_health_check_failed_and_callid.sql`, live). 1 Dec after: 66/1,259 failed,
-0 without an id. Past ledger rows were not relabelled.
-**Callback / PTP reminders (2026-12-01, user: agents "don't get to know").** `CallbackReminders`
-(`components/callback-reminders.tsx`), mounted in `dashboard.tsx` and `manager.tsx`, checks every
-minute: an earlier day's reminder pops at once, today's at its time (`isReminderDue`,
-reminder-store.ts); the popup stays until closed, has "Open" to the borrower (agents), and a system
-notification if the browser allows. Before, Call Queue showed due reminders once on page load,
-ignoring the time, for 7 s, then marked them notified.
-**Answered calls with no recording (`recording_missing`, 2026-11-26,
-`migrations/20261126_health_check_recording_missing.sql`, live).** ~2,100 answered calls of 4–20 Nov
-were marked "no recording" though SkyCRM had one: the importer asked `cdr_report` for one multi-day
-range and SkyCRM answered with only its newest part, and an old call was given up after ONE miss.
-Now `cdrIndex` asks one IST day at a time (logs `[recordings] cdr_report <process> <day>: N rows`)
-and gives up after 4 misses. The importer also refuses to store a recording whose call record
-names another number (`cdrNumberDiffers`, recording-file.ts) → `recording_status='mismatched'`.
-**`cdr_report` returns at most the NEWEST 1,000 rows per request (proven 2026-11-26)** — per day,
-by id descending; `page`, `offset`, `start`, `limit`, `length`, `per_page`, `page_size`,
-`start_time`/`end_time` are all ignored, and a time inside `start_date` is refused. So a call's
-record is findable only while it is among the day's newest 1,000 outbound calls: the importer
-must look within minutes of the call ending (it does), and a backlog of a busy day cannot be
-recovered without a vendor-side paging option. CDR fields: id, agentname, sub_dispos, callid,
-src, srctech, dst, dsttech, start, end, billsec, disposition, direction, recordfile, module,
-audio_token.
+  **Calling Tracker (`/superadmin/tracker`, user, 2026-12-18)** — one page listing every line,
+  queue, number and extension and who holds each; tracking only (giving out stays on Numbers & Lines
+  and the company Calling tab). Extensions and queues have no table: the blocks SkyCRM gave us are
+  ranges on `telephony_platform` (`extension_from/_to`, `queue_from/_to`,
+  `migrations/20261218_calling_tracker_ranges.sql`; defaults 8601–8669 and 3101–3120 until applied),
+  editable on the page; held ones outside a range (e.g. inbound queue 1081) are listed too. Server
+  `calling-tracker.server.ts`; rules `telephony/calling-tracker.ts` (tested in
+  `scripts/calling-tracker.test.ts`). A company's line cap is a ceiling, not lines set aside: "not
+  given" = outgoing lines (trunk − inbound reserve) minus the sum of calling-on companies' caps.
+  **Health Check (`/superadmin/health`, 2026-11-20)** — the daily check for bugs we have already
+  had once: wrong recording on a call, calls ended on screen while the agent talked, stuck-open
+  calls, extensions with no end records, phones going offline, failed-call share, calls with no
+  SkyCRM id, talk time not copied, data crossing between companies, Insights errors / ProfileX
+  wallet empty / stuck lookups / lookups charged below ProfileX's cost or ₹0. SQL only counts
+  (`platform_health_checks(since, until)`, `migrations/20261120_platform_health_checks.sql`, live,
+  service_role only); thresholds and wording are pure in `src/lib/health-checks.ts` (tested in
+  `scripts/health-checks.test.ts`); server `health-checks.server.ts`; Overview shows a one-line
+  banner. **When you fix a new class of bug, add its symptom here** so it can't hide for days again.
+  **Failed calls and missing call ids (2026-12-01).** SkyCRM's end record calls a call FAILED when
+  the AGENT pressed End before the borrower answered (186 of 240 "failed" on 1 Dec). The webhook now
+  records those as `canceled` (`agentCancelled`, webhook-reconcile.server.ts; ledger `ended_by` is
+  read for it), and `calls_failed` leaves agent-ended calls out; `no_callid` leaves out `canceled` /
+  `superseded` calls (ended or redialled before SkyCRM's first event — no id is expected)
+  (`migrations/20261201_health_check_failed_and_callid.sql`, live). 1 Dec after: 66/1,259 failed,
+  0 without an id. Past ledger rows were not relabelled.
+  **Callback / PTP reminders (2026-12-01, user: agents "don't get to know").** `CallbackReminders`
+  (`components/callback-reminders.tsx`), mounted in `dashboard.tsx` and `manager.tsx`, checks every
+  minute: an earlier day's reminder pops at once, today's at its time (`isReminderDue`,
+  reminder-store.ts); the popup stays until closed, has "Open" to the borrower (agents), and a system
+  notification if the browser allows. Before, Call Queue showed due reminders once on page load,
+  ignoring the time, for 7 s, then marked them notified.
+  **Answered calls with no recording (`recording_missing`, 2026-11-26,
+  `migrations/20261126_health_check_recording_missing.sql`, live).** ~2,100 answered calls of 4–20 Nov
+  were marked "no recording" though SkyCRM had one: the importer asked `cdr_report` for one multi-day
+  range and SkyCRM answered with only its newest part, and an old call was given up after ONE miss.
+  Now `cdrIndex` asks one IST day at a time (logs `[recordings] cdr_report <process> <day>: N rows`)
+  and gives up after 4 misses. The importer also refuses to store a recording whose call record
+  names another number (`cdrNumberDiffers`, recording-file.ts) → `recording_status='mismatched'`.
+  **`cdr_report` returns at most the NEWEST 1,000 rows per request (proven 2026-11-26)** — per day,
+  by id descending; `page`, `offset`, `start`, `limit`, `length`, `per_page`, `page_size`,
+  `start_time`/`end_time` are all ignored, and a time inside `start_date` is refused. So a call's
+  record is findable only while it is among the day's newest 1,000 outbound calls: the importer
+  must look within minutes of the call ending (it does), and a backlog of a busy day cannot be
+  recovered without a vendor-side paging option. CDR fields: id, agentname, sub_dispos, callid,
+  src, srctech, dst, dsttech, start, end, billsec, disposition, direction, recordfile, module,
+  audio_token.
 
 **Live Calls leaderboard = EVERY agent (user, 2026-11-27).** `TodayLeaderboard`
 (`components/today-leaderboard.tsx`) under the KPI cards: five ranked boards — most ringing,
@@ -1947,7 +1962,7 @@ billing ↔ contracts don't import each other). Rules: `invoice-math.ts` (pure, 
 - **Pro forma invoice (user, 2026-12-14)**: every invoice form (Setup · Insights · Monthly · Calls)
   has **Pro forma** beside Preview, and the Preview dialog has "Download pro forma". It is
   `createInvoice({preview:true})` (nothing saved, no number used) printed as `InvoiceDocument
-  proforma` → Save as PDF (`PrintNow` / `PrintButton`): title "PRO FORMA INVOICE", no invoice
+proforma` → Save as PDF (`PrintNow` / `PrintButton`): title "PRO FORMA INVOICE", no invoice
   number or due date, "Pro forma date", and `PROFORMA_NOTE` (not a tax invoice, may change).
   Download only — never sent or stored (user: "Just download it").
 - **Three invoice kinds**: `insights_topup` (from a wallet allocation), `setup`, `monthly`
@@ -2012,16 +2027,17 @@ Superadmins still edit the basic fields from the company's Billing tab (same row
 `viewed_by_agent`; server-only `contract_document_status` (one row per document × company:
 sent / viewed / signed with typed name + email). Email text and links in `billing-delivery.ts`
 (links always go to the company's own `<subdomain>.samvadx.com`).
-- **Superadmin → Invoices** = tabs *Make & send* (company picker → `CompanyInvoicesCard`:
+
+- **Superadmin → Invoices** = tabs _Make & send_ (company picker → `CompanyInvoicesCard`:
   Bill-to from the company's own details, tabs Setup · Insights · Monthly · Calls (coming soon),
   **Preview** = `createInvoice({preview:true})` — same builder, nothing saved, no number used —
-  then Issue → Send), *All invoices*, *SamvadX details*. `sendInvoiceEmail` uses Resend if set up,
+  then Issue → Send), _All invoices_, _SamvadX details_. `sendInvoiceEmail` uses Resend if set up,
   else returns a mailto (recorded `emailed_via='mail_app'`).
 - **Company side: Admin → Billing & Agreements** (`admin.billing.tsx`; `/admin/contracts`
   redirects there). Invoices via `company-billing.server.ts` — `openMyInvoice` sets `viewed_at`
   once. Terms & agreements (`components/contracts/admin-agreements.tsx`): current agreement and
   platform terms with **Sign** (`signContractDocument`); opening a document marks it viewed.
-- **Superadmin → Contracts** = tabs *Agreement*, *Changes & notices*, *Other documents*.
+- **Superadmin → Contracts** = tabs _Agreement_, _Changes & notices_, _Other documents_.
   **One master agreement for every company** (user, 2026-10-12; text from "Samvadx
   Aggrement.docx" → `src/lib/master-agreement.ts`): published once as a platform
   `contract_documents` row with `{{blanks}}` (`publishMasterAgreement`); each company sees it
@@ -2109,7 +2125,7 @@ server on first upload; the browser uploads straight to a signed upload URL).
 | `dashboard/debtors`                                                                         | ✅ Real debtor list + Calls/Payments tabs. Messages/Disputes tabs are intentionally honest empty-states (no write path yet)                                                                                                                                       |
 | `dashboard/history` (Activity History)                                                      | ✅ Real `call_logs`, with async recording backfill. Filters by date range and by dial type (`call_logs.dial_mode`)                                                                                                                                                |
 | `dashboard/payments`                                                                        | ✅ Real `payments`/`settlement_requests` via `payments-store.ts`                                                                                                                                                                                                  |
-| `dashboard/messages`                                                                        | 🟡 IVR Calls + SMS logs only. **WhatsApp removed from the whole app 2026-11-26** (user: never integrated) — no tab, button or channel; the DB CHECK still allows it                                                                                                                                                                                           |
+| `dashboard/messages`                                                                        | 🟡 IVR Calls + SMS logs only. **WhatsApp removed from the whole app 2026-11-26** (user: never integrated) — no tab, button or channel; the DB CHECK still allows it                                                                                               |
 | `dashboard/reports`                                                                         | ✅ Real. **Was wrongly listed here as an unwired placeholder until 2026-08-27** — it has been reading real dispositions/payments/portfolios for a while, and the page says so on screen. Seven reports incl. Time & Effort (see the estimated-time warning below) |
 | Debtor profile → Insights tab (`components/profilex/`)                                      | ✅ Real ProfileX lookups; manager/admin run them, agents read-only. Needs `PROFILEX_*` env + the admin toggle                                                                                                                                                     |
 | `manager/portfolio` (Portfolio Overview)                                                    | ✅ Real, full-screen dashboard per portfolio incl. call-activity/AI-handling breakdown                                                                                                                                                                            |
@@ -2120,8 +2136,8 @@ server on first upload; the browser uploads straight to a signed upload URL).
 | `superadmin/` (Overview), `superadmin/companies`, company detail tabs, `superadmin/revenue` | ✅ Real (2026-10-09) — usage via `superadmin_usage_totals`, revenue via `invoices`. See "Superadmin portal" above                                                                                                                                                 |
 | `superadmin/wallet`, `superadmin/insights`, `superadmin/invoices`, `superadmin/activity`    | ✅ Real; shared date filter + Excel added 2026-10-09. Invoices: payments, credit notes and "Still owed" since 2026-10-10                                                                                                                                          |
 | `superadmin/contracts`, `superadmin/help`                                                   | ✅ Real. Contracts = uploads, templates, drafts, published changes + acceptances; superadmin-only for now (`CONTRACTS_VISIBLE_TO_COMPANIES`). Help = glossary + page guides                                                                                       |
-| `auditor/*`, `manager/feedback-file`, `manager/reviews`, `dashboard/my-reviews` | ✅ Built 2026-11-09; `20261109_call_auditor.sql` is live. See "Call Auditor portal" above |
-| `superadmin/archives` (Saved Archives)                                                      | ✅ Live 2026-10-29: SamvadX's own copies of portfolio-end and month archives; download + "Save copy"                                                                                                                                 |
+| `auditor/*`, `manager/feedback-file`, `manager/reviews`, `dashboard/my-reviews`             | ✅ Built 2026-11-09; `20261109_call_auditor.sql` is live. See "Call Auditor portal" above                                                                                                                                                                         |
+| `superadmin/archives` (Saved Archives)                                                      | ✅ Live 2026-10-29: SamvadX's own copies of portfolio-end and month archives; download + "Save copy"                                                                                                                                                              |
 | `admin/billing` (Billing & Agreements)                                                      | ✅ Real (2026-10-12): the company's invoices (opening = Viewed) and terms/agreements with Sign. `admin/contracts` redirects here                                                                                                                                  |
 
 ---

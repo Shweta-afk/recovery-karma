@@ -51,7 +51,10 @@ export interface AiLiveCall {
 
 export interface AiLiveStatus {
   available: boolean;
+  /** The one to show first: a conversation, else the newest. */
   call: AiLiveCall | null;
+  /** Every AI call going on, one per AI line, newest first. */
+  calls: AiLiveCall[];
   waiting: number;
   /** Changes whenever an account starts or finishes: time to read the list again. */
   version: string;
@@ -172,7 +175,13 @@ async function canOpen(token: string, authUserId: string, debtorId: string): Pro
 export const getAiLive = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
   .handler(async ({ data }): Promise<AiLiveStatus> => {
-    const off: AiLiveStatus = { available: false, call: null, waiting: 0, version: "" };
+    const off: AiLiveStatus = {
+      available: false,
+      call: null,
+      calls: [],
+      waiting: 0,
+      version: "",
+    };
     const caller = await verifyCaller(data.accessToken);
     if (!caller || caller.role === "agent") return off;
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
@@ -184,8 +193,9 @@ export const getAiLive = createServerFn({ method: "POST" })
       )
       .in("portfolio_id", portfolioIds)
       .eq("status", "calling")
-      .limit(1);
-    if (error) throw new Error("Could not read the AI call.");
+      .order("started_at", { ascending: false })
+      .limit(12);
+    if (error) throw new Error("Could not read the AI calls.");
     const [{ count }, { data: last }] = await Promise.all([
       db()
         .from("ai_call_queue")
@@ -200,53 +210,55 @@ export const getAiLive = createServerFn({ method: "POST" })
         .order("finished_at", { ascending: false })
         .limit(1),
     ]);
-    const r = rows?.[0] as
-      | {
-          id: string;
-          debtor_id: string;
-          started_at: string;
-          debtors: { name: string; loan_reference: string | null; outstanding_balance: number };
-          ai_calls: {
-            id: string;
-            bridge_started_at: string | null;
-            bridge_ended_at: string | null;
-            ended_at: string | null;
-            ledger_id: string | null;
-          } | null;
-        }
-      | undefined;
-    let answeredAt: string | null = null;
-    if (r?.ai_calls?.ledger_id) {
-      const { data: line } = await db()
+    const going = (rows ?? []) as {
+      id: string;
+      debtor_id: string;
+      started_at: string;
+      debtors: { name: string; loan_reference: string | null; outstanding_balance: number };
+      ai_calls: {
+        id: string;
+        bridge_started_at: string | null;
+        bridge_ended_at: string | null;
+        ended_at: string | null;
+        ledger_id: string | null;
+      } | null;
+    }[];
+    const ledgerIds = going.map((r) => r.ai_calls?.ledger_id).filter(Boolean) as string[];
+    const answered = new Map<string, string | null>();
+    if (ledgerIds.length) {
+      const { data: lines } = await db()
         .from("telephony_calls")
-        .select("answered_at")
-        .eq("id", r.ai_calls.ledger_id)
-        .maybeSingle();
-      answeredAt = line?.answered_at ?? null;
+        .select("id, answered_at")
+        .in("id", ledgerIds);
+      for (const l of (lines ?? []) as { id: string; answered_at: string | null }[])
+        answered.set(l.id, l.answered_at);
     }
-    const call =
-      r && (await canOpen(data.accessToken, caller.authUserId, r.debtor_id))
-        ? {
-            callId: r.ai_calls?.id ?? "",
-            debtorId: r.debtor_id,
-            name: r.debtors.name,
-            loanReference: r.debtors.loan_reference,
-            amount: Number(r.debtors.outstanding_balance ?? 0),
-            phase: aiCallPhase({
-              bridgeStartedAt: r.ai_calls?.bridge_started_at ?? null,
-              answeredAt,
-              endedAt: r.ai_calls?.bridge_ended_at ?? r.ai_calls?.ended_at ?? null,
-            }),
-            startedAt: r.started_at,
-            answeredAt,
-            canListen: !!r.ai_calls && hasLiveSound(r.ai_calls.id),
-          }
-        : null;
+    const calls: AiLiveCall[] = [];
+    for (const r of going) {
+      if (!(await canOpen(data.accessToken, caller.authUserId, r.debtor_id))) continue;
+      const answeredAt = answered.get(r.ai_calls?.ledger_id ?? "") ?? null;
+      calls.push({
+        callId: r.ai_calls?.id ?? "",
+        debtorId: r.debtor_id,
+        name: r.debtors.name,
+        loanReference: r.debtors.loan_reference,
+        amount: Number(r.debtors.outstanding_balance ?? 0),
+        phase: aiCallPhase({
+          bridgeStartedAt: r.ai_calls?.bridge_started_at ?? null,
+          answeredAt,
+          endedAt: r.ai_calls?.bridge_ended_at ?? r.ai_calls?.ended_at ?? null,
+        }),
+        startedAt: r.started_at,
+        answeredAt,
+        canListen: !!r.ai_calls && hasLiveSound(r.ai_calls.id),
+      });
+    }
     return {
       available: true,
-      call,
+      call: calls.find((c) => c.phase === "talking") ?? calls[0] ?? null,
+      calls,
       waiting: count ?? 0,
-      version: `${r?.id ?? ""} ${count ?? 0} ${last?.[0]?.id ?? ""}`,
+      version: `${going.map((r) => r.id).join(",")} ${count ?? 0} ${last?.[0]?.id ?? ""}`,
     };
   });
 

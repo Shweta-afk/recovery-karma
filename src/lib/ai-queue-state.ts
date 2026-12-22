@@ -17,7 +17,7 @@ import { errorText } from "@/lib/app-error";
 import { refreshDispositions } from "@/lib/disposition-store";
 
 const isOpen = (i: AiQueueItem) => i.status === "waiting" || i.status === "calling";
-const OFF: AiLiveStatus = { available: false, call: null, waiting: 0, version: "" };
+const OFF: AiLiveStatus = { available: false, call: null, calls: [], waiting: 0, version: "" };
 
 /** The AI's list and the call going on, for every manager page (AiQueueProvider holds the one copy).
  *  Asks often only while the AI is working, and never again where AI calls are off. */
@@ -95,6 +95,8 @@ export function useAiQueueState(onResult: (i: AiQueueItem) => void) {
   return {
     items: view.items,
     live: live.call,
+    /** Every AI call going on, one per AI line (a server from before lines sends none). */
+    liveCalls: live.calls ?? (live.call ? [live.call] : []),
     running,
     /** Today's open entry of an account: waiting or on call. */
     stateOf: (debtorId: string) => view.items.find((i) => i.debtorId === debtorId && isOpen(i)),

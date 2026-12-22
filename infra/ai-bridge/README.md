@@ -12,7 +12,8 @@ SamvadX ──"call this number"──▶ AI service ──SIP call──▶ bri
 ```
 
 SkyCRM rings the AI's extension only after the borrower picks up, so the AI never talks to a
-ringing phone. One AI call at a time, with a one-minute gap. If nobody picks up in 45 s, the AI's
+ringing phone. One AI call per line at a time, with a one-minute gap on that line; several lines
+run at once (below). If nobody picks up in 45 s, the AI's
 side leaves, the borrower's phone stops ringing and the extension leaves the queue.
 
 SamvadX decides every call (`/api/ai-agent/bridge`, `src/lib/ai-agent/bridge.server.ts`): only an AI
@@ -44,6 +45,29 @@ refuses while the extension belongs to a person or the queue to a team.
 
 Undo: `sudo ./install.sh remove`, unset `AI_BRIDGE_*`, give queue 3106 back to UNI PC 2.
 
+## Several AI lines (2026-12-22)
+
+User's choice: four lines, 8612/3106, 8625/3108, 8626/3109, 8627/3110 (extensions no person holds,
+queues no team holds). Each line is one extension the bridge signs in as and one queue of its own, so
+a borrower who picks up rings only the extension of the line whose AI call is waiting for them
+(SkyCRM rings `<extension>@from-skycrm`, checked on 2026-12-22). An AI call takes the first line
+with no call on it and none in the last minute, and names it to SamvadX, which dials the borrower
+into that line's queue and records the line on the call (`ai_calls.bridge_line`).
+
+Going live, after 20:00 with no AI call running:
+
+1. Database: `src/supabase/migrations/20261222_ai_call_lines.sql`.
+2. Railway: `AI_BRIDGE_LINES=8612:3106,8625:3108,8626:3109,8627:3110` (wins over
+   `AI_BRIDGE_EXTENSION`/`AI_BRIDGE_QUEUE`), then deploy SamvadX.
+3. On the Mac: `infra/ai-bridge/send-to-server.sh --lines "8612 8625 8626 8627"`. It asks the SIP
+   password of each new extension and must end with every extension `registered: OK`.
+4. Test with two or more calls at once to pilot numbers (Superadmin → AI Calls, or a test portfolio).
+
+Not proven until then: that SkyCRM has queues 3108–3110 and has 8625–8627 set up for browsers
+(WebRTC) like 8612; how many calls at once the AI service allows.
+
+To go back to one line: unset `AI_BRIDGE_LINES` and run `--lines "8612"`.
+
 ## Live sound (2026-12-18)
 
 While a call is joined, `MixMonitor` writes three files in `/run/samvadx-ai` (both voices, the AI, the
@@ -56,13 +80,13 @@ never touches the call: if sending fails, only listening stops. Check with
 
 `sudo tail -f /var/log/asterisk/messages` during the call, then:
 
-| What you see | Meaning |
-| --- | --- |
-| nothing at all | the AI service's call never reached us: address, port 5070 or the cloud firewall |
-| `SamvadX said refused …` | the reason follows; the AI Calls list shows it too |
-| `borrower did not pick up` although they did | SkyCRM did not ring 8612: queue login or registration |
-| `that is not the borrower` | SkyCRM shows a caller number we don't expect: check `OWN_NUMBER_PREFIX` |
-| joined, but no sound | audio: the RTP ports, or 8612 not set up as a browser (WebRTC) extension |
+| What you see                                 | Meaning                                                                          |
+| -------------------------------------------- | -------------------------------------------------------------------------------- |
+| nothing at all                               | the AI service's call never reached us: address, port 5070 or the cloud firewall |
+| `SamvadX said refused …`                     | the reason follows; the AI Calls list shows it too                               |
+| `borrower did not pick up` although they did | SkyCRM did not ring 8612: queue login or registration                            |
+| `that is not the borrower`                   | SkyCRM shows a caller number we don't expect: check `OWN_NUMBER_PREFIX`          |
+| joined, but no sound                         | audio: the RTP ports, or 8612 not set up as a browser (WebRTC) extension         |
 
 ## Not proven until the first real call
 

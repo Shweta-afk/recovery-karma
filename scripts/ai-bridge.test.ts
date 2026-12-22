@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   bridgeBusy,
+  callsOnTheWay,
+  freeLines,
+  lineFor,
   matchAiCall,
   parseBridgeEvent,
   readBridgeConfig,
@@ -37,16 +40,47 @@ describe("which AI call may be dialled", () => {
   });
 });
 
-describe("one AI call at a time", () => {
+const L1 = { extension: "8612", queue: "3106" };
+const L2 = { extension: "8625", queue: "3108" };
+const cfg = { secret, lines: [L1, L2] };
+
+describe("one AI call per line at a time", () => {
+  const busy = (rows: BridgeCallRow[], line = L1) => bridgeBusy(rows, now, line, L1);
   test("busy during a call and for a minute after it", () => {
-    expect(bridgeBusy([row()], now)).toBe(false);
-    expect(bridgeBusy([row({ bridge_started_at: ago(100) })], now)).toBe(true);
+    expect(busy([row()])).toBe(false);
+    expect(busy([row({ bridge_started_at: ago(100) })])).toBe(true);
     const ended = (s: number) => row({ bridge_started_at: ago(300), bridge_ended_at: ago(s) });
-    expect(bridgeBusy([ended(20)], now)).toBe(true);
-    expect(bridgeBusy([ended(61)], now)).toBe(false);
+    expect(busy([ended(20)])).toBe(true);
+    expect(busy([ended(61)])).toBe(false);
   });
   test("a call whose end was never reported stops blocking after ten minutes", () => {
-    expect(bridgeBusy([row({ bridge_started_at: ago(601) })], now)).toBe(false);
+    expect(busy([row({ bridge_started_at: ago(601) })])).toBe(false);
+  });
+  test("a call keeps only its own line busy; old calls were on the first line", () => {
+    const on2 = row({ bridge_started_at: ago(30), bridge_line: "8625" });
+    expect(busy([on2], L1)).toBe(false);
+    expect(busy([on2], L2)).toBe(true);
+    const old = row({ bridge_started_at: ago(30) });
+    expect(busy([old], L1)).toBe(true);
+    expect(busy([old], L2)).toBe(false);
+  });
+  test("free lines: less those busy and the calls still on their way to the bridge", () => {
+    expect(freeLines([], now, cfg)).toBe(2);
+    expect(
+      freeLines(
+        [row({ bridge_id: "1.1", bridge_started_at: ago(30), bridge_line: "8625" })],
+        now,
+        cfg,
+      ),
+    ).toBe(1);
+    expect(callsOnTheWay([row(), row({ created_at: ago(200) })], now)).toBe(1);
+    expect(freeLines([row()], now, cfg)).toBe(1);
+    expect(freeLines([row(), row({ id: "b" }), row({ id: "c" })], now, cfg)).toBe(0);
+  });
+  test("the line a request names", () => {
+    expect(lineFor(cfg, "8625")).toEqual(L2);
+    expect(lineFor(cfg, null)).toEqual(L1);
+    expect(lineFor(cfg, "8601")).toBeNull();
   });
 });
 
@@ -57,9 +91,20 @@ test("only well-formed requests and full settings are accepted", () => {
   expect(q("event=dial&number=1234567890&bridge_id=17.5")).toBeNull();
   expect(q("event=dial&number=9876543210&bridge_id=a;b")).toBeNull();
   const env = { AI_BRIDGE_SECRET: secret, AI_BRIDGE_EXTENSION: "8612", AI_BRIDGE_QUEUE: "3106" };
-  expect(readBridgeConfig(env)?.queue).toBe("3106");
+  expect(q("event=dial&number=9876543210&bridge_id=17.5&line=8625")?.line).toBe("8625");
+  expect(q("event=dial&number=9876543210&bridge_id=17.5")?.line).toBeNull();
+  expect(q("event=dial&number=9876543210&bridge_id=17.5&line=86x")).toBeNull();
+  expect(readBridgeConfig(env)?.lines).toEqual([L1]);
   expect(readBridgeConfig({ ...env, AI_BRIDGE_SECRET: "short" })).toBeNull();
   expect(readBridgeConfig({ ...env, AI_BRIDGE_QUEUE: "" })).toBeNull();
+  const lines = { AI_BRIDGE_SECRET: secret, AI_BRIDGE_LINES: "8612:3106, 8625:3108" };
+  expect(readBridgeConfig(lines)?.lines).toEqual([L1, L2]);
+  // The list wins over the single line.
+  expect(readBridgeConfig({ ...env, ...lines })?.lines).toHaveLength(2);
+  // A shared extension or queue, or a malformed pair, is not set up.
+  expect(readBridgeConfig({ ...lines, AI_BRIDGE_LINES: "8612:3106,8612:3108" })).toBeNull();
+  expect(readBridgeConfig({ ...lines, AI_BRIDGE_LINES: "8612:3106,8625:3106" })).toBeNull();
+  expect(readBridgeConfig({ ...lines, AI_BRIDGE_LINES: "8612:3106,8625" })).toBeNull();
 });
 
 describe("the endpoint", () => {

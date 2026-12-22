@@ -1,11 +1,11 @@
 // AI calls from Call Queue (pilot, 2026-12-16): accounts handed to the AI wait in ai_call_queue and
-// are called one at a time from here, so the page may be closed and a restart loses nothing. Every
+// are called from here, one per free AI line (several lines since 2026-12-22), so the page may be closed and a restart loses nothing. Every
 // call goes through placeAiCall (pilot company, pilot numbers, hours, do-not-call, pause).
 // Rules are pure in queue-rules.ts.
 
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
-import { assertBridgeFree } from "./bridge.server";
+import { bridgeFreeLines } from "./bridge.server";
 import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
@@ -50,16 +50,25 @@ async function finish(id: string, status: "done" | "failed", reason: string | nu
     .eq("status", "calling");
 }
 
-/** Closes the account being called once its result is in. True while the AI is still on it. */
-async function stillCalling(): Promise<boolean> {
+/** Most accounts "calling" at once: a call stays "calling" until the AI service reports, which for
+ *  an unanswered call is ~1.5 min after its line is free again. */
+const MAX_CALLING = 12;
+
+/** Closes each account being called once its result is in. Returns how many are still going. */
+async function stillCalling(): Promise<number> {
   const { data, error } = await db()
     .from("ai_call_queue")
     .select("id, client_id, debtor_id, ai_call_id, started_at")
     .eq("status", "calling")
-    .limit(1);
+    .limit(50);
   if (error) throw new Error(error.message);
-  const row = (data as Waiting[])[0];
-  if (!row) return false;
+  let going = 0;
+  for (const row of data as Waiting[]) if (await stillOn(row)) going++;
+  return going;
+}
+
+/** True while the AI is still on this account. */
+async function stillOn(row: Waiting): Promise<boolean> {
   if (!row.ai_call_id) {
     // Placing takes seconds; longer means the server restarted in between.
     if (Date.now() - Date.parse(row.started_at ?? "") < 2 * 60_000) return true;
@@ -85,10 +94,10 @@ async function stillCalling(): Promise<boolean> {
   return false;
 }
 
-/** One step: wait for the running call, or start the next account. */
+/** One step: close finished calls, and start the next account if an AI line is free. */
 export async function aiQueueTick(): Promise<void> {
   if (!sarvamConfig().ok) return;
-  if (await stillCalling()) return;
+  if ((await stillCalling()) >= MAX_CALLING) return;
   // Outside 8 am–8 pm nobody is rung; the list simply waits for the morning (user, 2026-12-22).
   if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, new Date())) return;
   // A list nobody stopped doesn't run on for ever.
@@ -113,11 +122,8 @@ export async function aiQueueTick(): Promise<void> {
   const next = (data as Waiting[])[0];
   if (!next) return;
 
-  try {
-    await assertBridgeFree();
-  } catch {
-    return; // another AI call, or the gap after one: try again next tick
-  }
+  // Every line on a call, or in the gap after one: try again next tick.
+  if ((await bridgeFreeLines()) < 1) return;
   const { data: claimed, error: claimError } = await db()
     .from("ai_call_queue")
     .update({ status: "calling", started_at: new Date().toISOString() })
