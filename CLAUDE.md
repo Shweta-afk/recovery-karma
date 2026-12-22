@@ -820,6 +820,14 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   off) never say "you asked us". A call back due today may be made although they were spoken to today
   (`callbackDueNow`), still within 2 AI calls a day. What the AI must never tell a borrower is the NEVER
   TELL THE BORROWER block in `docs/AI_AGENT_INSTRUCTIONS.md`; what it needn't know isn't sent at all.
+- **Two AI queues + borrower History (user, 2026-12-22).** Manager → Call Queue → AI Queue has a
+  switch: **Queue** (the Call Queue screen, by the agents' dispositions) and **AI results** (every
+  account the AI has called in that portfolio, by the AI's own result on its LATEST AI call — filters
+  Conversation / Picked up, no conversation / Voicemail / No answer, then the AI's dispositions,
+  period, search, "AI call these again"). Server `getAiResults` (ai-queue-actions.server.ts; names read
+  as the caller), rules `ai-agent/results-queue.ts` (tested in `scripts/ai-results-queue.test.ts`). The
+  borrower window has a **History** tab (`components/debtor-history.tsx`): agents' and the AI's calls in
+  one timeline; an AI call's call_logs row shares its ai_calls id, which adds the AI's word + summary.
 - **Whole list, carried over (user, 2026-12-22).** "AI call all shown" hands over the whole filtered
   Call Queue (`AI_QUEUE_MAX` 5,000, was 200). At 8 pm waiting accounts are NOT stopped any more: they
   carry on at 8 am, in order, until Stop or `AI_QUEUE_KEEP_DAYS` (7). The AI Queue panel shows today's

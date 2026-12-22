@@ -10,6 +10,7 @@ import { AI_CALL_WINDOW } from "./ai-agent/sarvam-rules";
 import { aiPortfolioNames, aiPortfolios, asCaller } from "./ai-agent/access.server";
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
+import { latestByBorrower, type AiResultCall, type AiResultRow } from "./ai-agent/results-queue";
 import { aiCallPhase, type AiCallPhase } from "./ai-agent/live-rules";
 import { hasLiveSound, watchCall, type LiveLine } from "./ai-agent/live.server";
 
@@ -358,4 +359,110 @@ export const stopAiQueue = createServerFn({ method: "POST" })
     const { data: rows, error } = await q.select("id");
     if (error) throw new Error("Could not stop the AI calls. Please try again.");
     return { stopped: rows?.length ?? 0 };
+  });
+
+/** Manager → AI Queue → "AI results": every account the AI has called in one portfolio, by the AI's
+ *  own result on its latest call. Only accounts the caller can open. */
+export const getAiResults = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, portfolioId: idSchema }).parse(d),
+  )
+  .handler(async ({ data }): Promise<AiResultRow[]> => {
+    const caller = await verifyCaller(data.accessToken);
+    if (!caller || caller.role === "agent") throw new Error("Only a manager can see AI results.");
+    const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
+    if (!portfolioIds.includes(data.portfolioId))
+      throw new Error("AI calls are not switched on for this portfolio.");
+    const calls: AiResultCall[] = [];
+    for (let from = 0; from < 20_000; from += 1000) {
+      const { data: page, error } = await db()
+        .from("ai_calls")
+        .select(
+          "debtor_id, created_at, status, outcome, ai_outcome, summary, duration_seconds, promise_amount, promise_date, callback_at, needs_human, debtors!inner(portfolio_id)",
+        )
+        .eq("client_id", caller.clientId)
+        .eq("debtors.portfolio_id", data.portfolioId)
+        .not("status", "in", "(requested,placed,error)")
+        .order("created_at", { ascending: false })
+        .range(from, from + 999);
+      if (error) throw new Error("Could not load the AI results. Please try again.");
+      for (const r of (page ?? []) as {
+        debtor_id: string;
+        created_at: string;
+        status: string;
+        outcome: string | null;
+        ai_outcome: string | null;
+        summary: string | null;
+        duration_seconds: number | null;
+        promise_amount: number | null;
+        promise_date: string | null;
+        callback_at: string | null;
+        needs_human: boolean | null;
+      }[])
+        calls.push({
+          debtorId: r.debtor_id,
+          at: r.created_at,
+          status: r.status,
+          // "outcome" calls a voicemail or a silent pick-up "no answer"; the AI's word says which.
+          outcome: r.ai_outcome ?? r.outcome,
+          summary: r.summary,
+          seconds: r.duration_seconds,
+          promiseAmount: r.promise_amount,
+          promiseDate: r.promise_date,
+          callbackAt: r.callback_at,
+          needsHuman: !!r.needs_human,
+        });
+      if ((page ?? []).length < 1000) break;
+    }
+    const latest = latestByBorrower(calls);
+    // Names, loans and agents read AS the caller, so RLS decides who appears.
+    const ids = [...latest.keys()];
+    const people = new Map<
+      string,
+      {
+        name: string;
+        loan_reference: string | null;
+        outstanding_balance: number | null;
+        assigned_agent_id: string | null;
+      }
+    >();
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: seen } = await asCaller(data.accessToken)
+        .from("debtors")
+        .select("id, name, loan_reference, outstanding_balance, assigned_agent_id")
+        .in("id", ids.slice(i, i + 200));
+      for (const d of (seen ?? []) as {
+        id: string;
+        name: string;
+        loan_reference: string | null;
+        outstanding_balance: number | null;
+        assigned_agent_id: string | null;
+      }[])
+        people.set(d.id, d);
+    }
+    const agentIds = [
+      ...new Set([...people.values()].map((p) => p.assigned_agent_id).filter(Boolean)),
+    ] as string[];
+    const agentName = new Map<string, string>();
+    for (let i = 0; i < agentIds.length; i += 200) {
+      const { data: ags } = await db()
+        .from("agents")
+        .select("id, name")
+        .eq("client_id", caller.clientId)
+        .in("id", agentIds.slice(i, i + 200));
+      for (const a of (ags ?? []) as { id: string; name: string }[]) agentName.set(a.id, a.name);
+    }
+    return [...latest.values()]
+      .filter((c) => people.has(c.debtorId))
+      .map((c) => {
+        const p = people.get(c.debtorId)!;
+        return {
+          ...c,
+          name: p.name,
+          loan: p.loan_reference ?? "",
+          amount: p.outstanding_balance == null ? null : Number(p.outstanding_balance),
+          agent: p.assigned_agent_id ? (agentName.get(p.assigned_agent_id) ?? null) : null,
+        };
+      })
+      .sort((a, b) => b.at.localeCompare(a.at));
   });

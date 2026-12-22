@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AiConversations } from "@/components/ai-calls/ai-conversations";
+import { DebtorHistory } from "@/components/debtor-history";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
@@ -361,6 +362,7 @@ export function DebtorProfile({
               "messages",
               "payments",
               "disputes",
+              "history",
             ].map((t) => (
               <TabsTrigger
                 key={t}
@@ -661,6 +663,11 @@ export function DebtorProfile({
               <AiConversations debtorId={d.id} />
             </TabsContent>
           )}
+
+          {/* History (user, 2026-12-22): every agent's and the AI's calls, and what each saved. */}
+          <TabsContent value="history" className="flex-1 overflow-y-auto px-6 py-4 mt-0">
+            <DebtorHistory debtorId={d.id} calls={debtorCalls} />
+          </TabsContent>
 
           {/* Trace — ProfileX skip-tracing. Managers/admins can run a lookup here; agents see
               whatever their manager already paid for, read-only. Role gate lives in TracePanel. */}
