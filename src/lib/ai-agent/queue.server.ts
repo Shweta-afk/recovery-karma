@@ -16,6 +16,7 @@ import {
   callLogFor,
   callState,
   enoughForToday,
+  nextPortfolioTurn,
   AI_QUEUE_KEEP_DAYS,
   type QueueAccount,
   type RunningCall,
@@ -99,6 +100,42 @@ async function stillOn(row: Waiting): Promise<boolean> {
   return false;
 }
 
+/** The next account to call: teams (portfolios) take turns, and within one the list keeps its order. */
+async function nextWaiting(): Promise<Waiting | null> {
+  const { data: ports, error } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id")
+    .in("client_id", [...AI_PILOT_COMPANY_IDS]);
+  if (error) throw new Error(error.message);
+  const candidates: { portfolioId: string; lastStartedAt: string | null; first: Waiting }[] = [];
+  for (const { portfolio_id } of (ports ?? []) as { portfolio_id: string }[]) {
+    const [first, last] = await Promise.all([
+      db()
+        .from("ai_call_queue")
+        .select("id, client_id, debtor_id, ai_call_id, started_at")
+        .eq("status", "waiting")
+        .eq("portfolio_id", portfolio_id)
+        .order("created_at", { ascending: true })
+        .order("position", { ascending: true })
+        .limit(1),
+      db()
+        .from("ai_call_queue")
+        .select("started_at")
+        .eq("portfolio_id", portfolio_id)
+        .not("started_at", "is", null)
+        .order("started_at", { ascending: false })
+        .limit(1),
+    ]);
+    if (first.error) throw new Error(first.error.message);
+    const row = (first.data as Waiting[] | null)?.[0];
+    if (!row) continue;
+    const lastStartedAt = (last.data as { started_at: string }[] | null)?.[0]?.started_at ?? null;
+    candidates.push({ portfolioId: portfolio_id, lastStartedAt, first: row });
+  }
+  const turn = nextPortfolioTurn(candidates);
+  return candidates.find((c) => c.portfolioId === turn)?.first ?? null;
+}
+
 /** One step: close finished calls, and start the next account if an AI line is free. */
 export async function aiQueueTick(): Promise<void> {
   if (!sarvamConfig().ok) return;
@@ -115,16 +152,7 @@ export async function aiQueueTick(): Promise<void> {
     })
     .eq("status", "waiting")
     .lt("created_at", new Date(Date.now() - AI_QUEUE_KEEP_DAYS * 86_400_000).toISOString());
-  const { data, error } = await db()
-    .from("ai_call_queue")
-    .select("id, client_id, debtor_id, ai_call_id, started_at")
-    .eq("status", "waiting")
-    .in("client_id", [...AI_PILOT_COMPANY_IDS])
-    .order("created_at", { ascending: true })
-    .order("position", { ascending: true })
-    .limit(1);
-  if (error) throw new Error(error.message);
-  const next = (data as Waiting[])[0];
+  const next = await nextWaiting();
   if (!next) return;
 
   // Every line on a call, or in the gap after one: try again next tick.

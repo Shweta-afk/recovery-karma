@@ -202,3 +202,17 @@ export function callState(c: RunningCall, now: number): "going" | "over" | "lost
   if (!c.bridge_started_at) return mins(c.created_at) > 4 ? "lost" : "going";
   return mins(c.created_at) > 15 ? "lost" : "going";
 }
+
+/** Teams take turns on the AI lines (user, 2026-12-22): of the portfolios with accounts waiting,
+ *  the one whose last AI call started longest ago goes next (never started = first). Ties keep the
+ *  given order. */
+export function nextPortfolioTurn(
+  waiting: { portfolioId: string; lastStartedAt: string | null }[],
+): string | null {
+  let best: { portfolioId: string; at: number } | null = null;
+  for (const w of waiting) {
+    const at = w.lastStartedAt ? Date.parse(w.lastStartedAt) : -Infinity;
+    if (!best || at < best.at) best = { portfolioId: w.portfolioId, at };
+  }
+  return best?.portfolioId ?? null;
+}

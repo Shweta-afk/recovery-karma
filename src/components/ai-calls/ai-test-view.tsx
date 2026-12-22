@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BotMessageSquare, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -121,6 +122,23 @@ export function AiTestView() {
           </p>
         )}
       </div>
+
+      {/* The real AI queue lives in Call Queue (user, 2026-12-22: managers looked for it here). */}
+      <Card className="flex flex-wrap items-center justify-between gap-3 border-primary/40 bg-primary/5 p-4">
+        <div className="text-sm">
+          <p className="font-medium">Your team&apos;s AI call queue is in Call Queue → AI Queue.</p>
+          <p className="text-muted-foreground">
+            Two lists there: &ldquo;Queue&rdquo; (by the agents&apos; dispositions, to start the AI)
+            and &ldquo;AI results&rdquo; (by what the AI recorded). This page is only for test
+            calls.
+          </p>
+        </div>
+        <Button asChild size="sm">
+          <Link to="/manager/queue" search={{ tab: "ai" }}>
+            Open AI Queue
+          </Link>
+        </Button>
+      </Card>
 
       <AiHandoffs refreshKey={progress} />
 
