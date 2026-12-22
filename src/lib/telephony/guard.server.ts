@@ -823,6 +823,19 @@ export async function updateLedgerIfOpen(
   if (error) console.warn(`[telephony-guard] ledger update failed: ${error.message}`);
 }
 
+/** What ended a call (button, dialer, or the browser phone's own reason; telephony/end-source.ts).
+ *  The first one recorded stays. A database without the column
+ *  (20261222_ledger_end_source.sql) only loses this. */
+export async function recordEndSource(id: string, source: string): Promise<void> {
+  if (!id) return;
+  const { error } = await db()
+    .from("telephony_calls")
+    .update({ end_source: source, end_source_at: new Date().toISOString() })
+    .eq("id", id)
+    .is("end_source", null);
+  if (error) console.warn(`[telephony-guard] end_source update failed: ${error.message}`);
+}
+
 /** The provider's final event on an answered call nobody pressed End on: the customer hung up.
  *  Only when no one recorded an End press first. Separate from the main ledger update so that a
  *  database without the column (20261110_ledger_ended_by.sql) loses only this. */

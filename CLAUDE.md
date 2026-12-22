@@ -596,6 +596,18 @@ in Establishing before sending BYE (it failed twice at once and kept the call). 
 retries once, then tells the agent to press the phone's red button. Tested in
 `scripts/end-call-phone.test.ts`. SkyCRM's own `hangup_phone` is still sent as before.
 
+**What ended a call is recorded (2026-12-22).** Abhiyanta's Productive Dial calls dropped a few
+seconds after the borrower answered (58% of answered calls ≤ 20 s vs ~5–15% for single calls), and
+the same borrower then rang the agent again — with no new call in our ledger (4 of 126 had one), so
+it looks like the agent's browser leg dropped while the borrower stayed with SkyCRM, which offered
+them again. `ended_by` only said "agent". Now every SamvadX hang-up carries a source
+(`telephony_calls.end_source` / `end_source_at`, `migrations/20261222_ledger_end_source.sql`;
+values in `telephony/end-source.ts`): the button pressed (end_button, take_now, call_bar_end,
+live_calls_end…), run_stop / abandoned_dial, or `phone_ended:<cause>` when the browser phone's
+call ended first — cause from `sip-webphone.ts` (`local:<reason>`, `remote_bye[: Reason]`,
+`media_failed`, `terminated`). Also logged as `[hangup] <source>` on Railway. NULL = SamvadX never
+hung it up.
+
 **No pretend successes (2026-12-04).** Buttons that only showed a message are gone (user: no SMS is
 linked to SamvadX; Send Pay Link stays removed) or made real: Share Details (text to copy/email),
 Settlement, Create Follow-up (a `callback` reminder whose message starts `FOLLOW_UP`), Escalate.

@@ -80,7 +80,7 @@ export function GlobalCallBar() {
 
   // Used to only flip the screen to "ended" — the real call carried on, because nothing told
   // the provider. Now it hangs up the leg; the effect above then opens the disposition.
-  const endCall = () => singleCall.hangup(activeCall.providerCallId);
+  const endCall = () => singleCall.hangup(activeCall.providerCallId, "call_bar_end");
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const el = barRef.current;

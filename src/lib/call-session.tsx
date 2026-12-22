@@ -78,7 +78,8 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
   useEffect(() => {
-    const onPhoneEnded = () => {
+    const onPhoneEnded = (e: Event) => {
+      const cause = (e as CustomEvent<{ cause?: string | null } | null>).detail?.cause;
       const c = activeCallRef.current;
       if (!c || c.phase === "ended") return;
       if (c.providerCallId) {
@@ -86,7 +87,11 @@ export function CallSessionProvider({ children }: { children: ReactNode }) {
         void (async () => {
           try {
             await serverHangupCall({
-              data: { accessToken: await getAccessToken(), providerCallId: id },
+              data: {
+                accessToken: await getAccessToken(),
+                providerCallId: id,
+                source: `phone_ended:${cause ?? "unknown"}`,
+              },
             });
           } catch (err) {
             console.warn("[call-session] hangup after phone ended:", err);

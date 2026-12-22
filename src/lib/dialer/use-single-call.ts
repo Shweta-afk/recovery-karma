@@ -88,7 +88,8 @@ export interface UseSingleCall {
   /** Agent ends the call → phase "ended" (also tells the provider to drop the leg).
    * `providerCallId` lets a hook instance that did not place the call (e.g. the floating call
    * bar, or Call Queue ending a call dialled from the Manual Dial dock) still drop it. */
-  hangup: (providerCallId?: string) => void;
+  /** `source` says what ended the call (recorded on the ledger as end_source, 2026-12-22). */
+  hangup: (providerCallId?: string, source?: string) => void;
   /** Tear down any in-flight sim/timer without touching the ActiveCall UI state. */
   reset: () => void;
 }
@@ -151,10 +152,10 @@ function abandon(dialToken: string): void {
 }
 
 /** Tells the browser phone (browser-phone.tsx HANG_UP_EVENT) to drop the agent's own leg. */
-function hangUpBrowserPhone() {
+function hangUpBrowserPhone(reason = "app_end") {
   if (typeof window === "undefined") return;
   const pressedAt = Date.now();
-  window.dispatchEvent(new CustomEvent("samvadx:hang-up"));
+  window.dispatchEvent(new CustomEvent("samvadx:hang-up", { detail: { reason } }));
   // The screen says "ended" at once; make sure the phone really let go. If it is still on the
   // call a moment later (a hang-up that lost a race with the answer), ask once more, and tell
   // the agent rather than leave the borrower in their ear unnoticed (2026-12-07).
@@ -335,7 +336,11 @@ export function useSingleCall(
               cancelPendingRef.current = false;
               stoppedRef.current = true;
               serverHangupCall({
-                data: { accessToken, providerCallId: result.providerCallId },
+                data: {
+                  accessToken,
+                  providerCallId: result.providerCallId,
+                  source: "cancelled_before_connect",
+                },
               }).catch((err) => {
                 const msg = err instanceof Error ? err.message : String(err);
                 console.error("Failed to hang up call cancelled before it connected:", msg);
@@ -498,14 +503,14 @@ export function useSingleCall(
   );
 
   const hangup = useCallback(
-    (providerCallId?: string) => {
-      if (mode === "server") hangUpBrowserPhone();
+    (providerCallId?: string, source = "end_button") => {
+      if (mode === "server") hangUpBrowserPhone(source);
       if (!pidRef.current && providerCallId && mode === "server") {
         // This instance did not place the call — drop it by the id the call carries.
         void (async () => {
           try {
             await serverHangupCall({
-              data: { accessToken: await getAccessToken(), providerCallId },
+              data: { accessToken: await getAccessToken(), providerCallId, source },
             });
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -534,7 +539,11 @@ export function useSingleCall(
         startTransition(async () => {
           try {
             await serverHangupCall({
-              data: { accessToken: await getAccessToken(), providerCallId: pidRef.current! },
+              data: {
+                accessToken: await getAccessToken(),
+                providerCallId: pidRef.current!,
+                source,
+              },
             });
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);

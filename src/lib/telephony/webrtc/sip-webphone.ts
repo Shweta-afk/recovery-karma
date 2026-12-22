@@ -63,6 +63,10 @@ export interface WebphoneCall {
   held?: boolean;
   startedAt: number;
   connectedAt?: number;
+  /** Why the call ended, set as it ends (2026-12-22, Productive Dial calls dropping after a few
+   *  seconds): "local:<why>" = this phone hung up, "remote_bye[: Reason]" = SkyCRM sent BYE,
+   *  "media_failed" = the audio connection died, "terminated" = anything else. */
+  endCause?: string;
 }
 
 export interface WebphoneEvents {
@@ -252,9 +256,10 @@ export class SipWebphone {
   // ─── Controls ───────────────────────────────────────────────────────────────────
 
   /** End / cancel / decline the current call, whatever its state. */
-  async hangup(): Promise<void> {
+  async hangup(reason = "hangup"): Promise<void> {
     const s = this.session;
     if (!s) return;
+    this.endCause ??= `local:${reason}`;
     const end = async () => {
       switch (s.state) {
         case SessionState.Initial:
@@ -347,6 +352,19 @@ export class SipWebphone {
   // ─── Internals ────────────────────────────────────────────────────────────────
 
   private wireSession(session: Session): void {
+    this.endCause = null;
+    // A BYE from SkyCRM: the far end (or SkyCRM itself) ended the call. Its Reason header, when
+    // present, says why. The delegate must accept the BYE itself.
+    session.delegate = {
+      ...session.delegate,
+      onBye: (bye) => {
+        if (this.session === session) {
+          const why = bye.request.getHeader("Reason");
+          this.endCause ??= why ? `remote_bye: ${why}`.slice(0, 160) : "remote_bye";
+        }
+        void bye.accept();
+      },
+    };
     session.stateChange.addListener((state) => {
       switch (state) {
         case SessionState.Establishing:
@@ -354,12 +372,23 @@ export class SipWebphone {
           break;
         case SessionState.Established:
           this.attachRemoteMedia(session);
+          this.watchMedia(session);
           this.updateCallState("connected", { connectedAt: Date.now() });
           break;
         case SessionState.Terminated:
           if (this.session === session) this.teardownCall("ended");
           break;
       }
+    });
+  }
+
+  /** Remember when the audio connection (ICE) fails, so a call it kills says so. */
+  private watchMedia(session: Session): void {
+    const pc = this.peerConnectionOf(session);
+    if (!pc) return;
+    pc.addEventListener("iceconnectionstatechange", () => {
+      if (this.session !== session) return;
+      if (pc.iceConnectionState === "failed") this.endCause ??= "media_failed";
     });
   }
 
@@ -423,13 +452,20 @@ export class SipWebphone {
   }
 
   private teardownCall(finalState: WebphoneCallState): void {
-    if (this.call) this.setCall({ ...this.call, state: finalState });
+    this.lastEndCause = this.endCause ?? "terminated";
+    if (this.call) this.setCall({ ...this.call, state: finalState, endCause: this.lastEndCause });
+    this.endCause = null;
     this.session = null;
     if (this.remoteAudio) this.remoteAudio.muted = false;
     if (this.remoteAudio && "srcObject" in this.remoteAudio) this.remoteAudio.srcObject = null;
     // Let the UI observe the terminal state, then clear.
     this.setCall(null);
   }
+
+  /** Why the current call is ending, while it ends (see WebphoneCall.endCause). */
+  private endCause: string | null = null;
+  /** The last ended call's cause; read once the call is gone (React may never see the ended state). */
+  lastEndCause: string | null = null;
 
   private setCall(call: WebphoneCall | null): void {
     this.call = call;

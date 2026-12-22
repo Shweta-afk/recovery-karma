@@ -301,11 +301,12 @@ function RegisteredPhone({
   useEffect(() => {
     const channel =
       typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(HANG_UP_CHANNEL) : null;
-    const onHangUp = () => {
-      void wp.hangup();
+    const onHangUp = (e: Event) => {
+      const reason = (e as CustomEvent<{ reason?: string } | null>).detail?.reason ?? "app_end";
+      void wp.hangup(reason);
       channel?.postMessage("hang-up");
     };
-    const onOtherTab = () => void wp.hangup();
+    const onOtherTab = () => void wp.hangup("app_end_other_tab");
     window.addEventListener(HANG_UP_EVENT, onHangUp);
     channel?.addEventListener("message", onOtherTab);
     return () => {
@@ -342,7 +343,10 @@ function RegisteredPhone({
     }
     if (!call && wasConnected.current) {
       wasConnected.current = false;
-      window.dispatchEvent(new CustomEvent(PHONE_CALL_ENDED_EVENT));
+      window.dispatchEvent(
+        // Why the phone's call ended, so the server can record what really ended it (2026-12-22).
+        new CustomEvent(PHONE_CALL_ENDED_EVENT, { detail: { cause: wp.lastEndCause() } }),
+      );
     }
   }, [call, call?.state]);
 
@@ -603,7 +607,12 @@ function RegisteredPhone({
             <Button size="sm" className="flex-1" onClick={answerIncoming}>
               <Phone className="mr-1 h-4 w-4" /> Answer
             </Button>
-            <Button size="sm" variant="outline" className="flex-1" onClick={() => void wp.hangup()}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="flex-1"
+              onClick={() => void wp.hangup("decline")}
+            >
               Decline
             </Button>
           </div>

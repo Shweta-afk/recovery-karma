@@ -808,7 +808,8 @@ export function CallQueueContent({
   // Passes the call's own provider id: a call dialled from the Manual Dial dock (or one still
   // being polled from an earlier visit to this page) was placed by another hook instance, so
   // this one has no leg of its own to drop.
-  const endCall = () => singleCall.hangup(activeCallRef.current?.providerCallId);
+  const endCall = (source = "end_button") =>
+    singleCall.hangup(activeCallRef.current?.providerCallId, source);
 
   // Productive Dial's "Waiting for you" actions — shown in the dialer box AND across the top of
   // the call screen, which covers that box (2026-11-25).
@@ -818,7 +819,7 @@ export function CallQueueContent({
       activeCall && activeCall.phase !== "ended"
         ? () => {
             toast("Ending this call — the next waiting borrower will be put through to you.");
-            endCall();
+            endCall("take_now");
           }
         : undefined,
     loadTeammates: async () => {
@@ -2741,7 +2742,7 @@ export function CallQueueContent({
           onToggleRingingDetails={() =>
             setActiveCall((c) => (c ? { ...c, expandRinging: !c.expandRinging } : c))
           }
-          onEnd={endCall}
+          onEnd={() => endCall()}
           onSubmit={submitDisposition}
           onSwitchView={() => setActiveCall((c) => (c ? { ...c, view: "modal" } : null))}
           onMinimize={() => setActiveCall((c) => (c ? { ...c, view: "minimized" } : null))}
@@ -2766,7 +2767,7 @@ export function CallQueueContent({
           onToggleRingingDetails={() =>
             setActiveCall((c) => (c ? { ...c, expandRinging: !c.expandRinging } : c))
           }
-          onEnd={endCall}
+          onEnd={() => endCall()}
           onSubmit={submitDisposition}
           onSwitchView={() => setActiveCall((c) => (c ? { ...c, view: "panel" } : null))}
           onMinimize={() => setActiveCall((c) => (c ? { ...c, view: "minimized" } : null))}
