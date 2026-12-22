@@ -3,8 +3,13 @@
 // starts the AI conversation only when one picks up. Four "AI agents", each on one team at a time,
 // teams taking turns. Pure, tested in scripts/ai-productive-dial.test.ts.
 
-/** AI conversations at once, one team each (user: "all 4 work separately on each team"). */
-export const AI_AGENTS = 4;
+/** Extensions used only by AI Productive Dial, beside the AI's first line, all in that line's queue
+ *  (user, 2026-12-22: "add extensions"). The calling service gives a borrower who picks up to any
+ *  free one; with a single extension a second pick-up waited unheard (test, 2026-12-22 17:08).
+ *  Must belong to nobody: checked before every dial. */
+export const PRODUCTIVE_EXTRA_EXTENSIONS = ["8622", "8623", "8638"];
+/** AI conversations at once (user: "all 4 work separately on each team"): one per extension. */
+export const AI_AGENTS = 1 + PRODUCTIVE_EXTRA_EXTENSIONS.length;
 /** Borrowers ringing at once for one team's AI agent while it waits for a pick-up. */
 export const RINGS_PER_AI = 2;
 /** The calling service sends nothing for an unanswered predictive call: give up after this. */
@@ -24,13 +29,16 @@ export interface TeamState {
 }
 
 /** Which teams get one more borrower dialled now. A team whose AI agent is talking dials nobody
- *  more; a team not yet working joins only while fewer than AI_AGENTS teams are. */
+ *  more; a team not yet working joins only while fewer than AI_AGENTS teams are. Never more
+ *  borrowers ringing or talking than there are AI extensions, so whoever picks up has one free. */
 export function teamsToDial(teams: TeamState[]): string[] {
   const at = (t: TeamState) => (t.lastStartedAt ? Date.parse(t.lastStartedAt) : -Infinity);
   let working = teams.filter((t) => t.talking + t.ringing > 0).length;
+  const busy = teams.reduce((n, t) => n + t.talking + t.ringing, 0);
+  const room = Math.min(DIALS_PER_STEP, AI_AGENTS - busy);
   const out: string[] = [];
   for (const t of [...teams].sort((a, b) => at(a) - at(b))) {
-    if (out.length >= DIALS_PER_STEP) break;
+    if (out.length >= room) break;
     if (!t.hasWaiting || t.talking > 0 || t.ringing >= RINGS_PER_AI) continue;
     const isWorking = t.talking + t.ringing > 0;
     if (!isWorking) {

@@ -32,6 +32,7 @@ import {
   type BridgeEvent,
   type BridgeLine,
 } from "./bridge-rules";
+import { PRODUCTIVE_EXTRA_EXTENSIONS } from "./productive-rules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -71,6 +72,28 @@ export async function assertBridgeFree(): Promise<void> {
 
 /** The AI's extension and queue must be nobody else's: a borrower answered in a team's queue
  *  could reach a person instead of the AI, or the team's borrower could reach the AI. */
+async function assertExtensionIsTheAis(extension: string): Promise<void> {
+  const { data, error } = await db()
+    .from("agents")
+    .select("id")
+    .eq("agent_extension", extension)
+    .limit(1);
+  if (error) throw new Error("Could not check the AI's extensions.");
+  if (data?.length) throw new Error(`Extension ${extension} belongs to a person.`);
+}
+
+/** An ordinary AI call is one borrower for one extension: take Productive Dial's extra
+ *  extensions out of the queue first, or the calling service could hand the borrower to one. */
+async function leaveExtrasOut(queue: string): Promise<void> {
+  const pd = getTelephonyProvider().predictive;
+  if (!pd) return;
+  await Promise.all(
+    PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) =>
+      pd.logoutQueue(extension, queue).catch(() => undefined),
+    ),
+  );
+}
+
 async function assertLineIsTheAis(line: BridgeLine): Promise<void> {
   const [agent, team] = await Promise.all([
     db().from("agents").select("id").eq("agent_extension", line.extension).limit(1),
@@ -159,6 +182,7 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
       .eq("id", call.id);
     await updateLedger(ledgerId, { provider_call_id: ledgerId });
 
+    await leaveExtrasOut(line.queue);
     await pd.loginQueue(line.extension, line.queue);
     inQueue = true;
     if (Date.now() - began > DIAL_DEADLINE_MS || (await hasEnded(call.id)))
@@ -208,6 +232,7 @@ export async function productiveDial(aiCallId: string): Promise<void> {
     aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
     portfolioWithNumbers(call.debtor_id),
     assertLineIsTheAis(line),
+    ...PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) => assertExtensionIsTheAis(extension)),
   ]);
   const refusal = aiCallRefusal({
     clientId: call.client_id,
@@ -236,8 +261,20 @@ export async function productiveDial(aiCallId: string): Promise<void> {
     .eq("id", call.id);
   await updateLedger(ledgerId, { provider_call_id: ledgerId });
   try {
-    // Stays logged in between calls, like an agent on Productive Dial.
+    // Every AI extension stays in the queue between calls, like agents on Productive Dial: whoever
+    // picks up goes to a free one.
     await pd.loginQueue(line.extension, line.queue);
+    await Promise.all(
+      PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) =>
+        pd
+          .loginQueue(extension, line.queue)
+          .catch((e: unknown) =>
+            console.warn(
+              `[ai-bridge] ${extension} not in queue: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          ),
+      ),
+    );
     await pd.startCall({
       extension: line.extension,
       queue: line.queue,
@@ -260,7 +297,8 @@ export async function productiveDial(aiCallId: string): Promise<void> {
 /** The gateway has a Productive Dial borrower on the line: start the AI call for them. Only a
  *  borrower SamvadX is ringing right now is accepted, so nobody else hears an account's details. */
 export async function bridgeAnswered(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
-  if (!lineFor(cfg, e.line)) throw new Error(`Line ${e.line} is not one of the AI's lines.`);
+  if (!lineFor(cfg, e.line) && !PRODUCTIVE_EXTRA_EXTENSIONS.includes(e.line ?? ""))
+    throw new Error(`Line ${e.line} is not one of the AI's lines.`);
   const since = new Date(Date.now() - 3 * 60_000).toISOString();
   const { data: claimed, error } = await db()
     .from("ai_calls")

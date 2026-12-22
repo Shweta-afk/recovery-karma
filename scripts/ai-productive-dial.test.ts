@@ -29,8 +29,22 @@ describe("AI Productive Dial pacing", () => {
       ),
     ];
     const out = teamsToDial(teams);
-    expect(out).toEqual(["n0", "n1", "n2", "busy1"]);
-    expect(out.filter((x) => x.startsWith("n")).length).toBe(AI_AGENTS - 1);
+    // One extension is taken by busy1's ringing borrower: three more dials, oldest teams first.
+    expect(out).toEqual(["n0", "n1", "n2"]);
+    expect(out.length).toBe(AI_AGENTS - 1);
+  });
+  test("never more ringing or talking than AI extensions", () => {
+    const teams = [t("a", { talking: 1 }), t("b", { ringing: 2 }), t("c"), t("d")];
+    expect(teamsToDial(teams)).toEqual(["c"]);
+    expect(
+      teamsToDial([
+        t("a", { talking: 1 }),
+        t("b", { talking: 1 }),
+        t("c", { talking: 1 }),
+        t("d", { talking: 1 }),
+        t("e"),
+      ]),
+    ).toEqual([]);
   });
   test("teams with nothing waiting are skipped", () => {
     expect(teamsToDial([t("a", { hasWaiting: false }), t("b")])).toEqual(["b"]);
