@@ -831,6 +831,10 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   `freeLines` in `ai-agent/bridge-rules.ts`). The queue runner starts one call per tick while a
   line is free, without waiting for the last call's result. Live bar/window show every line. Each
   AI call takes one of the company's 20 lines. Rollout steps: `infra/ai-bridge/README.md`.
+  A gateway restart sends `event=restarted`, and SamvadX closes the calls it held (`bridgeRestarted`);
+  before that, a restart mid-call held a line 10 min and accounts were marked AI no-answer unrung.
+  **Agents first:** the AI starts a call only while more than `LINES_KEPT_FOR_AGENTS` (4) of the
+  company's lines are free (`channelsFor`, queue.server.ts).
 - **Two AI queues + borrower History (user, 2026-12-22).** Manager → Call Queue → AI Queue has a
   switch: **Queue** (the Call Queue screen, by the agents' dispositions) and **AI results** (every
   account the AI has called in that portfolio, by the AI's own result on its LATEST AI call — filters

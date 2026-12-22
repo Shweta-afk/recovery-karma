@@ -57,6 +57,8 @@ cat > /etc/systemd/system/asterisk.service.d/samvadx.conf <<EOF
 [Unit]
 After=samvadx-tunnel-ip.service strongswan.service
 [Service]
+# Tell SamvadX we started: calls held before are over and their lines are free (in the background).
+ExecStartPost=-/bin/sh -c '/usr/local/sbin/samvadx-ai-dial restarted >/dev/null 2>&1 &'
 MemoryMax=400M
 CPUWeight=50
 OOMScoreAdjust=500

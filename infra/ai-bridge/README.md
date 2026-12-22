@@ -66,6 +66,11 @@ Going live, after 20:00 with no AI call running:
 Not proven until then: that SkyCRM has queues 3108–3110 and has 8625–8627 set up for browsers
 (WebRTC) like 8612; how many calls at once the AI service allows.
 
+**A restart frees the lines (2026-12-22).** Each time Asterisk starts it sends SamvadX
+`event=restarted`; SamvadX closes every AI call the bridge still held, ends the borrower's side with
+SkyCRM if it is up, and frees those lines. Before this, a restart mid-call held that line for ten
+minutes and SamvadX refused every dial meanwhile.
+
 To go back to one line: unset `AI_BRIDGE_LINES` and run `--lines "8612"`.
 
 ## Live sound (2026-12-18)

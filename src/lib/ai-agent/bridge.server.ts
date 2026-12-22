@@ -22,6 +22,7 @@ import {
   BRIDGE_STALE_SECONDS,
   bridgeBusy,
   freeLines,
+  heldAtRestart,
   lineFor,
   matchAiCall,
   readBridgeConfig,
@@ -203,6 +204,32 @@ export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<vo
   // The line the call was dialled on, as recorded; else the one the bridge names.
   const line = lineFor(cfg, row.bridge_line ?? e.line);
   if (line) await dropLine(line, row.ledger_id, e.joined);
+}
+
+/** The bridge has just restarted: every call it held is over, but their "ended" never came. Close
+ *  them, end the borrower's side if it is still up and free their lines (restart at 14:57 on
+ *  2026-12-22 held line 8612 for ten minutes and three accounts were never rung). */
+export async function bridgeRestarted(cfg: BridgeConfig): Promise<number> {
+  const rows = heldAtRestart(await recentCalls(), Date.now());
+  let closed = 0;
+  for (const r of rows) {
+    const { data } = await db()
+      .from("ai_calls")
+      .update({ bridge_ended_at: new Date().toISOString() })
+      .eq("id", r.id)
+      .is("bridge_ended_at", null)
+      .select("ledger_id");
+    const row = (data as { ledger_id: string | null }[] | null)?.[0];
+    if (!row) continue;
+    closed++;
+    const line = lineFor(cfg, r.bridge_line ?? null);
+    if (line)
+      await dropLine(line, row.ledger_id, false).catch((e: unknown) =>
+        console.warn(`[ai-bridge] restart clean-up: ${e instanceof Error ? e.message : String(e)}`),
+      );
+  }
+  if (closed) console.warn(`[ai-bridge] bridge restarted: closed ${closed} AI call(s) it held`);
+  return closed;
 }
 
 async function hasEnded(aiCallId: string): Promise<boolean> {

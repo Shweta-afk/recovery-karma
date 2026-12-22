@@ -43,7 +43,8 @@ export function lineFor(cfg: BridgeConfig, extension: string | null): BridgeLine
 }
 
 export type BridgeEvent = {
-  event: "dial" | "ended";
+  /** "restarted": the bridge has just started, so every call it held is over (2026-12-22). */
+  event: "dial" | "ended" | "restarted";
   number: string;
   bridgeId: string;
   /** "ended" only: the borrower and the AI were actually connected. */
@@ -54,6 +55,7 @@ export type BridgeEvent = {
 
 export function parseBridgeEvent(form: URLSearchParams): BridgeEvent | null {
   const event = form.get("event");
+  if (event === "restarted") return { event, number: "", bridgeId: "", joined: false, line: null };
   const number = form.get("number") ?? "";
   const bridgeId = form.get("bridge_id") ?? "";
   if (event !== "dial" && event !== "ended") return null;
@@ -118,6 +120,18 @@ export function freeLines(rows: BridgeCallRow[], now: number, cfg: BridgeConfig)
   const first = cfg.lines[0];
   const free = cfg.lines.filter((l) => !bridgeBusy(rows, now, l, first)).length;
   return Math.max(0, free - callsOnTheWay(rows, now));
+}
+
+/** A call the bridge still held when it restarted: begun before the restart, never ended. Calls
+ *  begun in the last few seconds may already be on the restarted bridge and are left alone. */
+export const RESTART_GRACE_SECONDS = 5;
+export function heldAtRestart(rows: BridgeCallRow[], now: number): BridgeCallRow[] {
+  return rows.filter(
+    (r) =>
+      !!r.bridge_started_at &&
+      !r.bridge_ended_at &&
+      age(r.bridge_started_at, now) > RESTART_GRACE_SECONDS,
+  );
 }
 
 /** The AI call SamvadX itself started to this number and hasn't dialled yet, newest first. */

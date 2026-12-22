@@ -49,8 +49,9 @@ export async function handleAiBridge(request: Request): Promise<Response> {
   const event = parseBridgeEvent(new URLSearchParams((await request.text()).slice(0, 2000)));
   if (!event) return json({ ok: false, error: "bad request" }, 400);
   try {
-    const { bridgeDial, bridgeEnded } = await import("./bridge.server");
-    await (event.event === "dial" ? bridgeDial(cfg, event) : bridgeEnded(cfg, event));
+    const { bridgeDial, bridgeEnded, bridgeRestarted } = await import("./bridge.server");
+    if (event.event === "restarted") await bridgeRestarted(cfg);
+    else await (event.event === "dial" ? bridgeDial(cfg, event) : bridgeEnded(cfg, event));
     return json({ ok: true });
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);

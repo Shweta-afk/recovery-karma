@@ -3,6 +3,7 @@ import {
   bridgeBusy,
   callsOnTheWay,
   freeLines,
+  heldAtRestart,
   lineFor,
   matchAiCall,
   parseBridgeEvent,
@@ -76,6 +77,18 @@ describe("one AI call per line at a time", () => {
     expect(callsOnTheWay([row(), row({ created_at: ago(200) })], now)).toBe(1);
     expect(freeLines([row()], now, cfg)).toBe(1);
     expect(freeLines([row(), row({ id: "b" }), row({ id: "c" })], now, cfg)).toBe(0);
+  });
+  test("a restart ends the calls the bridge held, not one begun just now", () => {
+    const held = row({ id: "h", bridge_id: "1.1", bridge_started_at: ago(40) });
+    const fresh = row({ id: "f", bridge_id: "2.0", bridge_started_at: ago(2) });
+    const over = row({
+      id: "o",
+      bridge_id: "1.0",
+      bridge_started_at: ago(300),
+      bridge_ended_at: ago(200),
+    });
+    expect(heldAtRestart([held, fresh, over, row()], now).map((r) => r.id)).toEqual(["h"]);
+    expect(parseBridgeEvent(new URLSearchParams("event=restarted"))?.event).toBe("restarted");
   });
   test("the line a request names", () => {
     expect(lineFor(cfg, "8625")).toEqual(L2);

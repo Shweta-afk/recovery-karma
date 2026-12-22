@@ -10,6 +10,7 @@ import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
+import { channelsFor, loadTelephonySettings } from "../telephony/guard.server";
 import {
   accountInput,
   callLogFor,
@@ -49,6 +50,10 @@ async function finish(id: string, status: "done" | "failed", reason: string | nu
     .eq("id", id)
     .eq("status", "calling");
 }
+
+/** Agents' calling comes first (user, 2026-12-22): the AI starts a call only while this many of the
+ *  company's lines would still be free for its people afterwards. */
+export const LINES_KEPT_FOR_AGENTS = 4;
 
 /** Most accounts "calling" at once: a call stays "calling" until the AI service reports, which for
  *  an unanswered call is ~1.5 min after its line is free again. */
@@ -124,6 +129,9 @@ export async function aiQueueTick(): Promise<void> {
 
   // Every line on a call, or in the gap after one: try again next tick.
   if ((await bridgeFreeLines()) < 1) return;
+  // The company's agents are using nearly every line: wait, never take one from them.
+  const { lines } = await channelsFor(next.client_id, await loadTelephonySettings(next.client_id));
+  if (lines <= LINES_KEPT_FOR_AGENTS) return;
   const { data: claimed, error: claimError } = await db()
     .from("ai_call_queue")
     .update({ status: "calling", started_at: new Date().toISOString() })

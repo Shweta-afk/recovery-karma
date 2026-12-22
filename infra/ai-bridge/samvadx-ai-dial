@@ -5,6 +5,17 @@
 set -uo pipefail
 source /etc/samvadx-ai-bridge.env
 event="${1:-}"; number="${2:-}"; id="${3:-}"; joined="${4:-0}"; line="${5:-}"
+# Sent when Asterisk starts: every call it held is over, so SamvadX frees their lines. Retried for
+# about two minutes, because SamvadX may itself be restarting.
+if [[ "$event" == restarted ]]; then
+  for _ in $(seq 1 12); do
+    reply="$(printf 'header = "Authorization: Bearer %s"\n' "$AI_BRIDGE_SECRET" |
+      curl -sS --config - --max-time 10 --data "event=restarted" "$SAMVADX_BRIDGE_URL" 2>/dev/null)"
+    [[ "$reply" == *'"ok":true'* ]] && { printf 'ok'; exit 0; }
+    sleep 10
+  done
+  printf 'refused no-answer-from-samvadx'; exit 0
+fi
 [[ "$event" =~ ^(dial|ended)$ && "$number" =~ ^[0-9]{10}$ && "$id" =~ ^[0-9.]{1,40}$ && "$joined" =~ ^[01]$ && "$line" =~ ^[0-9]{3,6}$ ]] || { echo "refused bad-arguments"; exit 0; }
 tries=1; [[ "$event" == ended ]] && tries=4
 # The secret goes in through stdin, so it never shows in the process list.
