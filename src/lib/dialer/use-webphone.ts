@@ -29,7 +29,10 @@ export interface UseWebphone {
   disconnect: () => Promise<void>;
   dial: (target: string) => Promise<void>;
   answer: () => Promise<void>;
-  hangup: () => Promise<void>;
+  /** `reason` is recorded as the call's end cause ("local:<reason>"). */
+  hangup: (reason?: string) => Promise<void>;
+  /** Why the phone's last call ended (sip-webphone `lastEndCause`). */
+  lastEndCause: () => string | null;
   endByAgent: () => Promise<void>;
   /** False when there was no microphone to change. */
   setMuted: (muted: boolean) => boolean;
@@ -112,16 +115,18 @@ export function useWebphone(config: WebphoneConfig | null): UseWebphone {
     }
   }, []);
 
-  const hangup = useCallback(async () => {
-    await phoneRef.current?.hangup();
+  const hangup = useCallback(async (reason?: string) => {
+    await phoneRef.current?.hangup(reason);
   }, []);
+
+  const lastEndCause = useCallback(() => phoneRef.current?.lastEndCause ?? null, []);
 
   /** The agent's own End press, as against the phone dropping the leg for any other reason. */
   const endByAgent = useCallback(async () => {
     void getAccessToken()
       .then((accessToken) => markAgentEndedCall({ data: { accessToken } }))
       .catch(() => undefined);
-    await phoneRef.current?.hangup();
+    await phoneRef.current?.hangup("phone_button");
   }, []);
 
   const setMuted = useCallback((muted: boolean) => {
@@ -161,6 +166,7 @@ export function useWebphone(config: WebphoneConfig | null): UseWebphone {
     dial,
     answer,
     hangup,
+    lastEndCause,
     endByAgent,
     setMuted,
     setHeld,

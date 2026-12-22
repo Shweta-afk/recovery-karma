@@ -548,7 +548,7 @@ function ManagerQueuePage() {
     singleCall.dial(debtor, { callerId });
   };
 
-  const endCall = () => singleCall.hangup(activeCall?.providerCallId);
+  const endCall = () => singleCall.hangup(activeCall?.providerCallId, "manager_end_button");
 
   const handleAddPhone = async (phone: string) => {
     if (!activeCall) return;

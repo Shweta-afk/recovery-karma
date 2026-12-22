@@ -38,12 +38,14 @@ import {
   prepareCall,
   channelsFor,
   recordRefusal,
+  recordEndSource,
   updateLedger,
   updateLedgerIfOpen,
   type DialAgent,
 } from "./guard.server";
 import { evaluateCall, normalisePhone, STALE_CALL_MINUTES } from "./guard-rules";
 import { abandonAction, validDialToken } from "./abandon-rules";
+import { cleanEndSource } from "./end-source";
 import { notInWrapUp } from "./wrap-up";
 import {
   freeAgentHandles,
@@ -315,10 +317,16 @@ async function dialAgentsFor(caller: VerifiedCaller, numbers: string[]): Promise
 }
 
 /** Hang up through the provider with whatever it needs from the ledger, then close the ledger row. */
-async function providerHangup(providerCallId: string): Promise<void> {
+async function providerHangup(providerCallId: string, source: string): Promise<void> {
   const ledger = await ledgerByProviderCallId(providerCallId).catch(() => null);
   // Before the hangup request: the provider's final event can arrive while it is in flight.
-  if (ledger && !ledger.ended_at) await updateLedger(ledger.id, { ended_by: "agent" });
+  if (ledger && !ledger.ended_at) {
+    await updateLedger(ledger.id, { ended_by: "agent" });
+    // What ended it (2026-12-22): which button, or the phone's own reason. Separate update, so a
+    // database without the column (20261222_ledger_end_source.sql) loses only this.
+    await recordEndSource(ledger.id, source);
+  }
+  console.info(`[hangup] ${source} call=${providerCallId} ledger=${ledger?.id ?? "-"}`);
   await getTelephonyProvider().hangup(providerCallId, {
     // A predictive call nobody has taken yet: the extension that was in the request.
     agentHandle: ledger?.agent_handle ?? ledger?.request_extension,
@@ -1212,7 +1220,9 @@ export const stopDialerRun = createServerFn({ method: "POST" })
     if (!run) return null;
     const prov = getTelephonyProvider();
     for (const leg of run.legs) {
-      if (!isTerminal(leg.state) && leg.providerCallId) await providerHangup(leg.providerCallId);
+      if (!isTerminal(leg.state) && leg.providerCallId) {
+        await providerHangup(leg.providerCallId, "run_stop");
+      }
     }
     await endPredictiveSession(data.runId);
     const stopped = engine.stopDialerRun(run);
@@ -1366,7 +1376,7 @@ export const hangupDialerLeg = createServerFn({ method: "POST" })
     const leg = run.legs.find((l) => l.id === data.legId);
     if (!leg || isTerminal(leg.state) || !leg.providerCallId) return run;
 
-    await providerHangup(leg.providerCallId);
+    await providerHangup(leg.providerCallId, "live_calls_end");
 
     const now = Date.now();
     const durationSeconds = leg.connectedAt ? Math.round((now - leg.connectedAt) / 1000) : 0;
@@ -1532,7 +1542,7 @@ async function endAbandoned(clientId: string, token: string): Promise<void> {
   }
   const action = abandonAction(row, newer);
   if (action === "hangup" && row.provider_call_id) {
-    await providerHangup(row.provider_call_id).catch(() => {});
+    await providerHangup(row.provider_call_id, "abandoned_dial").catch(() => {});
   } else if (action !== "none") {
     await updateLedgerIfOpen(row.id, {
       ended_at: new Date().toISOString(),
@@ -1585,12 +1595,12 @@ export const fetchRecordings = createServerFn({ method: "POST" })
   });
 
 export const hangupCall = createServerFn({ method: "POST" })
-  .inputValidator((d: { accessToken: string; providerCallId: string }) => d)
+  .inputValidator((d: { accessToken: string; providerCallId: string; source?: string }) => d)
   .handler(async ({ data }) => {
     const caller = await requireCaller(data?.accessToken);
     // Only the company that placed a call may end it.
     if (!owns(caller, data.providerCallId)) throw new Error("Call not found");
-    await providerHangup(data.providerCallId);
+    await providerHangup(data.providerCallId, cleanEndSource(data.source));
     return { ok: true };
   });
 
