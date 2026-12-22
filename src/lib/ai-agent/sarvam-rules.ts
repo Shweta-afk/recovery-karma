@@ -3,7 +3,7 @@
 //
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
-import { isVoicemail, onlyCallScreening, saidAlreadyPaid } from "./transcript";
+import { isVoicemail, onlyCallScreening, saidAlreadyPaid, saidBorrowerDied } from "./transcript";
 import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
@@ -149,7 +149,7 @@ export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<
     v.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(v.dueDate) ? v.dueDate.split("-").map(Number) : null;
   const ref = (v.loanReference ?? "").replace(/\s+/g, "");
   return {
-    borrower_name: v.borrowerName.trim(),
+    borrower_name: spokenName(v.borrowerName),
     lender_name: v.lenderName.trim(),
     agency_name: v.agencyName.trim(),
     amount_due: rupees(v.amountDue),
@@ -166,6 +166,25 @@ export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<
     calendar: calendarWords(today),
     account_history: v.history || NOT_KNOWN,
   };
+}
+
+/** The name as people say it (2026-12-22: "MR MOHD SAEED SHAIKH ji" and three-word bank-file names
+ *  sounded like a machine, and most hang-ups came while it was read out). The first two words always
+ *  hold the person's own name, whether the file puts the surname first or last. */
+export function spokenName(raw: string): string {
+  const all = raw
+    .replace(/[^\p{L}\p{M}\s.'-]/gu, " ")
+    .split(/[\s.]+/)
+    .filter(Boolean);
+  while (all.length > 1 && /^(mr|mrs|ms|miss|dr|shri|smt|kumari|m\/s)$/i.test(all[0])) all.shift();
+  const words: string[] = [];
+  for (const w of all) {
+    if (words.filter((x) => x.length > 1).length === 2) break;
+    words.push(w);
+  }
+  while (words.length > 1 && words[words.length - 1].length === 1) words.pop();
+  if (words[0] && /^(mohd|md)$/i.test(words[0]) && words.length > 1) words[0] = "Mohammad";
+  return words.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ") || raw.trim();
 }
 
 /** Sent for a fact we don't have. Never left blank: each variable has a sample default in the
@@ -289,7 +308,15 @@ export function parseSarvamWebhook(body: unknown): SarvamResult | null {
 /** What the AI call amounts to, in SamvadX's own outcome words (CallOutcome) plus the fields a
  *  disposition carries. A promise outside 1..30 days or without an amount is not trusted as a PTP. */
 export interface AiOutcome {
-  outcome: "promised" | "settlement" | "paid" | "callback" | "dispute" | "refused" | "no_answer";
+  outcome:
+    | "promised"
+    | "settlement"
+    | "paid"
+    | "callback"
+    | "dispute"
+    | "refused"
+    | "deceased"
+    | "no_answer";
   /** The AI's own word, kept for the report ("not_borrower", "transferred", …). */
   aiOutcome: string;
   promiseAmount: number | null;
@@ -323,9 +350,13 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     };
   // Kept whatever the outcome: the AI also agrees a time on a dispute, and with whoever picks up
   // when the borrower is out.
-  const callbackAt = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v.callback_time ?? "")
-    ? v.callback_time
-    : null;
+  const callbackAt = callbackTime(v.callback_time);
+  // Whatever the AI called it: never a call back, never rung again, a person checks it.
+  if (
+    word === "deceased" ||
+    saidBorrowerDied(r.transcript, word === "not_borrower" || word === "wrong_number")
+  )
+    return { ...base, outcome: "deceased", aiOutcome: "deceased", needsHuman: true };
   switch (word) {
     case "ptp":
     case "settlement": {
@@ -377,6 +408,14 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
         ? { ...base, outcome: "callback", needsHuman: true, aiOutcome: "ended_early" }
         : { ...base, outcome: "no_answer" };
   }
+}
+
+/** "YYYY-MM-DD HH:MM", or the day alone when no time was agreed: "call me tomorrow" came back as
+ *  midnight (2026-12-22). Outside calling hours counts as no time. */
+function callbackTime(raw: string | undefined): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?$/.exec(raw ?? "");
+  if (!m) return null;
+  return m[2] && m[2] >= AI_CALL_WINDOW.start && m[2] <= AI_CALL_WINDOW.end ? m[0] : m[1];
 }
 
 /** The transcript has at least one line from the person who picked up. */

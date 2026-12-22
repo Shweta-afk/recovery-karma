@@ -65,8 +65,8 @@ export async function remindAgent(
       kind: "callback",
       amount: null,
       due_date: date,
-      due_time: time,
-      message: `Callback due — ${borrower} on ${date} at ${time} (agreed with the AI)`,
+      due_time: time ?? null,
+      message: `Callback due — ${borrower} on ${date}${time ? ` at ${time}` : ""} (agreed with the AI)`,
     });
   if (!rows.length) return;
   const { error } = await db().from("reminders").upsert(rows, { onConflict: "id" });

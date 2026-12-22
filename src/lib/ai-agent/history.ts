@@ -56,6 +56,7 @@ const SAID: Record<string, string> = {
   paid: "said it was paid",
   partial_paid: "paid a part",
   wrong_number: "wrong number",
+  deceased: "were said to have died",
   escalated: "was passed to a senior",
 };
 
@@ -142,6 +143,8 @@ export function brokePromise(h: BorrowerHistory, today: string): boolean {
 export function leaveToPeople(h: BorrowerHistory, today: string): string | null {
   const talks = h.calls.filter((c) => !NO_TALK.has(c.outcome));
   const isPaid = (c: HistoryCall) => c.outcome === "paid" || c.outcome === "partial_paid";
+  if (talks.some((c) => c.outcome === "deceased"))
+    return "Reported to have died: a person should check.";
   const settled = talks.findIndex(
     (c) =>
       c.outcome_reason === "Already Settled" ||

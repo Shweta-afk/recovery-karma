@@ -9,6 +9,7 @@ import {
   outboundRequest,
   parsePilotNumbers,
   parseSarvamWebhook,
+  spokenName,
   readSarvamConfig,
   webhookToken,
   webhookTokenValid,
@@ -308,6 +309,17 @@ describe("webhook", () => {
         aiOutcome: "call_screening",
         needsHuman: false,
       });
+    expect(
+      said(
+        "not_borrower",
+        "Say who you are and why you're calling.",
+        "Thank you. Please hold while I connect you.",
+        "Yes.",
+        "After the tone, you can hang up when you're finished.",
+      ).aiOutcome,
+    ).toBe("voicemail");
+    expect(said("no_conversation", "Please stay on the line.").aiOutcome).toBe("call_screening");
+    expect(said("no_conversation", "Your message.").aiOutcome).toBe("voicemail");
     expect(said("no_conversation", stay, "Hello, who is this?").aiOutcome).toBe("ended_early");
     expect(said("callback", ask, "Yes, call me at four").aiOutcome).toBe("callback");
     expect(said("callback", stay, "At the tone, please record your message").aiOutcome).toBe(
@@ -317,6 +329,48 @@ describe("webhook", () => {
     expect(said("not_borrower", "He is not available right now").aiOutcome).toBe("not_borrower");
     // A person asking to hold is not a machine.
     expect(said("no_conversation", "Please hold on one minute").aiOutcome).toBe("ended_early");
+  });
+  test("a death is its own result: no call back, whatever the AI called it", () => {
+    const dead = { outcome: "deceased", aiOutcome: "deceased", callbackAt: null, needsHuman: true };
+    expect(
+      said("callback", "Yes.", "That Khariwal has died.", "Please arrange the call"),
+    ).toMatchObject(dead);
+    expect(said("not_borrower", "He has passed away, I am his daughter speaking.")).toMatchObject(
+      dead,
+    );
+    expect(said("not_borrower", "My father has passed away.")).toMatchObject(dead);
+    expect(said("deceased", "Hello")).toMatchObject(dead);
+    // The borrower's own loss is a hardship, not the borrower's death.
+    expect(said("callback", "My mother has passed away, call me later").aiOutcome).toBe("callback");
+    expect(said("dispute", "My card has expired").aiOutcome).toBe("dispute");
+  });
+  test("a call back agreed without a time keeps the day, not midnight", () => {
+    const at = (callback_time: string) =>
+      aiOutcome(
+        parseSarvamWebhook({
+          status: "connected",
+          duration: 20,
+          final_agent_variables: { outcome: "callback", callback_time },
+        })!,
+        today,
+      ).callbackAt;
+    expect(at("2026-12-23 00:00")).toBe("2026-12-23");
+    expect(at("2026-12-23")).toBe("2026-12-23");
+    expect(at("2026-12-23 10:00")).toBe("2026-12-23 10:00");
+    expect(at("tomorrow")).toBeNull();
+  });
+  test("names are said the way people say them", () => {
+    for (const [file, spoken] of [
+      ["VISHAL BHAGWANBHAI MONPARA", "Vishal Bhagwanbhai"],
+      ["VERMA ROHITKUMAR DHANESHWAR", "Verma Rohitkumar"],
+      ["MR MOHD SAEED SHAIKH", "Mohammad Saeed"],
+      ["SREEKANTH P S", "Sreekanth"],
+      ["A KHAN", "A Khan"],
+      ["PUSHPA", "Pushpa"],
+      ["REKHA Chugani", "Rekha Chugani"],
+      ["Ms. Priya", "Priya"],
+    ])
+      expect(spokenName(file)).toBe(spoken);
   });
   test("'wrong number' from someone who knew of the settlement is checked by a person", () => {
     expect(

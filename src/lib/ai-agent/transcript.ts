@@ -35,18 +35,35 @@ const VOICEMAIL =
 
 /** A voicemail or a recorded announcement picked up, not a person. */
 export function isVoicemail(raw: unknown): boolean {
-  return VOICEMAIL.test(personSaid(raw).find((t) => !SCREENING.test(t)) ?? "");
+  const said = personSaid(raw);
+  // The words a person never says, even after the phone's assistant talked first (2026-12-22).
+  if (said.some((t) => /\b(after|at) the tone\b/i.test(t))) return true;
+  if (said.length === 1 && /^your message[.!]?(\s|$)/i.test(said[0].trim())) return true;
+  return VOICEMAIL.test(said.find((t) => !SCREENING.test(t)) ?? "");
 }
 
 /** What a phone's automatic call screening says before it rings the person: the iPhone's and
  *  Google's words, and any assistant that asks for a name and a reason. */
 const SCREENING =
-  /record your name|(say|state) your name and (why|the reason)|reason for (calling|your call)|(call )?screening (service|assistant)|see if (this|the) person is available|\b(this|the) person( you('re| are) (calling|trying to reach))? (is(n't| not| currently| unavailable)|can('t|not))|thank(s| you)[.,!]? please stay on the line/i;
+  /record your name|(say|state) your name and (why|the reason)|say who you are and why|hold while I connect you|reason for (calling|your call)|(call )?screening (service|assistant)|see if (this|the) person is available|\b(this|the) person( you('re| are) (calling|trying to reach))? (is(n't| not| currently| unavailable)|can('t|not))|(thank(s| you)[.,!]? )?please stay on the line/i;
 
 /** The phone's call screening answered and no person ever came on the line. */
 export function onlyCallScreening(raw: unknown): boolean {
   const said = personSaid(raw);
   return said.length > 0 && said.every((t) => SCREENING.test(t));
+}
+
+const DIED =
+  /passed away|\b(has|have|had|is|are) (died|dead)\b|\b(he|she|they) (just )?died\b|\b(he|she) is no more\b|\b(has|had) expired\b|गुज़?र (गए|गये|गया|गई|चुके)|मौत हो|देहांत|डेथ हो|मृत्यु|वारले|અવસાન/i;
+
+/** The person who answered said the borrower has died (2026-12-22: the AI booked a call back). A
+ *  borrower speaking of their own family ("my father passed away") is not that. */
+export function saidBorrowerDied(raw: unknown, someoneElse: boolean): boolean {
+  return personSaid(raw).some(
+    (t) =>
+      DIED.test(t) &&
+      (someoneElse || !/\b(my|our|card|loan|sim|validity|plan)\b|मेर[ेाी]|हमार[ेाी]|माझ/i.test(t)),
+  );
 }
 
 /** They said it is paid or settled already. Only asking for a settlement doesn't count. */

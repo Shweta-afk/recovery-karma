@@ -11,7 +11,8 @@ export function handoffReason(
   o: AiOutcome,
   transcript: unknown,
 ): HandoffReason | null {
-  if (status !== "connected") return null;
+  // A death is checked by a person first; no agent is told to ring.
+  if (status !== "connected" || o.outcome === "deceased") return null;
   if (o.aiOutcome === "wrong_number" || o.aiOutcome === "not_borrower") return null;
   // Before settlement: "it is settled" also names one.
   if (o.outcome === "paid") return "paid";

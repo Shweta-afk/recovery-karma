@@ -155,6 +155,7 @@ describe("who the AI leaves to a person", () => {
     const said = "Paid on a settlement: a person should call.";
     expect(leaveToPeople(h({ calls: [paidNote, settle] }), TODAY)).toBe(said);
     expect(leaveToPeople(h({ calls: [paidNote] }), TODAY)).toBe(said);
+    expect(leaveToPeople(h({ calls: [call({ outcome: "deceased" })] }), TODAY)).toContain("died");
     const p = [pay("2026-12-14T06:00:00Z")];
     expect(leaveToPeople(h({ calls: [settle], payments: p }), TODAY)).toBe(said);
   });
