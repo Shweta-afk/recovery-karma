@@ -10,7 +10,7 @@ import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
-import { channelsFor, loadTelephonySettings } from "../telephony/guard.server";
+import { channelsFor, loadTelephonySettings, updateLedgerIfOpen } from "../telephony/guard.server";
 import {
   accountInput,
   callLogFor,
@@ -22,6 +22,8 @@ import {
   type RunningCall,
 } from "./queue-rules";
 import { recordingsOf } from "./access.server";
+import { ringOver, teamsToDial, type TeamState } from "./productive-rules";
+import { recordAiCallResult } from "./sarvam.server";
 import { brokePromise, callbackDueNow, followUp, historyWords, leaveToPeople } from "./history";
 import { loadBorrowerHistory } from "./history.server";
 import { handoffReason } from "./handoff-rules";
@@ -58,7 +60,7 @@ export const LINES_KEPT_FOR_AGENTS = 4;
 
 /** Most accounts "calling" at once: a call stays "calling" until the AI service reports, which for
  *  an unanswered call is ~1.5 min after its line is free again. */
-const MAX_CALLING = 12;
+const MAX_CALLING = 20;
 
 /** Closes each account being called once its result is in. Returns how many are still going. */
 async function stillCalling(): Promise<number> {
@@ -100,11 +102,25 @@ async function stillOn(row: Waiting): Promise<boolean> {
   return false;
 }
 
+/** True while an account of a portfolio NOT on Productive Dial is being called. */
+async function ordinaryCalling(): Promise<boolean> {
+  const { data: prod } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id")
+    .eq("productive", true);
+  const skip = ((prod ?? []) as { portfolio_id: string }[]).map((p) => p.portfolio_id);
+  let q = db().from("ai_call_queue").select("id").eq("status", "calling").limit(1);
+  if (skip.length) q = q.not("portfolio_id", "in", `(${skip.join(",")})`);
+  const { data } = await q;
+  return !!data?.length;
+}
+
 /** The next account to call: teams (portfolios) take turns, and within one the list keeps its order. */
 async function nextWaiting(): Promise<Waiting | null> {
   const { data: ports, error } = await db()
     .from("ai_call_portfolios")
     .select("portfolio_id")
+    .eq("productive", false)
     .in("client_id", [...AI_PILOT_COMPANY_IDS]);
   if (error) throw new Error(error.message);
   const candidates: { portfolioId: string; lastStartedAt: string | null; first: Waiting }[] = [];
@@ -152,6 +168,10 @@ export async function aiQueueTick(): Promise<void> {
     })
     .eq("status", "waiting")
     .lt("created_at", new Date(Date.now() - AI_QUEUE_KEEP_DAYS * 86_400_000).toISOString());
+  await productiveStep();
+  // The ordinary flow stays one account at a time on the AI's line (2026-12-22): only Productive
+  // Dial runs several at once.
+  if (await ordinaryCalling()) return;
   const next = await nextWaiting();
   if (!next) return;
 
@@ -176,7 +196,121 @@ export async function aiQueueTick(): Promise<void> {
   }
 }
 
-async function callAccount(row: Waiting): Promise<string> {
+/** AI Productive Dial (user, 2026-12-22): for portfolios switched to it, ring a few borrowers per
+ *  team and let the AI talk to whoever picks up. Rules in productive-rules.ts. */
+async function productiveStep(): Promise<void> {
+  const { data: ports, error } = await db()
+    .from("ai_call_portfolios")
+    .select("portfolio_id, client_id, portfolios(team_id)")
+    .eq("productive", true)
+    .in("client_id", [...AI_PILOT_COMPANY_IDS]);
+  if (error || !ports?.length) return;
+  const teamOf = new Map<string, string>();
+  for (const p of ports as {
+    portfolio_id: string;
+    portfolios: { team_id: string | null } | null;
+  }[])
+    teamOf.set(p.portfolio_id, p.portfolios?.team_id ?? p.portfolio_id);
+  const ids = [...teamOf.keys()];
+
+  // Accounts being called now, with their AI call's state.
+  const { data: open } = await db()
+    .from("ai_call_queue")
+    .select("id, portfolio_id, started_at, ai_call_id, ai_calls(status, created_at, ledger_id)")
+    .eq("status", "calling")
+    .in("portfolio_id", ids);
+  const teams = new Map<string, TeamState>();
+  const team = (id: string) => {
+    let t = teams.get(id);
+    if (!t) {
+      t = { teamId: id, talking: 0, ringing: 0, lastStartedAt: null, hasWaiting: false };
+      teams.set(id, t);
+    }
+    return t;
+  };
+  for (const o of (open ?? []) as {
+    portfolio_id: string;
+    started_at: string | null;
+    ai_call_id: string | null;
+    ai_calls: { status: string; created_at: string; ledger_id: string | null } | null;
+  }[]) {
+    const t = team(teamOf.get(o.portfolio_id)!);
+    const c = o.ai_calls;
+    if (!c) {
+      if (o.started_at && Date.now() - Date.parse(o.started_at) < 60_000) t.ringing++;
+      continue;
+    }
+    if (c.status === "dialling") {
+      if (ringOver(c.created_at, Date.now())) {
+        // Nobody picked up: the calling service sends nothing for this, so close it ourselves.
+        if (c.ledger_id)
+          await updateLedgerIfOpen(c.ledger_id, {
+            ended_at: new Date().toISOString(),
+            status: "no_answer",
+          }).catch(() => undefined);
+        await recordAiCallResult(o.ai_call_id!, { status: "no_answer" }).catch((e: unknown) =>
+          console.warn(`[ai-queue] no-answer not saved: ${e instanceof Error ? e.message : e}`),
+        );
+      } else t.ringing++;
+    } else if (c.status === "requested" || c.status === "placed") t.talking++;
+  }
+  for (const [pid, tid] of teamOf) {
+    const t = team(tid);
+    const [{ data: w }, { data: last }] = await Promise.all([
+      db()
+        .from("ai_call_queue")
+        .select("id")
+        .eq("status", "waiting")
+        .eq("portfolio_id", pid)
+        .limit(1),
+      db()
+        .from("ai_call_queue")
+        .select("started_at")
+        .eq("portfolio_id", pid)
+        .not("started_at", "is", null)
+        .order("started_at", { ascending: false })
+        .limit(1),
+    ]);
+    if (w?.length) t.hasWaiting = true;
+    const at = (last as { started_at: string }[] | null)?.[0]?.started_at ?? null;
+    if (at && (!t.lastStartedAt || at > t.lastStartedAt)) t.lastStartedAt = at;
+  }
+
+  for (const tid of teamsToDial([...teams.values()])) {
+    const pids = [...teamOf].filter(([, t]) => t === tid).map(([p]) => p);
+    const { data } = await db()
+      .from("ai_call_queue")
+      .select("id, client_id, debtor_id, ai_call_id, started_at")
+      .eq("status", "waiting")
+      .in("portfolio_id", pids)
+      .order("created_at", { ascending: true })
+      .order("position", { ascending: true })
+      .limit(1);
+    const next = (data as Waiting[] | null)?.[0];
+    if (!next) continue;
+    // Agents first: never take the company's last free lines.
+    const { lines } = await channelsFor(
+      next.client_id,
+      await loadTelephonySettings(next.client_id),
+    );
+    if (lines <= LINES_KEPT_FOR_AGENTS) return;
+    const { data: claimed } = await db()
+      .from("ai_call_queue")
+      .update({ status: "calling", started_at: new Date().toISOString() })
+      .eq("id", next.id)
+      .eq("status", "waiting")
+      .select("id");
+    if (!claimed?.length) continue;
+    try {
+      const id = await callAccount(next, true);
+      await db().from("ai_call_queue").update({ ai_call_id: id }).eq("id", next.id);
+    } catch (e) {
+      await finish(next.id, "failed", e instanceof Error ? e.message : "The call was not placed.");
+    }
+  }
+}
+
+async function callAccount(row: Waiting, productive = false): Promise<string> {
   const { data: d } = await db()
     .from("debtors")
     .select(
@@ -242,6 +376,7 @@ async function callAccount(row: Waiting): Promise<string> {
     variables: aiCallVariables(input, today),
     debtorId: d.id,
     startedBy: "Call Queue",
+    productive,
   });
   return id;
 }

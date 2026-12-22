@@ -42,6 +42,8 @@ export interface PlaceAiCallInput {
   variables: Record<string, string>;
   debtorId?: string | null;
   startedBy: string;
+  /** AI Productive Dial: ring the borrower first, start the AI only once they pick up. */
+  productive?: boolean;
 }
 
 /** Checks the pilot list, pause, do-not-call and the 08:00–20:00 window, writes the ledger row,
@@ -50,8 +52,8 @@ export async function placeAiCall(
   input: PlaceAiCallInput,
 ): Promise<{ id: string; attemptId: string | null }> {
   const cfg = requireSarvamConfig();
-  const { assertBridgeFree } = await import("./bridge.server");
-  await assertBridgeFree();
+  const bridge = await import("./bridge.server");
+  if (!input.productive) await bridge.assertBridgeFree();
   const phone = normalisePhone(input.phone);
   const [dnc, paused, pilotNumbers] = await Promise.all([
     doNotCallSet(input.clientId, [phone]),
@@ -77,6 +79,7 @@ export async function placeAiCall(
       language: input.language,
       variables: input.variables,
       started_by: input.startedBy,
+      ...(input.productive ? { status: "dialling", dial_mode: "productive" } : {}),
     })
     .select("id")
     .single();
@@ -89,6 +92,34 @@ export async function placeAiCall(
   }
   const id = (row as { id: string }).id;
 
+  if (input.productive) {
+    try {
+      await bridge.productiveDial(id);
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      await db()
+        .from("ai_calls")
+        .update({
+          status: "error",
+          failure_reason: reason.slice(0, 500),
+          ended_at: new Date().toISOString(),
+        })
+        .eq("id", id);
+      throw e;
+    }
+    return { id, attemptId: null };
+  }
+  return askVendor(id, { phone, language: input.language, variables: input.variables });
+}
+
+/** Asks the AI service to make the call recorded as `id` (now, or once a Productive Dial borrower
+ *  picked up). */
+export async function askVendor(
+  id: string,
+  input: { phone: string; language: AiLanguage; variables: Record<string, string> },
+): Promise<{ id: string; attemptId: string | null }> {
+  const cfg = requireSarvamConfig();
+  const phone = input.phone;
   const req = outboundRequest(cfg, {
     aiCallId: id,
     phone,

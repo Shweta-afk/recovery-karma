@@ -16,7 +16,8 @@ import {
 } from "../telephony/guard.server";
 import { pausedServices } from "../service-pause.server";
 import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
-import { requireSarvamConfig } from "./sarvam.server";
+import { askVendor, requireSarvamConfig } from "./sarvam.server";
+import type { AiLanguage } from "./languages";
 import { aiNumbers } from "./test-people.server";
 import {
   BRIDGE_STALE_SECONDS,
@@ -189,6 +190,108 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   if (await hasEnded(call.id)) await dropLine(line, ledgerId, false);
 }
 
+/** AI Productive Dial: ring the borrower now, into the AI's own queue on its first line. The AI
+ *  call itself starts only when they pick up (bridgeAnswered). Same checks as any call. */
+export async function productiveDial(aiCallId: string): Promise<void> {
+  const cfg = readBridgeConfig(process.env);
+  const line = cfg?.lines[0];
+  if (!line) throw new Error("The AI line is not set up on the server.");
+  const { data } = await db().from("ai_calls").select(COLS).eq("id", aiCallId).maybeSingle();
+  const call = data as Row | null;
+  if (!call) throw new Error("The AI call's record is missing.");
+  const prov = getTelephonyProvider();
+  const pd = prov.predictive;
+  if (!pd) throw new Error("This calling service can't ring the borrower first.");
+  const [dnc, paused, pilotNumbers, portfolioId] = await Promise.all([
+    doNotCallSet(call.client_id, [call.phone]),
+    pausedServices(call.client_id),
+    aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
+    portfolioWithNumbers(call.debtor_id),
+    assertLineIsTheAis(line),
+  ]);
+  const refusal = aiCallRefusal({
+    clientId: call.client_id,
+    phone: call.phone,
+    pilotNumbers,
+    onDoNotCall: dnc.size > 0,
+    callingPaused: paused.has("calling"),
+    now: new Date(),
+  });
+  if (refusal) throw new Error(AI_REFUSAL_MESSAGE[refusal]);
+  const prepared = await prepareCall({
+    clientId: call.client_id,
+    provider: prov.name,
+    agent: { id: "", phone: "", extension: line.extension },
+    debtorPhone: call.phone,
+    refId: call.id,
+    debtorId: call.debtor_id,
+    kind: portfolioId ? "queue" : "manual",
+    portfolioId,
+    predictive: { queue: line.queue },
+  });
+  const ledgerId = prepared.ledgerId;
+  await db()
+    .from("ai_calls")
+    .update({ ledger_id: ledgerId || null, bridge_line: line.extension })
+    .eq("id", call.id);
+  await updateLedger(ledgerId, { provider_call_id: ledgerId });
+  try {
+    // Stays logged in between calls, like an agent on Productive Dial.
+    await pd.loginQueue(line.extension, line.queue);
+    await pd.startCall({
+      extension: line.extension,
+      queue: line.queue,
+      debtorNumber: call.phone,
+      requestId: ledgerId || call.id,
+      callerId: prepared.callerId,
+      callerPrefix: prepared.callerPrefix,
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    await updateLedgerIfOpen(ledgerId, {
+      ended_at: new Date().toISOString(),
+      status: "failed",
+      vendor_events: `start refused: ${reason}`.slice(0, 500),
+    });
+    throw err;
+  }
+}
+
+/** The gateway has a Productive Dial borrower on the line: start the AI call for them. Only a
+ *  borrower SamvadX is ringing right now is accepted, so nobody else hears an account's details. */
+export async function bridgeAnswered(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
+  if (!lineFor(cfg, e.line)) throw new Error(`Line ${e.line} is not one of the AI's lines.`);
+  const since = new Date(Date.now() - 3 * 60_000).toISOString();
+  const { data: claimed, error } = await db()
+    .from("ai_calls")
+    .update({
+      status: "requested",
+      bridge_id: e.bridgeId,
+      bridge_started_at: new Date().toISOString(),
+    })
+    .eq("phone", e.number)
+    .eq("status", "dialling")
+    .eq("dial_mode", "productive")
+    .gt("created_at", since)
+    .select("id, phone, language, variables, ledger_id");
+  if (error) throw new Error(error.message);
+  const rows = (claimed ?? []) as {
+    id: string;
+    phone: string;
+    language: AiLanguage;
+    variables: Record<string, string>;
+    ledger_id: string | null;
+  }[];
+  const call = rows[0];
+  if (!call) throw new Error("SamvadX is not ringing this number for the AI.");
+  if (call.ledger_id)
+    await updateLedgerIfOpen(call.ledger_id, {
+      status: "connected",
+      answered_at: new Date().toISOString(),
+    }).catch(() => undefined);
+  await askVendor(call.id, call);
+}
+
 export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
   // First "ended" only; the bridge repeats it when our answer gets lost.
   const { data, error } = await db()
@@ -197,13 +300,17 @@ export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<vo
     .eq("bridge_id", e.bridgeId)
     .eq("phone", e.number)
     .is("bridge_ended_at", null)
-    .select("ledger_id, bridge_line");
+    .select("ledger_id, bridge_line, dial_mode");
   if (error) throw new Error(error.message);
-  const row = (data as { ledger_id: string | null; bridge_line: string | null }[] | null)?.[0];
+  const row = (
+    data as
+      { ledger_id: string | null; bridge_line: string | null; dial_mode: string | null }[] | null
+  )?.[0];
   if (!row) return;
   // The line the call was dialled on, as recorded; else the one the bridge names.
   const line = lineFor(cfg, row.bridge_line ?? e.line);
-  if (line) await dropLine(line, row.ledger_id, e.joined);
+  // On Productive Dial the line stays in its queue: other borrowers are still ringing for it.
+  if (line) await dropLine(line, row.ledger_id, e.joined, row.dial_mode !== "productive");
 }
 
 /** The bridge has just restarted: every call it held is over, but their "ended" never came. Close
@@ -242,7 +349,12 @@ async function hasEnded(aiCallId: string): Promise<boolean> {
 }
 
 /** Stop the borrower's phone ringing (or end a call still up) and take the AI out of its queue. */
-async function dropLine(line: BridgeLine, ledgerId: string | null, joined: boolean): Promise<void> {
+async function dropLine(
+  line: BridgeLine,
+  ledgerId: string | null,
+  joined: boolean,
+  leave = true,
+): Promise<void> {
   const ledger = ledgerId ? await ledgerByProviderCallId(ledgerId).catch(() => null) : null;
   // A row closed with no vendor call id was closed by our own 45 s clean-up (openPredictiveCalls),
   // not by the provider: the phone may still be ringing.
@@ -261,7 +373,7 @@ async function dropLine(line: BridgeLine, ledgerId: string | null, joined: boole
       status: answered ? "completed" : "canceled",
     });
   }
-  await leaveQueue(line);
+  if (leave) await leaveQueue(line);
 }
 
 async function leaveQueue(line: BridgeLine): Promise<void> {

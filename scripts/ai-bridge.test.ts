@@ -78,6 +78,12 @@ describe("one AI call per line at a time", () => {
     expect(freeLines([row()], now, cfg)).toBe(1);
     expect(freeLines([row(), row({ id: "b" }), row({ id: "c" })], now, cfg)).toBe(0);
   });
+  test("a Productive Dial pick-up names the borrower and the line", () => {
+    const e = parseBridgeEvent(
+      new URLSearchParams("event=answered&number=9876543210&bridge_id=17.3&joined=0&line=8612"),
+    );
+    expect(e).toMatchObject({ event: "answered", number: "9876543210", line: "8612" });
+  });
   test("a restart ends the calls the bridge held, not one begun just now", () => {
     const held = row({ id: "h", bridge_id: "1.1", bridge_started_at: ago(40) });
     const fresh = row({ id: "f", bridge_id: "2.0", bridge_started_at: ago(2) });
