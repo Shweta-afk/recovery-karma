@@ -39,6 +39,9 @@ interface LiveCall {
   watchedUntil: number;
   ended: boolean;
   touched: number;
+  /** Barge (user, 2026-12-22): the manager's extension the gateway is to ring, until it asked. */
+  barge?: string;
+  bargeAsked?: boolean;
 }
 
 const g = globalThis as { __samvadxLiveAi?: Map<string, LiveCall> };
@@ -53,7 +56,23 @@ function tidy(): void {
   for (const [k, c] of calls) if (Date.now() - c.touched > KEEP_AFTER_MS) calls.delete(k);
 }
 
-export async function receiveSound(post: AudioPost, body: Buffer): Promise<void> {
+/** A manager asked to take the call over: the next sound the gateway sends is answered with their
+ *  extension, which it rings; on answer it joins them to the borrower and drops the AI. */
+export function requestBarge(
+  aiCallId: string,
+  clientId: string,
+  debtorId: string,
+  extension: string,
+): boolean {
+  const c = find(aiCallId);
+  if (!c || c.ended || c.clientId !== clientId || c.debtorId !== debtorId) return false;
+  c.barge = extension;
+  c.bargeAsked = false;
+  return true;
+}
+
+/** Stores a piece of sound. Returns the extension to ring when a manager asked to barge in. */
+export async function receiveSound(post: AudioPost, body: Buffer): Promise<string | null> {
   tidy();
   let c = calls.get(post.bridgeId);
   if (!c) {
@@ -91,7 +110,7 @@ export async function receiveSound(post: AudioPost, body: Buffer): Promise<void>
           .is("answered_at", null);
     }
   }
-  if (post.seq < c.nextSeq) return; // a repeat whose answer got lost
+  if (post.seq < c.nextSeq) return null; // a repeat whose answer got lost
   c.nextSeq = post.seq + 1;
   c.touched = Date.now();
   if (post.end) c.ended = true;
@@ -111,6 +130,12 @@ export async function receiveSound(post: AudioPost, body: Buffer): Promise<void>
     c.used += size;
   }
   void readWords(c);
+  const call = calls.get(post.bridgeId);
+  if (call?.barge && !call.bargeAsked) {
+    call.bargeAsked = true;
+    return call.barge;
+  }
+  return null;
 }
 
 async function transcribe(pcm: Buffer, language: string): Promise<string> {

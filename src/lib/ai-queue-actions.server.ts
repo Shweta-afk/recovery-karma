@@ -12,7 +12,7 @@ import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
 import { latestByBorrower, type AiResultCall, type AiResultRow } from "./ai-agent/results-queue";
 import { aiCallPhase, type AiCallPhase } from "./ai-agent/live-rules";
-import { hasLiveSound, watchCall, type LiveLine } from "./ai-agent/live.server";
+import { hasLiveSound, requestBarge, watchCall, type LiveLine } from "./ai-agent/live.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -294,6 +294,32 @@ export const watchAiCall = createServerFn({ method: "POST" })
       return watchCall(data.callId, caller.clientId, data.debtorId, data.from);
     },
   );
+
+/** Barge in (user, 2026-12-22): rings the manager's own phone; when they answer they are joined to
+ *  the borrower and the AI leaves the call. */
+export const bargeAiCall = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, callId: idSchema, debtorId: idSchema }).parse(d),
+  )
+  .handler(async ({ data }): Promise<{ extension: string }> => {
+    const caller = await verifyCaller(data.accessToken);
+    if (!caller || (caller.role !== "manager" && caller.role !== "admin"))
+      throw new Error("Only managers and admins can barge in on AI calls.");
+    if (!(await canOpen(data.accessToken, caller.authUserId, data.debtorId)))
+      throw new Error("You can't open this borrower.");
+    const { data: me } = await db()
+      .from("agents")
+      .select("agent_extension")
+      .eq("id", caller.agentId)
+      .maybeSingle();
+    const extension = (me as { agent_extension: string | null } | null)?.agent_extension ?? "";
+    if (!/^\d{3,6}$/.test(extension))
+      throw new Error("You need a calling extension on SamvadX to barge in.");
+    if (!requestBarge(data.callId, caller.clientId, data.debtorId, extension))
+      throw new Error("This AI call has already ended.");
+    console.info(`[ai-live] barge on ${data.callId} by ${caller.agentId}`);
+    return { extension };
+  });
 
 /** Hands accounts to the AI, in the order given. Returns how many were added. */
 export const addToAiQueue = createServerFn({ method: "POST" })

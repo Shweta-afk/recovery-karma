@@ -29,8 +29,8 @@ export async function handleAiAudio(request: Request): Promise<Response> {
   if (!post) return json({ ok: false, error: "bad request" }, 400);
   try {
     const { receiveSound } = await import("./live.server");
-    await receiveSound(post, body);
-    return json({ ok: true });
+    const barge = await receiveSound(post, body);
+    return json(barge ? { ok: true, barge } : { ok: true });
   } catch (e) {
     console.warn(`[ai-live] ${e instanceof Error ? e.message : String(e)}`);
     return json({ ok: false }, 404);

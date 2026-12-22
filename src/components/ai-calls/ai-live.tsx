@@ -11,14 +11,19 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { BotMessageSquare, FileText, Headphones, Square, X } from "lucide-react";
+import { BotMessageSquare, FileText, Headphones, PhoneIncoming, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { aiResultLabel } from "@/components/ai-calls/ai-words";
 import { DebtorProfile } from "@/components/debtor-profile";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { getAccessToken } from "@/lib/access-token";
-import { watchAiCall, type AiLiveCall, type AiQueueItem } from "@/lib/ai-queue-actions.server";
+import {
+  bargeAiCall,
+  watchAiCall,
+  type AiLiveCall,
+  type AiQueueItem,
+} from "@/lib/ai-queue-actions.server";
 import { useAiQueueState, type AiQueue } from "@/lib/ai-queue-state";
 import { countAiDay } from "@/lib/ai-agent/live-rules";
 import { fetchDebtorRows, type ListedDebtor } from "@/lib/debtor-page-store";
@@ -321,6 +326,23 @@ function LiveWindow({
 
   const callId = live ? call.callId : "";
   const debtorId = live ? call.debtorId : "";
+  // Barge (user, 2026-12-22): the manager's own phone rings; answering joins them to the borrower
+  // and the AI leaves.
+  const [barging, setBarging] = useState("");
+  const barge = async () => {
+    if (!callId || barging === callId) return;
+    setBarging(callId);
+    try {
+      const accessToken = await getAccessToken();
+      await bargeAiCall({ data: { accessToken, callId, debtorId } });
+      toast.success("Your phone is ringing", {
+        description: "Answer it to take over. The AI leaves the call when you are on.",
+      });
+    } catch (e) {
+      setBarging("");
+      toast.error(e instanceof Error ? e.message : "Could not barge in.");
+    }
+  };
   useEffect(() => {
     if (!callId) return;
     let gone = false;
@@ -460,6 +482,18 @@ function LiveWindow({
         ) : (
           <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={onListen}>
             <Headphones className="h-3.5 w-3.5" /> Listen
+          </Button>
+        )}
+        {live && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-8 gap-1.5 text-xs"
+            disabled={barging === callId}
+            onClick={() => void barge()}
+          >
+            <PhoneIncoming className="h-3.5 w-3.5" />
+            {barging === callId ? "Ringing your phone…" : "Barge in"}
           </Button>
         )}
         {shown && (
