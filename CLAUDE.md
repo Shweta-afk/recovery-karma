@@ -1626,6 +1626,16 @@ the data is cross-company and only the service role may read it.
   no login history. **Billing** holds seat limits, the company's **price list**, its invoices
   (setup + monthly forms prefilled from the price list, top-ups to invoice, and each invoice's
   payments/credit notes) and its Insights wallet history — see "Billing" below.
+- **Revenue has its own password (user, 2026-12-22)**: being a superadmin is not enough.
+  `getRevenueReport` refuses (`REVENUE_LOCKED`) without an unlock token from `unlockRevenue`
+  (`revenue-lock.server.ts`; check in `revenue-unlock-check.server.ts`, kept out of the browser
+  bundle). Password = salted scrypt hash in server-only `superadmin_page_locks`
+  (`migrations/20261222_revenue_password.sql`, live; no row = nobody can open it). Unlock lasts 2 h,
+  this tab only (sessionStorage), is tied to the superadmin, and is signed with the hash, so
+  changing the password (page button, needs the current one) ends every unlock. 5 tries / 10 min;
+  opens, failures and changes go to the superadmin activity log. Forgotten password = reset by
+  SQL with a new hash (`hashPassword`, `page-lock-crypto.server.ts`, tested in
+  `scripts/revenue-lock.test.ts`). The Invoices page still shows invoices and payments without it.
 - **Revenue** (`superadmin.revenue.tsx`; pure logic `src/lib/revenue-report.ts`, tested in
   `scripts/superadmin-reports.test.ts`) reads `invoices`, `invoice_payments` and `credit_notes`:
   billed (issued in range, not cancelled), credit notes (issued in range) and net billed;

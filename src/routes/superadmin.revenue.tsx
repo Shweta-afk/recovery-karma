@@ -15,6 +15,17 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { changeRevenuePassword, unlockRevenue } from "@/lib/revenue-lock.server";
+import { isRevenueLocked, readRevenueUnlock, saveRevenueUnlock } from "@/lib/revenue-lock";
 import { getAccessToken } from "@/lib/access-token";
 import { getRevenueReport, type RevenueReportResponse } from "@/lib/revenue-report.server";
 import { AGEING_BUCKETS, type RevenueReport } from "@/lib/revenue-report";
@@ -62,7 +73,11 @@ const monthLabel = (m: string) =>
 /** A company at or above this share of a seat cap is an upsell conversation. */
 const SEAT_UPSELL_RATIO = 0.9;
 
-function useRevenue(range: { from: string; to: string }) {
+function useRevenue(
+  range: { from: string; to: string },
+  revenueToken: string,
+  onLocked: () => void,
+) {
   const [res, setRes] = useState<RevenueReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
@@ -72,17 +87,26 @@ function useRevenue(range: { from: string; to: string }) {
     try {
       const accessToken = await getAccessToken();
       const r = await getRevenueReport({
-        data: { accessToken, from: range.from || undefined, to: range.to || undefined },
+        data: {
+          accessToken,
+          revenueToken,
+          from: range.from || undefined,
+          to: range.to || undefined,
+        },
       });
       if (id === requestId.current) setRes(r);
     } catch (e) {
+      if (isRevenueLocked(e)) {
+        onLocked();
+        return;
+      }
       if (id === requestId.current) {
         toast.error(e instanceof Error ? e.message : "Could not load revenue");
       }
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, [range]);
+  }, [range, revenueToken, onLocked]);
   useEffect(() => {
     load();
   }, [load]);
@@ -91,9 +115,194 @@ function useRevenue(range: { from: string; to: string }) {
 
 import { ListSearch, useListSearch } from "@/components/superadmin/list-search";
 
+// Revenue is behind its own password (user, 2026-12-22): nothing on this page loads until the
+// server accepts it. The server refuses the revenue figures without the unlock, whatever the browser does.
 function SuperadminRevenuePage() {
+  const [token, setToken] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : readRevenueUnlock(),
+  );
+  const lock = useCallback(() => {
+    saveRevenueUnlock(null);
+    setToken(null);
+  }, []);
+  // Ends the unlock in this tab when it expires, even if the page stays open.
+  useEffect(() => {
+    if (!token) return;
+    const t = setInterval(() => {
+      if (!readRevenueUnlock()) lock();
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [token, lock]);
+  if (!token) {
+    return (
+      <RevenueLockScreen
+        onUnlocked={(u) => {
+          saveRevenueUnlock(u);
+          setToken(u.token);
+        }}
+      />
+    );
+  }
+  return (
+    <RevenueContent
+      token={token}
+      onLock={lock}
+      onRelocked={(u) => {
+        saveRevenueUnlock(u);
+        setToken(u.token);
+      }}
+    />
+  );
+}
+
+function RevenueLockScreen({
+  onUnlocked,
+}: {
+  onUnlocked: (u: { token: string; expiresAt: number }) => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="mx-auto mt-16 max-w-sm">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-lg">
+            <Lock className="h-4 w-4" /> Revenue is password-protected
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form
+            className="space-y-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!password) return;
+              setBusy(true);
+              setError(null);
+              try {
+                const accessToken = await getAccessToken();
+                const u = await unlockRevenue({ data: { accessToken, password } });
+                setPassword("");
+                onUnlocked(u);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Could not unlock");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <p className="text-sm text-muted-foreground">
+              Enter the Revenue password. It stays open in this tab for 2 hours.
+            </p>
+            <Input
+              type="password"
+              autoFocus
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+            />
+            {error && <p className="text-sm text-destructive">{error}</p>}
+            <Button type="submit" className="w-full" disabled={busy || !password}>
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Open Revenue
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ChangeRevenuePasswordDialog({
+  open,
+  onOpenChange,
+  onChanged,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  onChanged: (u: { token: string; expiresAt: number }) => void;
+}) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const mismatch = again.length > 0 && next !== again;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Change the Revenue password</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Input
+            type="password"
+            placeholder="Current password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+          <Input
+            type="password"
+            placeholder="New password (at least 10 characters)"
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+          />
+          <Input
+            type="password"
+            placeholder="New password again"
+            autoComplete="new-password"
+            value={again}
+            onChange={(e) => setAgain(e.target.value)}
+          />
+          {mismatch && <p className="text-sm text-destructive">The new passwords don't match.</p>}
+          <p className="text-xs text-muted-foreground">
+            Everyone who has Revenue open is locked out and needs the new password.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button
+            disabled={busy || !current || next.length < 10 || next !== again}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const accessToken = await getAccessToken();
+                const u = await changeRevenuePassword({ data: { accessToken, current, next } });
+                toast.success("Revenue password changed");
+                setCurrent("");
+                setNext("");
+                setAgain("");
+                onOpenChange(false);
+                onChanged(u);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not change the password");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Change password
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RevenueContent({
+  token,
+  onLock,
+  onRelocked,
+}: {
+  token: string;
+  onLock: () => void;
+  onRelocked: (u: { token: string; expiresAt: number }) => void;
+}) {
+  const [changing, setChanging] = useState(false);
   const { range, setRange, report: usage, loading: usageLoading } = usePlatformUsage();
-  const { res, loading } = useRevenue(range);
+  const { res, loading } = useRevenue(range, token, onLock);
   const revenue = res?.available ? res.report : null;
   const bounded = boundedRange(range);
 
@@ -376,8 +585,19 @@ function SuperadminRevenuePage() {
         <div className="flex flex-wrap items-center gap-2">
           <SuperadminDateFilter value={range} onChange={setRange} />
           <ExcelButton disabled={!res || !usage} onExport={exportAll} />
+          <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+            Change password
+          </Button>
+          <Button variant="outline" size="sm" onClick={onLock}>
+            <Lock className="mr-1 h-3.5 w-3.5" /> Lock
+          </Button>
         </div>
       </div>
+      <ChangeRevenuePasswordDialog
+        open={changing}
+        onOpenChange={setChanging}
+        onChanged={onRelocked}
+      />
 
       <PageGuide page="revenue" />
 
