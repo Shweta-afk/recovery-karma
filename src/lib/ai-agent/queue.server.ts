@@ -168,10 +168,11 @@ export async function aiQueueTick(): Promise<void> {
     })
     .eq("status", "waiting")
     .lt("created_at", new Date(Date.now() - AI_QUEUE_KEEP_DAYS * 86_400_000).toISOString());
-  await productiveStep();
-  // The ordinary flow stays one account at a time on the AI's line (2026-12-22): only Productive
-  // Dial runs several at once.
-  if (await ordinaryCalling()) return;
+  // Both flows share the AI's line and queue, so they take turns: Productive Dial dials nobody new
+  // while an ordinary call is on, and the ordinary flow (one account at a time) waits while any
+  // Productive Dial borrower is ringing or talking.
+  const ordinary = await ordinaryCalling();
+  if ((await productiveStep(!ordinary)) || ordinary) return;
   const next = await nextWaiting();
   if (!next) return;
 
@@ -198,13 +199,13 @@ export async function aiQueueTick(): Promise<void> {
 
 /** AI Productive Dial (user, 2026-12-22): for portfolios switched to it, ring a few borrowers per
  *  team and let the AI talk to whoever picks up. Rules in productive-rules.ts. */
-async function productiveStep(): Promise<void> {
+async function productiveStep(mayDial: boolean): Promise<boolean> {
   const { data: ports, error } = await db()
     .from("ai_call_portfolios")
     .select("portfolio_id, client_id, portfolios(team_id)")
     .eq("productive", true)
     .in("client_id", [...AI_PILOT_COMPANY_IDS]);
-  if (error || !ports?.length) return;
+  if (error || !ports?.length) return false;
   const teamOf = new Map<string, string>();
   for (const p of ports as {
     portfolio_id: string;
@@ -276,6 +277,9 @@ async function productiveStep(): Promise<void> {
     if (at && (!t.lastStartedAt || at > t.lastStartedAt)) t.lastStartedAt = at;
   }
 
+  const busy = [...teams.values()].some((t) => t.talking + t.ringing > 0);
+  if (!mayDial) return busy;
+  let started = false;
   for (const tid of teamsToDial([...teams.values()])) {
     const pids = [...teamOf].filter(([, t]) => t === tid).map(([p]) => p);
     const { data } = await db()
@@ -293,7 +297,7 @@ async function productiveStep(): Promise<void> {
       next.client_id,
       await loadTelephonySettings(next.client_id),
     );
-    if (lines <= LINES_KEPT_FOR_AGENTS) return;
+    if (lines <= LINES_KEPT_FOR_AGENTS) return true;
     const { data: claimed } = await db()
       .from("ai_call_queue")
       .update({ status: "calling", started_at: new Date().toISOString() })
@@ -306,8 +310,11 @@ async function productiveStep(): Promise<void> {
       await db().from("ai_call_queue").update({ ai_call_id: id }).eq("id", next.id);
     } catch (e) {
       await finish(next.id, "failed", e instanceof Error ? e.message : "The call was not placed.");
+      continue;
     }
+    started = true;
   }
+  return busy || started;
 }
 
 async function callAccount(row: Waiting, productive = false): Promise<string> {
