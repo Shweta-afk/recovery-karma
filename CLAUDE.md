@@ -835,6 +835,9 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   before that, a restart mid-call held a line 10 min and accounts were marked AI no-answer unrung.
   **Agents first:** the AI starts a call only while more than `LINES_KEPT_FOR_AGENTS` (4) of the
   company's lines are free (`channelsFor`, queue.server.ts).
+  **Still one AI call at a time** (trigger `ai_queue_one_calling_guard`, 2026-12-22): dropping the
+  old index while Railway listed 4 lines and the gateway had only 8612 sent 11 accounts out unrung
+  ("busy"; undone). Drop the trigger only when Railway's `AI_BRIDGE_LINES` = the lines registered.
 - **Two AI queues + borrower History (user, 2026-12-22).** Manager → Call Queue → AI Queue has a
   switch: **Queue** (the Call Queue screen, by the agents' dispositions) and **AI results** (every
   account the AI has called in that portfolio, by the AI's own result on its LATEST AI call — filters
