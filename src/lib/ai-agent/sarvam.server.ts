@@ -107,7 +107,15 @@ export async function placeAiCall(
         .eq("id", id);
       throw e;
     }
-    return { id, attemptId: null };
+    // The AI's call is asked for now, while the borrower's phone rings: the gateway holds it
+    // unanswered and joins the borrower the instant they pick up, so they hear the AI at once
+    // (2026-12-22: asking only after the pick-up left 3-6 s of silence and most hung up).
+    await db()
+      .from("ai_calls")
+      .update({ status: "requested" })
+      .eq("id", id)
+      .eq("status", "dialling");
+    return askVendor(id, { phone, language: input.language, variables: input.variables });
   }
   return askVendor(id, { phone, language: input.language, variables: input.variables });
 }

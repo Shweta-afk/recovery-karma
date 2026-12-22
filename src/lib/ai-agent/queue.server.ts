@@ -217,7 +217,9 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
   // Accounts being called now, with their AI call's state.
   const { data: open } = await db()
     .from("ai_call_queue")
-    .select("id, portfolio_id, started_at, ai_call_id, ai_calls(status, created_at, ledger_id)")
+    .select(
+      "id, portfolio_id, started_at, ai_call_id, ai_calls(status, created_at, ledger_id, bridge_started_at)",
+    )
     .eq("status", "calling")
     .in("portfolio_id", ids);
   const teams = new Map<string, TeamState>();
@@ -233,7 +235,12 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
     portfolio_id: string;
     started_at: string | null;
     ai_call_id: string | null;
-    ai_calls: { status: string; created_at: string; ledger_id: string | null } | null;
+    ai_calls: {
+      status: string;
+      created_at: string;
+      ledger_id: string | null;
+      bridge_started_at: string | null;
+    } | null;
   }[]) {
     const t = team(teamOf.get(o.portfolio_id)!);
     const c = o.ai_calls;
@@ -241,7 +248,8 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
       if (o.started_at && Date.now() - Date.parse(o.started_at) < 60_000) t.ringing++;
       continue;
     }
-    if (c.status === "dialling") {
+    const open = c.status === "dialling" || c.status === "requested" || c.status === "placed";
+    if (open && !c.bridge_started_at) {
       if (ringOver(c.created_at, Date.now())) {
         // Nobody picked up: the calling service sends nothing for this, so close it ourselves.
         if (c.ledger_id)
@@ -253,7 +261,7 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
           console.warn(`[ai-queue] no-answer not saved: ${e instanceof Error ? e.message : e}`),
         );
       } else t.ringing++;
-    } else if (c.status === "requested" || c.status === "placed") t.talking++;
+    } else if (open) t.talking++;
   }
   for (const [pid, tid] of teamOf) {
     const t = team(tid);

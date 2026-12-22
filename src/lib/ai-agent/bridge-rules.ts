@@ -44,7 +44,7 @@ export function lineFor(cfg: BridgeConfig, extension: string | null): BridgeLine
 
 export type BridgeEvent = {
   /** "restarted": the bridge has just started, so every call it held is over (2026-12-22). */
-  event: "dial" | "answered" | "ended" | "restarted";
+  event: "dial" | "waiting" | "answered" | "ended" | "restarted";
   number: string;
   bridgeId: string;
   /** "ended" only: the borrower and the AI were actually connected. */
@@ -58,7 +58,8 @@ export function parseBridgeEvent(form: URLSearchParams): BridgeEvent | null {
   if (event === "restarted") return { event, number: "", bridgeId: "", joined: false, line: null };
   const number = form.get("number") ?? "";
   const bridgeId = form.get("bridge_id") ?? "";
-  if (event !== "dial" && event !== "ended" && event !== "answered") return null;
+  if (event !== "dial" && event !== "ended" && event !== "answered" && event !== "waiting")
+    return null;
   if (!/^[6-9]\d{9}$/.test(number) || !/^[0-9.]{1,40}$/.test(bridgeId)) return null;
   const line = form.get("line") || null;
   if (line !== null && !/^\d{3,6}$/.test(line)) return null;

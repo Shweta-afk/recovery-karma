@@ -41,8 +41,12 @@ const db = () => getSupabaseAdmin() as any;
 const DIAL_DEADLINE_MS = 14_000;
 
 const COLS =
-  "id, phone, status, created_at, bridge_id, bridge_started_at, bridge_ended_at, bridge_line, client_id, debtor_id";
-type Row = BridgeCallRow & { client_id: string; debtor_id: string | null };
+  "id, phone, status, created_at, bridge_id, bridge_started_at, bridge_ended_at, bridge_line, client_id, debtor_id, dial_mode";
+type Row = BridgeCallRow & {
+  client_id: string;
+  debtor_id: string | null;
+  dial_mode?: string | null;
+};
 
 async function recentCalls(): Promise<Row[]> {
   const since = new Date(Date.now() - 2 * BRIDGE_STALE_SECONDS * 1000).toISOString();
@@ -123,7 +127,12 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   const rows = await recentCalls();
   if (bridgeBusy(rows, began, line, cfg.lines[0]))
     throw new Error(`AI line ${line.extension} is on a call or has just ended one.`);
-  const call = matchAiCall(rows, e.number, began) as Row | null;
+  // A Productive Dial call is never dialled from here: its borrower is already ringing.
+  const call = matchAiCall(
+    rows.filter((r) => r.dial_mode !== "productive"),
+    e.number,
+    began,
+  ) as Row | null;
   if (!call) throw new Error("SamvadX did not start an AI call to this number.");
 
   // Claimed once: a repeated request can't dial the borrower twice.
@@ -296,38 +305,65 @@ export async function productiveDial(aiCallId: string): Promise<void> {
 
 /** The gateway has a Productive Dial borrower on the line: start the AI call for them. Only a
  *  borrower SamvadX is ringing right now is accepted, so nobody else hears an account's details. */
+type ProductiveRow = {
+  id: string;
+  phone: string;
+  status: string;
+  language: AiLanguage;
+  variables: Record<string, string>;
+  ledger_id: string | null;
+};
+
+/** The Productive Dial call SamvadX is ringing this number for, not yet picked up. */
+async function ringingFor(number: string): Promise<ProductiveRow | null> {
+  const { data, error } = await db()
+    .from("ai_calls")
+    .select("id, phone, status, language, variables, ledger_id")
+    .eq("phone", number)
+    .eq("dial_mode", "productive")
+    .is("bridge_id", null)
+    .in("status", ["dialling", "requested", "placed"])
+    .gt("created_at", new Date(Date.now() - 3 * 60_000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as ProductiveRow[])[0] ?? null;
+}
+
+/** The AI service's call for a Productive Dial borrower reached the gateway before they picked
+ *  up: the gateway holds it unanswered while this says yes. */
+export async function bridgeWaiting(e: BridgeEvent): Promise<void> {
+  const call = await ringingFor(e.number);
+  if (!call || call.status === "dialling")
+    throw new Error("SamvadX is not ringing this number for the AI.");
+}
+
+/** The gateway has a Productive Dial borrower on the line. The AI's call was asked for when they
+ *  started ringing; only if that failed is it asked for now. Only a borrower SamvadX is ringing
+ *  right now is accepted, so nobody else hears an account's details. */
 export async function bridgeAnswered(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
   if (!lineFor(cfg, e.line) && !PRODUCTIVE_EXTRA_EXTENSIONS.includes(e.line ?? ""))
     throw new Error(`Line ${e.line} is not one of the AI's lines.`);
-  const since = new Date(Date.now() - 3 * 60_000).toISOString();
+  const call = await ringingFor(e.number);
+  if (!call) throw new Error("SamvadX is not ringing this number for the AI.");
   const { data: claimed, error } = await db()
     .from("ai_calls")
     .update({
-      status: "requested",
       bridge_id: e.bridgeId,
       bridge_started_at: new Date().toISOString(),
+      ...(call.status === "dialling" ? { status: "requested" } : {}),
     })
-    .eq("phone", e.number)
-    .eq("status", "dialling")
-    .eq("dial_mode", "productive")
-    .gt("created_at", since)
-    .select("id, phone, language, variables, ledger_id");
+    .eq("id", call.id)
+    .is("bridge_id", null)
+    .select("id");
   if (error) throw new Error(error.message);
-  const rows = (claimed ?? []) as {
-    id: string;
-    phone: string;
-    language: AiLanguage;
-    variables: Record<string, string>;
-    ledger_id: string | null;
-  }[];
-  const call = rows[0];
-  if (!call) throw new Error("SamvadX is not ringing this number for the AI.");
+  if (!claimed?.length) throw new Error("This pick-up is already joined.");
   if (call.ledger_id)
     await updateLedgerIfOpen(call.ledger_id, {
       status: "connected",
       answered_at: new Date().toISOString(),
     }).catch(() => undefined);
-  await askVendor(call.id, call);
+  if (call.status === "dialling") await askVendor(call.id, call);
 }
 
 export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
