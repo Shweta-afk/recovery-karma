@@ -777,8 +777,8 @@ are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, live 2
 to `erase_company_data`). Agent instructions and the vendor console setup are in
 `docs/AI_AGENT_INSTRUCTIONS.md`.
 
-- **AI calling per company (user, 2026-12-23; `migrations/20261224_ai_calling_per_company.sql`, NOT LIVE
-  until applied, and it must be applied BEFORE the code is deployed: without the table AI is off for
+- **AI calling per company (user, 2026-12-23; `migrations/20261224_ai_calling_per_company.sql`,
+  live 2026-12-23; without the table AI is off for
   everyone).** Server-only `client_ai_settings`, one row per company, off unless a row says on; it
   replaced the company list in the code (`pilot.ts`). Read through `ai-agent/settings.server.ts` (10 s
   cache), rules pure in `ai-agent/settings.ts` (tested in `scripts/ai-company-settings.test.ts`).
