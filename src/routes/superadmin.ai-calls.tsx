@@ -15,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AiCompaniesCard } from "@/components/superadmin/ai-companies-card";
 import { getAccessToken } from "@/lib/access-token";
 import { errorText } from "@/lib/app-error";
 import { AI_LANGUAGES, AI_LANGUAGE_CODES, type AiLanguage } from "@/lib/ai-agent/languages";
@@ -27,7 +28,7 @@ import {
 // Pilot page (2026-12-07): place AI test calls to the pilot numbers and read what came back.
 // Superadmin only. See docs/AI_AGENT_INSTRUCTIONS.md.
 export const Route = createFileRoute("/superadmin/ai-calls")({
-  head: () => ({ meta: [{ title: "AI Calls · SamvadX Platform" }] }),
+  head: () => ({ meta: [{ title: "AI Calling · SamvadX Platform" }] }),
   component: AiCallsPage,
 });
 
@@ -126,11 +127,11 @@ function AiCallsPage() {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <Bot className="h-6 w-6" /> AI Calls <Badge variant="secondary">Pilot</Badge>
+            <Bot className="h-6 w-6" /> AI Calling
           </h1>
           <p className="text-sm text-muted-foreground">
-            Test calls from the AI collections agent. During the pilot, calls go only to the pilot
-            numbers set on the server, between 08:00 and 20:00 IST. Companies don't see this page.
+            Which companies have the AI agent and how much of it, test calls to our own phones, and
+            the latest AI calls. Companies don&apos;t see this page.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
@@ -152,6 +153,8 @@ function AiCallsPage() {
           </CardContent>
         </Card>
       )}
+
+      <AiCompaniesCard />
 
       <Card>
         <CardHeader>

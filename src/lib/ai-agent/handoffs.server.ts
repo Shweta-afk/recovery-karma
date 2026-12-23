@@ -65,8 +65,8 @@ export async function remindAgent(
       kind: "callback",
       amount: null,
       due_date: date,
-      due_time: time,
-      message: `Callback due — ${borrower} on ${date} at ${time} (agreed with the AI)`,
+      due_time: time ?? null,
+      message: `Callback due — ${borrower} on ${date}${time ? ` at ${time}` : ""} (agreed with the AI)`,
     });
   if (!rows.length) return;
   const { error } = await db().from("reminders").upsert(rows, { onConflict: "id" });
@@ -263,7 +263,7 @@ export async function openHandoff(
     await tellManagers(
       call,
       "AI Calls",
-      `${d.name}: ${HANDOFF_TEXT[reason].toLowerCase()} on an AI call. Choose an agent in AI Calls.`,
+      `${d.name}, from an AI call: ${HANDOFF_TEXT[reason]}. Choose an agent in Call Queue, AI Queue.`,
     );
 }
 
@@ -321,7 +321,7 @@ export async function giveToAgent(
       h.client_id,
       [agentId],
       "AI Calls",
-      `${d[0].name} (${d[0].loan_reference ?? "no loan ID"}) is now your account. ${HANDOFF_TEXT[h.reason as HandoffReason]} on an AI call.${when} Open the borrower's AI tab to read the conversation first.`,
+      `${d[0].name} (${d[0].loan_reference ?? "no loan ID"}) is now your account. From an AI call: ${HANDOFF_TEXT[h.reason as HandoffReason]}.${when} Open the borrower's AI tab to read the conversation first.`,
     );
   } catch (e) {
     console.warn("[ai-handoff] account given, agent not reminded:", e);

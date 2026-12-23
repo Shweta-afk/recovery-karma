@@ -3,6 +3,7 @@
 // Tested in scripts/ai-call-queue.test.ts.
 
 import { createHash } from "node:crypto";
+import { TOO_ILL } from "./history";
 import { AI_LANGUAGES, type AiLanguage } from "./languages";
 export { AI_QUEUE_MAX, AI_QUEUE_KEEP_DAYS } from "./live-rules";
 import type { AiCallVariablesInput, AiOutcome, SarvamCallStatus } from "./sarvam-rules";
@@ -104,6 +105,7 @@ export interface AiCallLog {
     | "dispute"
     | "refused"
     | "wrong_number"
+    | "deceased"
     | "no_answer"
     | "voicemail";
   reason: string | null;
@@ -140,10 +142,17 @@ export function callLogFor(status: SarvamCallStatus, o: AiOutcome): AiCallLog | 
     outcome: "callback",
     reason,
     callbackDate: date,
-    callbackTime: time,
+    callbackTime: time ?? null,
   });
   if (status === "busy") return { ...log, reason: "Busy" };
   if (status === "no_answer") return { ...log, reason: "Ringing" };
+  if (o.outcome === "deceased")
+    return {
+      ...log,
+      outcome: "deceased",
+      notes: `AI call. Told the borrower has died: please check. ${said.join(" ")}`.trim(),
+    };
+  if (o.aiOutcome === "medical") return callBack(TOO_ILL);
   if (o.aiOutcome === "voicemail") return { ...log, outcome: "voicemail" };
   if (o.aiOutcome === "wrong_number") return { ...log, outcome: "wrong_number" };
   if (o.aiOutcome === "not_borrower") return callBack("Third Party Call Back");
@@ -201,4 +210,18 @@ export function callState(c: RunningCall, now: number): "going" | "over" | "lost
   if (c.bridge_ended_at) return mins(c.bridge_ended_at) > 3 ? "lost" : "going";
   if (!c.bridge_started_at) return mins(c.created_at) > 4 ? "lost" : "going";
   return mins(c.created_at) > 15 ? "lost" : "going";
+}
+
+/** Teams take turns on the AI lines (user, 2026-12-22): of the portfolios with accounts waiting,
+ *  the one whose last AI call started longest ago goes next (never started = first). Ties keep the
+ *  given order. */
+export function nextPortfolioTurn(
+  waiting: { portfolioId: string; lastStartedAt: string | null }[],
+): string | null {
+  let best: { portfolioId: string; at: number } | null = null;
+  for (const w of waiting) {
+    const at = w.lastStartedAt ? Date.parse(w.lastStartedAt) : -Infinity;
+    if (!best || at < best.at) best = { portfolioId: w.portfolioId, at };
+  }
+  return best?.portfolioId ?? null;
 }

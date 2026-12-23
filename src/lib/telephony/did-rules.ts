@@ -20,6 +20,8 @@ export interface DidRow {
   rotation?: boolean;
   /** IST day ("YYYY-MM-DD") it was last the company's fresh number. */
   rotation_active_on?: string | null;
+  /** Kept for AI calls alone (20261223_ai_only_numbers.sql). */
+  ai_only?: boolean;
 }
 
 /** Last 10 digits, so 0-, 91- and +91-prefixed forms of one number are the same number. Returns
@@ -136,11 +138,13 @@ export function pickRotationNumber(args: {
 }
 
 /** Which kind of call is asking for a number. "manual" = the Manual Dial dock; "queue" = any call
- *  on a portfolio's account from the Call Queue (click-to-call, Progressive, Productive Dial). */
-export type CallKind = "manual" | "queue";
+ *  on a portfolio's account from the Call Queue (click-to-call, Progressive, Productive Dial);
+ *  "ai" = any call the AI makes. */
+export type CallKind = "manual" | "queue" | "ai";
 
 export type NumberRefusal =
   | "no_manual_numbers"
+  | "no_ai_numbers"
   | "no_portfolio"
   | "no_portfolio_numbers"
   | "no_prefix"
@@ -159,6 +163,8 @@ export type DidPick =
  *  - Manual Dial uses only the numbers the admin marked Manual. Call Queue calls use only the
  *    numbers the manager picked for that portfolio, and never a Manual one. Nothing picked →
  *    refused, so a portfolio never dials on a number nobody chose.
+ *  - AI calls use only the numbers kept for the AI, and nobody else ever uses those (user,
+ *    2026-12-23). For the AI the daily cap is a stop, not a warning.
  *  - With SkyCRM a number must have its prefix: the prefix is what makes the borrower see it.
  *  - Rotates: the least-used allowed number today, under its daily cap and not resting. A
  *    Manual Dial caller may ask for one of the manual numbers; anything else is ignored.
@@ -190,12 +196,15 @@ export function pickCallerNumber(args: {
       if (fresh && (!args.requirePrefix || fresh.prefix))
         return { ok: true, did: fresh, reason: "requested" };
     }
-    allowed = owned.filter((d) => d.manual && !d.rotation);
+    allowed = owned.filter((d) => d.manual && !d.rotation && !d.ai_only);
     if (!allowed.length) return { ok: false, reason: "no_manual_numbers" };
+  } else if (args.kind === "ai") {
+    allowed = owned.filter((d) => d.ai_only);
+    if (!allowed.length) return { ok: false, reason: "no_ai_numbers" };
   } else {
     if (!args.portfolioId) return { ok: false, reason: "no_portfolio" };
     const chosen = args.portfolioNumberIds ?? new Set<string>();
-    allowed = owned.filter((d) => !d.manual && !d.rotation && chosen.has(d.id));
+    allowed = owned.filter((d) => !d.manual && !d.rotation && !d.ai_only && chosen.has(d.id));
     if (!allowed.length) return { ok: false, reason: "no_portfolio_numbers" };
   }
   if (args.requirePrefix) {
@@ -214,6 +223,7 @@ export function pickCallerNumber(args: {
     if (asked) return { ok: true, did: asked, reason: "requested" };
   }
   const underCap = awake.filter((d) => used(d) < (d.daily_cap ?? args.defaultDailyCap));
+  if (args.kind === "ai" && !underCap.length) return { ok: false, reason: "all_numbers_at_cap" };
   const pool = underCap.length ? underCap : awake;
   // Ties go to the lowest number, so a fresh day starts at the top of the list and walks down.
   const best = [...pool]
@@ -233,10 +243,10 @@ export function capLevel(usedToday: number, cap: number): CapLevel {
 }
 
 /** Numbers a manager may put on a portfolio: the company's outbound-capable ones that the admin
- *  hasn't kept for Manual Dial and that aren't in the daily-rotation set. */
+ *  hasn't kept for Manual Dial and that aren't in the daily-rotation set or the AI's. */
 export function portfolioNumberChoices<T extends DidRow & { manual?: boolean }>(dids: T[]): T[] {
   return dids.filter(
-    (d) => d.status === "assigned" && d.use !== "inbound" && !d.manual && !d.rotation,
+    (d) => d.status === "assigned" && d.use !== "inbound" && !d.manual && !d.rotation && !d.ai_only,
   );
 }
 
@@ -244,6 +254,8 @@ export function didPickMessage(reason: NumberRefusal): string {
   switch (reason) {
     case "no_manual_numbers":
       return "No numbers are set for Manual Dial yet. Ask your admin to choose them in Settings → Calling numbers.";
+    case "no_ai_numbers":
+      return "The AI has no calling numbers of its own yet. Ask SamvadX to add some.";
     case "no_portfolio":
       return "This account isn't in a portfolio, so it has no calling numbers. Use Manual Dial instead.";
     case "no_portfolio_numbers":

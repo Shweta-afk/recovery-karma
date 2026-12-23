@@ -98,6 +98,8 @@ export function useAiQueueState(onResult: (i: AiQueueItem) => void) {
     /** Every AI call going on, one per AI line (a server from before lines sends none). */
     liveCalls: live.calls ?? (live.call ? [live.call] : []),
     running,
+    /** Why the list is waiting for want of a number (the AI's daily limit, none given yet). */
+    noNumber: live.noNumber ?? null,
     /** Today's open entry of an account: waiting or on call. */
     stateOf: (debtorId: string) => view.items.find((i) => i.debtorId === debtorId && isOpen(i)),
     /** Today's newest entry of an account, finished or not. */

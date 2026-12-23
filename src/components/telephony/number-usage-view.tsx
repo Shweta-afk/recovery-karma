@@ -29,6 +29,9 @@ const VERDICT_STYLE: Record<PortfolioVerdict, string> = {
 };
 const DOT = { green: "bg-emerald-500", yellow: "bg-amber-500", red: "bg-red-500" } as const;
 
+const usedFor = (n: { manual: boolean; ai: boolean }) =>
+  n.ai ? "AI only" : n.manual ? "Manual Dial" : "Call Queue";
+
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
 function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
@@ -80,6 +83,7 @@ export function NumberUsageView() {
   }, [day]);
 
   const r = data && data.hasNumbers ? (data as Loaded) : null;
+  const hasAi = !!r && r.totals.aiNumbers > 0;
   const isManager = r?.scope === "manager";
   const short = useMemo(
     () =>
@@ -98,6 +102,7 @@ export function NumberUsageView() {
           "Manual Dial share",
           "Call Queue calls",
           "Call Queue share",
+          "AI calls",
         ],
         rows: r.managers.map((m) => [
           m.managerName,
@@ -105,6 +110,7 @@ export function NumberUsageView() {
           pct(m.manualShare),
           m.queueCalls,
           pct(m.queueShare),
+          m.aiCalls,
         ]),
       },
       {
@@ -137,7 +143,7 @@ export function NumberUsageView() {
         headers: ["Number", "Used for", "Calls", "Daily limit", "Portfolios", "Calls by manager"],
         rows: r.numbers.map((n) => [
           formatNumber(n.number),
-          n.manual ? "Manual Dial" : "Call Queue",
+          usedFor(n),
           n.calls,
           n.cap,
           n.portfolios.join(", "),
@@ -193,6 +199,13 @@ export function NumberUsageView() {
               value={fmt(r.totals.queueCalls)}
               note={`of ${fmt(r.totals.queueCapacity)} a day on ${r.totals.queueNumbers} numbers`}
             />
+            {hasAi && (
+              <Tile
+                label="AI calls"
+                value={fmt(r.totals.aiCalls)}
+                note={`of ${fmt(r.totals.aiCapacity)} a day on ${r.totals.aiNumbers} numbers kept for the AI`}
+              />
+            )}
             <Tile
               label="Numbers at their daily limit"
               value={fmt(r.totals.overCap)}
@@ -230,12 +243,16 @@ export function NumberUsageView() {
                     <th className="px-3 py-2 font-medium">Share of Manual Dial</th>
                     <th className="px-3 py-2 font-medium">Call Queue calls</th>
                     <th className="px-3 py-2 font-medium">Share of Call Queue</th>
+                    {hasAi && <th className="px-3 py-2 font-medium">AI calls</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {!r.managers.length && (
                     <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
+                      <td
+                        colSpan={hasAi ? 6 : 5}
+                        className="px-3 py-6 text-center text-muted-foreground"
+                      >
                         No calls on the company's numbers this day.
                       </td>
                     </tr>
@@ -251,6 +268,7 @@ export function NumberUsageView() {
                       <td className="px-3 py-2">
                         <Bar share={m.queueShare} />
                       </td>
+                      {hasAi && <td className="px-3 py-2 tabular-nums">{fmt(m.aiCalls)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -345,8 +363,8 @@ export function NumberUsageView() {
                         {n.resting && <span className="ml-1 text-muted-foreground">· resting</span>}
                       </td>
                       <td className="px-3 py-2">
-                        <Badge variant={n.manual ? "secondary" : "outline"}>
-                          {n.manual ? "Manual Dial" : "Call Queue"}
+                        <Badge variant={n.ai ? "default" : n.manual ? "secondary" : "outline"}>
+                          {usedFor(n)}
                         </Badge>
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
@@ -358,7 +376,7 @@ export function NumberUsageView() {
                         </span>
                       </td>
                       <td className="px-3 py-2 text-xs">
-                        {n.manual ? (
+                        {n.manual || n.ai ? (
                           "—"
                         ) : n.portfolios.length ? (
                           n.portfolios.join(", ")
@@ -389,6 +407,8 @@ export function NumberUsageView() {
             its account's portfolio; a Manual Dial call with no account to the caller's manager.
             Numbers rotate by themselves — every call uses the allowed number with the fewest calls
             today — so a share is how much of the pool a team used, not numbers it owns.
+            {hasAi &&
+              " AI calls go out only on the numbers kept for the AI, which nobody else uses, and stop for the day once all of them reach their daily limit."}
             {isManager && " Other teams are shown together as “Rest of the company”."}
           </p>
         </>

@@ -190,6 +190,7 @@ export const getNumberUsage = createServerFn({ method: "POST" })
         number: d.number,
         // Daily-rotation numbers only ever make Manual Dial calls.
         manual: d.manual || d.rotation,
+        ai: d.ai_only,
         dailyCap: d.daily_cap,
         resting: !!d.resting_until && new Date(d.resting_until) > now,
       })),

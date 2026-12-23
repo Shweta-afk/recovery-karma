@@ -11,14 +11,19 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { BotMessageSquare, FileText, Headphones, Square, X } from "lucide-react";
+import { BotMessageSquare, FileText, Headphones, PhoneIncoming, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { aiResultLabel } from "@/components/ai-calls/ai-words";
 import { DebtorProfile } from "@/components/debtor-profile";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { getAccessToken } from "@/lib/access-token";
-import { watchAiCall, type AiLiveCall, type AiQueueItem } from "@/lib/ai-queue-actions.server";
+import {
+  bargeAiCall,
+  watchAiCall,
+  type AiLiveCall,
+  type AiQueueItem,
+} from "@/lib/ai-queue-actions.server";
 import { useAiQueueState, type AiQueue } from "@/lib/ai-queue-state";
 import { countAiDay } from "@/lib/ai-agent/live-rules";
 import { fetchDebtorRows, type ListedDebtor } from "@/lib/debtor-page-store";
@@ -33,6 +38,11 @@ interface AiWork {
   openLive: (listen: boolean, callId?: string) => void;
   /** Opens a borrower's profile on their AI calls. */
   openBorrower: (debtorId: string) => void;
+  /** Barge (user, 2026-12-22): the manager's own phone rings; answering joins them to the borrower
+   *  and the AI leaves. */
+  bargeIn: (callId: string, debtorId: string) => Promise<void>;
+  /** The calls this manager has asked to take over. */
+  barged: string[];
 }
 
 const Ctx = createContext<AiWork | null>(null);
@@ -56,6 +66,31 @@ export function useNow(on: boolean): number {
     return () => clearInterval(t);
   }, [on]);
   return now;
+}
+
+/** Takes an AI conversation over; beside Listen wherever that is (user, 2026-12-23). */
+export function BargeButton({
+  call,
+  className,
+}: {
+  call: Pick<AiLiveCall, "callId" | "debtorId">;
+  className?: string;
+}) {
+  const { bargeIn, barged } = useAiWork();
+  const asked = barged.includes(call.callId);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className={cn("h-7 gap-1.5 text-xs", className)}
+      title="Your phone rings. Answer it to talk to the borrower; the AI leaves the call."
+      disabled={asked}
+      onClick={() => void bargeIn(call.callId, call.debtorId)}
+    >
+      <PhoneIncoming className="h-3.5 w-3.5" />
+      {asked ? "Ringing your phone…" : "Barge in"}
+    </Button>
+  );
 }
 
 function resultLine(i: AiQueueItem): string {
@@ -90,6 +125,21 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
       action: { label: "Open", onClick: () => openBorrower(i.debtorId) },
     }),
   );
+
+  const [barged, setBarged] = useState<string[]>([]);
+  const bargeIn = useCallback(async (callId: string, debtorId: string) => {
+    setBarged((b) => [...b.slice(-20), callId]);
+    try {
+      const accessToken = await getAccessToken();
+      await bargeAiCall({ data: { accessToken, callId, debtorId } });
+      toast.success("Your phone is ringing", {
+        description: "Answer it to take over. The AI leaves the call when you are on.",
+      });
+    } catch (e) {
+      setBarged((b) => b.filter((id) => id !== callId));
+      toast.error(e instanceof Error ? e.message : "Could not barge in.");
+    }
+  }, []);
 
   const stopSound = () => {
     sound?.close();
@@ -145,7 +195,7 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
   }, [pickedUp.map((c) => c.callId).join()]);
 
   return (
-    <Ctx.Provider value={{ queue, openLive, openBorrower }}>
+    <Ctx.Provider value={{ queue, openLive, openBorrower, bargeIn, barged }}>
       {children}
       {windowOpen && (
         <LiveWindow
@@ -249,6 +299,7 @@ export function AiLiveBar() {
                 >
                   <FileText className="h-3.5 w-3.5" /> Read live
                 </Button>
+                <BargeButton call={c} />
               </>
             )}
           </span>
@@ -462,6 +513,7 @@ function LiveWindow({
             <Headphones className="h-3.5 w-3.5" /> Listen
           </Button>
         )}
+        {live && <BargeButton call={call} className="h-8" />}
         {shown && (
           <Button
             size="sm"

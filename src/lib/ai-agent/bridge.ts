@@ -29,8 +29,8 @@ export async function handleAiAudio(request: Request): Promise<Response> {
   if (!post) return json({ ok: false, error: "bad request" }, 400);
   try {
     const { receiveSound } = await import("./live.server");
-    await receiveSound(post, body);
-    return json({ ok: true });
+    const barge = await receiveSound(post, body);
+    return json(barge ? { ok: true, barge } : { ok: true });
   } catch (e) {
     console.warn(`[ai-live] ${e instanceof Error ? e.message : String(e)}`);
     return json({ ok: false }, 404);
@@ -49,8 +49,11 @@ export async function handleAiBridge(request: Request): Promise<Response> {
   const event = parseBridgeEvent(new URLSearchParams((await request.text()).slice(0, 2000)));
   if (!event) return json({ ok: false, error: "bad request" }, 400);
   try {
-    const { bridgeDial, bridgeEnded, bridgeRestarted } = await import("./bridge.server");
+    const { bridgeAnswered, bridgeDial, bridgeWaiting, bridgeEnded, bridgeRestarted } =
+      await import("./bridge.server");
     if (event.event === "restarted") await bridgeRestarted(cfg);
+    else if (event.event === "answered") await bridgeAnswered(cfg, event);
+    else if (event.event === "waiting") await bridgeWaiting(event);
     else await (event.event === "dial" ? bridgeDial(cfg, event) : bridgeEnded(cfg, event));
     return json({ ok: true });
   } catch (e) {

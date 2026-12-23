@@ -243,17 +243,21 @@ export type CompanyDid = DidRow & {
   manual: boolean;
   rotation: boolean;
   rotation_active_on: string | null;
+  ai_only: boolean;
 };
 
 /** The company's numbers, or [] when the inventory table doesn't exist yet. Before
  *  20261120_calling_numbers_prefix_manual_portfolio.sql: no prefix, nothing marked manual; before
- *  20261208_daily_rotation_numbers.sql: no daily-rotation numbers. */
+ *  20261208_daily_rotation_numbers.sql: no daily-rotation numbers; before 20261223_ai_only_numbers.sql:
+ *  no AI numbers. */
 export async function loadCompanyDids(clientId: string): Promise<CompanyDid[]> {
   const base =
     "id, number, status, use, client_id, portfolio_id, vendor_queue, daily_cap, resting_until, cooling_until";
   const read = (cols: string) =>
     db().from("telephony_dids").select(cols).eq("client_id", clientId).eq("status", "assigned");
-  let { data, error } = await read(`${base}, prefix, manual, rotation, rotation_active_on`);
+  const daily = `${base}, prefix, manual, rotation, rotation_active_on`;
+  let { data, error } = await read(`${daily}, ai_only`);
+  if (error && isMissingObject(error)) ({ data, error } = await read(daily));
   if (error && isMissingObject(error)) ({ data, error } = await read(`${base}, prefix, manual`));
   if (error && isMissingObject(error)) ({ data, error } = await read(base));
   if (error) {
@@ -269,6 +273,7 @@ export async function loadCompanyDids(clientId: string): Promise<CompanyDid[]> {
     manual: !!d.manual,
     rotation: !!d.rotation,
     rotation_active_on: d.rotation_active_on ?? null,
+    ai_only: !!d.ai_only,
   }));
 }
 
@@ -372,6 +377,31 @@ export async function chooseDid(args: {
   return { id: did.id, number: did.number, prefix: did.prefix };
 }
 
+/** Why the AI has no number to call from right now (none of its own, all at today's limit, all
+ *  resting), or null when it has one. Asked before an account is taken off the AI's list, so the
+ *  list waits instead of every account on it failing. */
+export async function aiNumberRefusal(
+  clientId: string,
+  requirePrefix: boolean,
+): Promise<string | null> {
+  const dids = await loadCompanyDids(clientId);
+  if (!dids.length) return "Your company has no calling numbers for the AI yet.";
+  const [usedToday, trunk] = await Promise.all([callsTodayByDid(dids), loadTrunk()]);
+  const pick = pickCallerNumber({
+    dids,
+    clientId,
+    kind: "ai",
+    requirePrefix,
+    usedToday,
+    defaultDailyCap: trunk.defaultDidDailyCap,
+    now: new Date(),
+  });
+  if (pick.ok) return null;
+  return pick.reason === "all_numbers_at_cap"
+    ? "The AI's numbers have made all the calls they may make today."
+    : didPickMessage(pick.reason);
+}
+
 // At most one refusal row per company and reason per minute: the dialer asks again every few
 // seconds while agents wait, and the report wants "how often were they waiting", not tick counts.
 const lastRefusal = new Map<string, number>();
@@ -450,7 +480,7 @@ export async function prepareCall(args: {
   portfolioId?: string | null;
   /** A caller ID picked in the browser (Manual Dial); used only if it's one of the manual numbers. */
   requestedCallerId?: string;
-  /** Manual Dial or a Call Queue call — decides which of the company's numbers it may use. */
+  /** Manual Dial, a Call Queue call or an AI call — decides which of the company's numbers it may use. */
   kind: CallKind;
   /** Vendor-routed predictive call into this queue. `agent` is only whose extension goes in the
    *  request: the ledger row gets no agent until the vendor's answer names one, and the agent's

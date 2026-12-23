@@ -9,6 +9,7 @@ import {
   outboundRequest,
   parsePilotNumbers,
   parseSarvamWebhook,
+  spokenName,
   readSarvamConfig,
   webhookToken,
   webhookTokenValid,
@@ -40,8 +41,18 @@ describe("config", () => {
 });
 
 describe("who an AI call may go to", () => {
+  const company = {
+    clientId: "c1",
+    on: true,
+    maxCalls: 2,
+    monthlyMinutes: null,
+    paused: false,
+    windowStart: "08:00",
+    windowEnd: "20:00",
+    offerSettlement: true,
+  };
   const base = {
-    clientId: "0a3aedc6-4227-455c-8c89-6821194e2442",
+    company,
     pilotNumbers: cfg.pilotNumbers,
     onDoNotCall: false,
     callingPaused: false,
@@ -50,9 +61,19 @@ describe("who an AI call may go to", () => {
   test("pilot number in shift is allowed", () => {
     expect(aiCallRefusal({ ...base, phone: "+919876543210" })).toBeNull();
   });
-  test("any company but Axiotta Technologies is refused", () => {
-    const other = { ...base, clientId: "11111111-1111-1111-1111-111111111111" };
-    expect(aiCallRefusal({ ...other, phone: "9876543210" })).toBe("not_pilot_company");
+  test("a company switched off, without settings, or paused by its admin is refused", () => {
+    const phone = "9876543210";
+    expect(aiCallRefusal({ ...base, company: null, phone })).toBe("company_off");
+    expect(aiCallRefusal({ ...base, company: { ...company, on: false }, phone })).toBe(
+      "company_off",
+    );
+    expect(aiCallRefusal({ ...base, company: { ...company, paused: true }, phone })).toBe(
+      "company_paused",
+    );
+  });
+  test("the company's own hours apply inside 8 am-8 pm", () => {
+    const early = { ...company, windowEnd: "08:01" };
+    expect(aiCallRefusal({ ...base, company: early, phone: "9876543210" })).toBe("outside_window");
   });
   test("any other number is refused during the pilot", () => {
     expect(aiCallRefusal({ ...base, phone: "9000000000" })).toBe("not_pilot_number");
@@ -308,6 +329,17 @@ describe("webhook", () => {
         aiOutcome: "call_screening",
         needsHuman: false,
       });
+    expect(
+      said(
+        "not_borrower",
+        "Say who you are and why you're calling.",
+        "Thank you. Please hold while I connect you.",
+        "Yes.",
+        "After the tone, you can hang up when you're finished.",
+      ).aiOutcome,
+    ).toBe("voicemail");
+    expect(said("no_conversation", "Please stay on the line.").aiOutcome).toBe("call_screening");
+    expect(said("no_conversation", "Your message.").aiOutcome).toBe("voicemail");
     expect(said("no_conversation", stay, "Hello, who is this?").aiOutcome).toBe("ended_early");
     expect(said("callback", ask, "Yes, call me at four").aiOutcome).toBe("callback");
     expect(said("callback", stay, "At the tone, please record your message").aiOutcome).toBe(
@@ -317,6 +349,49 @@ describe("webhook", () => {
     expect(said("not_borrower", "He is not available right now").aiOutcome).toBe("not_borrower");
     // A person asking to hold is not a machine.
     expect(said("no_conversation", "Please hold on one minute").aiOutcome).toBe("ended_early");
+  });
+  test("a death is its own result: no call back, whatever the AI called it", () => {
+    const dead = { outcome: "deceased", aiOutcome: "deceased", callbackAt: null, needsHuman: true };
+    expect(
+      said("callback", "Yes.", "That Khariwal has died.", "Please arrange the call"),
+    ).toMatchObject(dead);
+    expect(said("not_borrower", "He has passed away, I am his daughter speaking.")).toMatchObject(
+      dead,
+    );
+    expect(said("not_borrower", "My father has passed away.")).toMatchObject(dead);
+    expect(said("deceased", "Hello")).toMatchObject(dead);
+    expect(said("callback", "राहुल शर्मा तो मर गए हैं, वो नहीं रहे")).toMatchObject(dead);
+    // The borrower's own loss is a hardship, not the borrower's death.
+    expect(said("callback", "My mother has passed away, call me later").aiOutcome).toBe("callback");
+    expect(said("dispute", "My card has expired").aiOutcome).toBe("dispute");
+  });
+  test("a call back agreed without a time keeps the day, not midnight", () => {
+    const at = (callback_time: string) =>
+      aiOutcome(
+        parseSarvamWebhook({
+          status: "connected",
+          duration: 20,
+          final_agent_variables: { outcome: "callback", callback_time },
+        })!,
+        today,
+      ).callbackAt;
+    expect(at("2026-12-23 00:00")).toBe("2026-12-23");
+    expect(at("2026-12-23")).toBe("2026-12-23");
+    expect(at("2026-12-23 10:00")).toBe("2026-12-23 10:00");
+    expect(at("tomorrow")).toBeNull();
+  });
+  test("names are said the way people say them", () => {
+    for (const [file, spoken] of [
+      ["VISHAL BHAGWANBHAI MONPARA", "Vishal Bhagwanbhai"],
+      ["VERMA ROHITKUMAR DHANESHWAR", "Verma Rohitkumar"],
+      ["MR MOHD SAEED SHAIKH", "Mohammad Saeed"],
+      ["SREEKANTH P S", "Sreekanth"],
+      ["A KHAN", "A Khan"],
+      ["PUSHPA", "Pushpa"],
+      ["REKHA Chugani", "Rekha Chugani"],
+      ["Ms. Priya", "Priya"],
+    ])
+      expect(spokenName(file)).toBe(spoken);
   });
   test("'wrong number' from someone who knew of the settlement is checked by a person", () => {
     expect(

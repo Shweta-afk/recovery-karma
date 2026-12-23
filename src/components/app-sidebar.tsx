@@ -105,6 +105,8 @@ const adminItems = [
   { title: "Reports", url: "/admin/reports", icon: BarChart3 },
   { title: "Manager Scorecard", url: "/admin/manager-scorecard", icon: Gauge },
   { title: "Collection MIS", url: "/admin/mis", icon: TableProperties },
+  { title: "AI Calling", url: "/admin/ai-calling", icon: Bot },
+  { title: "AI Report", url: "/admin/ai-report", icon: BarChart3 },
   { title: "Feedback File", url: "/admin/feedback-file", icon: FileSpreadsheet },
   { title: "Call Auditor", url: "/auditor", icon: Headphones },
   { title: "Insights", url: "/admin/insights", icon: Sparkles },
@@ -133,7 +135,7 @@ const superadminItems = [
   { title: "Overview", url: "/superadmin", icon: LayoutDashboard },
   { title: "Companies", url: "/superadmin/companies", icon: Building2 },
   { title: "Health Check", url: "/superadmin/health", icon: Stethoscope },
-  { title: "AI Calls (pilot)", url: "/superadmin/ai-calls", icon: Bot },
+  { title: "AI Calling", url: "/superadmin/ai-calls", icon: Bot },
   { title: "Numbers & Lines", url: "/superadmin/numbers", icon: PhoneCall },
   { title: "Calling Tracker", url: "/superadmin/tracker", icon: ListChecks },
   { title: "Insights Wallet", url: "/superadmin/wallet", icon: Wallet },
@@ -166,7 +168,9 @@ export function AppSidebar({ role }: { role: Role }) {
   const features = useCompanyFeatures();
   const showItem = (item: { url: string }) =>
     (!item.url.endsWith("/mis") || features.misReports) &&
-    (!item.url.startsWith("/manager/ai-") || features.aiCalls);
+    (item.url !== "/manager/ai-calls" || features.aiCalls) &&
+    (item.url !== "/admin/ai-calling" || features.aiCalling) &&
+    (!item.url.endsWith("/ai-report") || features.aiReport);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   const isActive = (url: string) =>

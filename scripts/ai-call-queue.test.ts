@@ -8,6 +8,7 @@ import {
   enoughForToday,
   dueDateOf,
   languageOf,
+  nextPortfolioTurn,
 } from "../src/lib/ai-agent/queue-rules";
 import type { AiOutcome } from "../src/lib/ai-agent/sarvam-rules";
 import { OUTCOME_REASONS } from "../src/lib/call-queue/types";
@@ -178,5 +179,19 @@ describe("the running call", () => {
     const id = derivedId("53c752da-b544-49bf-811d-65582f080576", "callback");
     expect(id).toBe(derivedId("53c752da-b544-49bf-811d-65582f080576", "callback"));
     expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+});
+
+describe("teams take turns on the AI lines", () => {
+  test("never-called team first, then the one waiting longest", () => {
+    const w = (portfolioId: string, lastStartedAt: string | null) => ({
+      portfolioId,
+      lastStartedAt,
+    });
+    expect(nextPortfolioTurn([w("rbl", "2026-12-22T10:40:00Z"), w("au", null)])).toBe("au");
+    expect(
+      nextPortfolioTurn([w("rbl", "2026-12-22T10:40:00Z"), w("au", "2026-12-22T10:41:00Z")]),
+    ).toBe("rbl");
+    expect(nextPortfolioTurn([])).toBeNull();
   });
 });

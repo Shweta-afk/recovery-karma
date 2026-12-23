@@ -3,7 +3,7 @@
 import { askedForSettlement } from "./transcript";
 import type { AiOutcome, SarvamCallStatus } from "./sarvam-rules";
 
-export type HandoffReason = "settlement" | "callback" | "dispute" | "paid";
+export type HandoffReason = "settlement" | "callback" | "dispute" | "paid" | "death" | "medical";
 
 /** Why a person should take this borrower, or null when the AI's call needs nobody. */
 export function handoffReason(
@@ -12,6 +12,9 @@ export function handoffReason(
   transcript: unknown,
 ): HandoffReason | null {
   if (status !== "connected") return null;
+  // The AI told them a document is needed and an executive will follow up (user, 2026-12-23).
+  if (o.outcome === "deceased") return "death";
+  if (o.aiOutcome === "medical") return "medical";
   if (o.aiOutcome === "wrong_number" || o.aiOutcome === "not_borrower") return null;
   // Before settlement: "it is settled" also names one.
   if (o.outcome === "paid") return "paid";
@@ -74,4 +77,6 @@ export const HANDOFF_TEXT: Record<HandoffReason, string> = {
   callback: "Wants a person to call",
   dispute: "Disputes the loan",
   paid: "Says it is already paid",
+  death: "Reported to have died: death certificate to come by email",
+  medical: "Too ill to talk: medical document to come by email",
 };

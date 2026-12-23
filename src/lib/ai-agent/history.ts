@@ -56,11 +56,15 @@ const SAID: Record<string, string> = {
   paid: "said it was paid",
   partial_paid: "paid a part",
   wrong_number: "wrong number",
+  deceased: "were said to have died",
   escalated: "was passed to a senior",
 };
 
 /** A "callback" is not always one the borrower asked for: these say what really happened. */
+/** Saved when the AI is told the borrower is in hospital, paralysed or too ill to talk. */
+export const TOO_ILL = "Medical – Cannot Talk";
 const NOT_ASKED: Record<string, string> = {
+  [TOO_ILL]: "were too ill to talk",
   "Third Party Call Back": "were not there: someone else answered, so nothing was explained",
   "Left Message": "were not there: only a message was left",
   "Disconnected – Purpose of Call Shared Partially": "were cut off before we finished",
@@ -142,6 +146,11 @@ export function brokePromise(h: BorrowerHistory, today: string): boolean {
 export function leaveToPeople(h: BorrowerHistory, today: string): string | null {
   const talks = h.calls.filter((c) => !NO_TALK.has(c.outcome));
   const isPaid = (c: HistoryCall) => c.outcome === "paid" || c.outcome === "partial_paid";
+  if (talks.some((c) => c.outcome === "deceased"))
+    return "Reported to have died: a person should check.";
+  // Until a person has spoken to them since.
+  if (talks[0]?.outcome_reason === TOO_ILL)
+    return "Too ill to talk: a person should call for the medical document.";
   const settled = talks.findIndex(
     (c) =>
       c.outcome_reason === "Already Settled" ||

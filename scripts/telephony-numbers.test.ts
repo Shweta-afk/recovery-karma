@@ -176,6 +176,38 @@ describe("picking the caller number (user, 2026-11-20)", () => {
       });
   });
 
+  test("AI calls use only the numbers kept for the AI, and stop at the daily limit (2026-12-23)", () => {
+    const ai = did("4", { ai_only: true, daily_cap: 5 });
+    const dids = [did("1"), did("2", { manual: true }), ai];
+    const r = pickCallerNumber({ ...base, kind: "ai", dids });
+    expect(r.ok && r.did?.id).toBe("4");
+    expect(pickCallerNumber({ ...base, kind: "ai", dids, usedToday: new Map([["4", 5]]) })).toEqual(
+      { ok: false, reason: "all_numbers_at_cap" },
+    );
+    // None given to the AI: it never borrows an agent's number.
+    expect(pickCallerNumber({ ...base, kind: "ai", dids: dids.slice(0, 2) })).toEqual({
+      ok: false,
+      reason: "no_ai_numbers",
+    });
+    // Another company's AI number is not ours.
+    expect(
+      pickCallerNumber({
+        ...base,
+        kind: "ai",
+        dids: [did("1"), did("5", { ai_only: true, client_id: "b" })],
+      }),
+    ).toEqual({ ok: false, reason: "no_ai_numbers" });
+  });
+
+  test("people never call from an AI number, even if asked for or left on a portfolio", () => {
+    const dids = [did("1", { ai_only: true }), did("2", { manual: true }), did("3")];
+    const manual = pickCallerNumber({ ...base, kind: "manual", dids, requestedId: "1" });
+    expect(manual.ok && manual.did?.id).toBe("2");
+    const q = pickCallerNumber({ ...base, ...queue(["1", "3"]), dids });
+    expect(q.ok && q.did?.id).toBe("3");
+    expect(portfolioNumberChoices(dids).map((d) => d.id)).toEqual(["3"]);
+  });
+
   test("Manual Dial uses only the admin's manual numbers", () => {
     const dids = [did("1"), did("2", { manual: true }), did("3", { manual: true })];
     const r = pickCallerNumber({ ...base, kind: "manual", dids });

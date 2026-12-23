@@ -4,7 +4,7 @@
 //  - PortfolioNumbersButton — the same, for an existing portfolio (portfolio header).
 // Server: src/lib/calling-numbers.server.ts. Rules: telephony/did-rules.ts pickCallerNumber.
 import { useEffect, useState } from "react";
-import { Loader2, PhoneOutgoing, Save } from "lucide-react";
+import { BotMessageSquare, Loader2, PhoneOutgoing, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,12 +16,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { getAccessToken } from "@/lib/access-token";
 import {
   getCompanyCallingNumbers,
   getMyManualNumbers,
   getPortfolioNumbers,
+  setAiDailyLimit,
   setManualNumbers,
   setPortfolioNumbers,
   type CallingNumber,
@@ -79,6 +81,94 @@ export function useCompanyHasNumbers(): boolean {
 
 // ─── Admin ──────────────────────────────────────────────────────────────────────
 
+/** The numbers only the AI calls from, how much each was used, and its daily limit. */
+function AiNumbers({
+  ai,
+  onSaved,
+}: {
+  ai: NonNullable<CompanyCallingNumbers["ai"]>;
+  onSaved: () => Promise<void>;
+}) {
+  const caps = [...new Set(ai.numbers.map((n) => n.cap))];
+  const [limit, setLimit] = useState(caps.length === 1 ? String(caps[0]) : "");
+  const [saving, setSaving] = useState(false);
+  const value = Number(limit);
+  const valid = Number.isInteger(value) && value >= 1 && value <= ai.maxLimit;
+  const calls = ai.numbers.reduce((s, n) => s + n.callsToday, 0);
+  const capacity = ai.numbers.reduce((s, n) => s + n.cap, 0);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await setAiDailyLimit({ data: { accessToken: await getAccessToken(), limit: value } });
+      toast.success(`The AI may make ${value} calls a day from each of its numbers.`);
+      await onSaved();
+    } catch (e) {
+      toast.error(errText(e, "Could not save"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 rounded-md border border-border">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-3 py-2">
+        <div>
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            <BotMessageSquare className="h-4 w-4 text-primary" />
+            Numbers only the AI uses
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {calls} AI call{calls === 1 ? "" : "s"} today of {capacity} allowed. Your team never
+            calls from these. When all of them reach the limit, the AI waits until the next day.
+          </p>
+        </div>
+        <form
+          className="flex items-center gap-2 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid) void save();
+          }}
+        >
+          <label htmlFor="ai-daily-limit">Calls a day per number</label>
+          <Input
+            id="ai-daily-limit"
+            type="number"
+            min={1}
+            max={ai.maxLimit}
+            value={limit}
+            placeholder={caps.length > 1 ? "mixed" : undefined}
+            onChange={(e) => setLimit(e.target.value)}
+            className="h-8 w-20 text-xs"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={!valid || saving}>
+            {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save"}
+          </Button>
+        </form>
+      </div>
+      {limit !== "" && !valid && (
+        <p className="px-3 pt-2 text-xs text-destructive">
+          Enter a whole number from 1 to {ai.maxLimit}.
+        </p>
+      )}
+      <div className="divide-y divide-border px-3">
+        {ai.numbers.map((n) => (
+          <div key={n.id} className="flex items-center justify-between gap-3 py-1.5 text-xs">
+            <span className="font-mono text-sm">{formatNumber(n.number)}</span>
+            <span className="text-right tabular-nums text-muted-foreground">
+              {n.callsToday} of {n.cap} today
+              {n.calls7d > 0 &&
+                ` · ${Math.round((n.answered7d / n.calls7d) * 100)}% picked up in 7 days`}
+              {n.resting && " · resting"}
+              {!n.hasPrefix && " · not set up yet"}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function CompanyCallingNumbersCard() {
   const [data, setData] = useState<CompanyCallingNumbers | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +217,7 @@ export function CompanyCallingNumbersCard() {
   const manualCount =
     (data?.numbers.filter((n) => n.manual).length ?? 0) + (data?.daily?.today ? 1 : 0);
   // A company without numbers of its own sees nothing (nothing to choose).
-  if (!error && (!data || (data.numbers.length === 0 && !data.daily))) return null;
+  if (!error && (!data || (data.numbers.length === 0 && !data.daily && !data.ai))) return null;
 
   return (
     <Card>
@@ -146,6 +236,7 @@ export function CompanyCallingNumbersCard() {
       <CardContent className="pt-4">
         {error && <p className="text-xs text-destructive">{error}</p>}
         {!data && !error && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+        {data?.ai && <AiNumbers ai={data.ai} onSaved={load} />}
         {data?.daily && (
           <div className="mb-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
             <div className="font-medium">
@@ -169,7 +260,7 @@ export function CompanyCallingNumbersCard() {
             </p>
           </div>
         )}
-        {data && data.numbers.length === 0 && !data.daily && (
+        {data && data.numbers.length === 0 && !data.daily && !data.ai && (
           <p className="text-xs text-muted-foreground">
             Your company has no numbers of its own yet — calls go out on the calling service's
             default number. Ask SamvadX support for numbers.

@@ -7,6 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
+import { requirePortfolioOwner } from "./portfolio-owner.server";
 import { didUsage, loadCompanyDids, loadTrunk, type CompanyDid } from "./telephony/guard.server";
 import {
   capLevel,
@@ -81,38 +82,6 @@ async function companyNumbers(clientId: string): Promise<CompanyDid[]> {
     .sort((a, b) => a.number.localeCompare(b.number));
 }
 
-/** Throws unless the caller may choose numbers for this portfolio: an admin of its company, or a
- *  manager who owns it (manager_id) or manages its team. */
-async function requirePortfolioOwner(caller: VerifiedCaller, portfolioId: string) {
-  if (caller.role !== "admin" && caller.role !== "manager")
-    throw new Error("Only a manager or admin can choose a portfolio's calling numbers.");
-  const { data: p } = await db()
-    .from("portfolios")
-    .select("id, client_id, manager_id, team_id, name")
-    .eq("id", portfolioId)
-    .maybeSingle();
-  const portfolio = p as {
-    id: string;
-    client_id: string;
-    manager_id: string | null;
-    team_id: string | null;
-    name: string;
-  } | null;
-  if (!portfolio || portfolio.client_id !== caller.clientId) throw new Error("Portfolio not found");
-  if (caller.role === "admin") return portfolio;
-  if (portfolio.manager_id && portfolio.manager_id === caller.agentId) return portfolio;
-  if (portfolio.team_id && caller.agentId) {
-    const { data: team } = await db()
-      .from("teams")
-      .select("id")
-      .eq("id", portfolio.team_id)
-      .eq("manager_id", caller.agentId)
-      .maybeSingle();
-    if (team) return portfolio;
-  }
-  throw new Error("You can only choose calling numbers for your own portfolios.");
-}
-
 // ─── Manual Dial dock ─────────────────────────────────────────────────────────
 
 /** The numbers the caller may pick on Manual Dial. `companyHasNumbers` false = the company holds
@@ -159,9 +128,71 @@ export const getMyManualNumbers = createServerFn({ method: "POST" })
 export interface CompanyCallingNumbers {
   /** Regular numbers (the daily-rotation set is summarised in `daily`). */
   numbers: Array<CallingNumber & { portfolios: Array<{ id: string; name: string }> }>;
+  /** Numbers kept for the AI alone (2026-12-23); null when it has none. */
+  ai: {
+    numbers: Array<{
+      id: string;
+      number: string;
+      callsToday: number;
+      calls7d: number;
+      answered7d: number;
+      cap: number;
+      resting: boolean;
+      hasPrefix: boolean;
+    }>;
+    /** The most a day an admin may allow per number (the platform's usual limit). */
+    maxLimit: number;
+  } | null;
   /** The company's daily fresh-number set (2026-12-08); null when it has none. */
   daily: { size: number; today: string | null; todayCalls: number } | null;
 }
+
+async function aiNumbersOf(all: CompanyDid[]): Promise<CompanyCallingNumbers["ai"]> {
+  const dids = all.filter((d) => d.ai_only);
+  if (!dids.length) return null;
+  const now = new Date();
+  const [usage, trunk] = await Promise.all([
+    didUsage(dids.map((d) => d.id)).catch(() => new Map()),
+    loadTrunk(),
+  ]);
+  return {
+    maxLimit: trunk.defaultDidDailyCap,
+    numbers: dids.map((d) => ({
+      id: d.id,
+      number: d.number,
+      callsToday: usage.get(d.id)?.callsToday ?? 0,
+      calls7d: usage.get(d.id)?.calls7d ?? 0,
+      answered7d: usage.get(d.id)?.answered7d ?? 0,
+      cap: d.daily_cap ?? trunk.defaultDidDailyCap,
+      resting: !!d.resting_until && new Date(d.resting_until) > now,
+      hasPrefix: !!d.prefix,
+    })),
+  };
+}
+
+/** How many calls a day the AI may make from each of its numbers. Once all of them are there, its
+ *  list waits for the next day (did-rules.ts). */
+export const setAiDailyLimit = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, limit: z.number().int().min(1).max(10000) }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireCaller(data.accessToken);
+    if (caller.role !== "admin") throw new Error("Only an admin can set the AI's daily limit.");
+    const { defaultDidDailyCap } = await loadTrunk();
+    if (data.limit > defaultDidDailyCap)
+      throw new Error(`The most a number may be used is ${defaultDidDailyCap} calls a day.`);
+    const { data: rows, error } = await db()
+      .from("telephony_dids")
+      .update({ daily_cap: data.limit, updated_at: new Date().toISOString() })
+      .eq("client_id", caller.clientId)
+      .eq("status", "assigned")
+      .eq("ai_only", true)
+      .select("id");
+    if (error) throw new Error("Could not save the AI's daily limit. Please try again.");
+    if (!rows?.length) throw new Error("Your company has no numbers for the AI yet.");
+    return { numbers: rows.length };
+  });
 
 export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
@@ -169,9 +200,10 @@ export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
     const caller = await requireCaller(data.accessToken);
     if (caller.role !== "admin") throw new Error("Only an admin can see the company's numbers.");
     const all = await companyNumbers(caller.clientId);
-    if (!all.length) return { numbers: [], daily: null };
+    if (!all.length) return { numbers: [], ai: null, daily: null };
     const rotation = all.filter((d) => d.rotation);
-    const dids = all.filter((d) => !d.rotation);
+    const dids = all.filter((d) => !d.rotation && !d.ai_only);
+    const ai = await aiNumbersOf(all);
     const nowFor = new Date();
     const fresh = rotation.find((d) => isFreshToday(d, nowFor)) ?? null;
     const daily = rotation.length
@@ -181,7 +213,7 @@ export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
           todayCalls: fresh ? ((await usageToday([fresh])).get(fresh.id) ?? 0) : 0,
         }
       : null;
-    if (!dids.length) return { numbers: [], daily };
+    if (!dids.length) return { numbers: [], ai, daily };
     const [used, links] = await Promise.all([
       usageToday(dids),
       db()
@@ -205,6 +237,7 @@ export const getCompanyCallingNumbers = createServerFn({ method: "POST" })
         ...toCallingNumber(d, used, now),
         portfolios: byDid.get(d.id) ?? [],
       })),
+      ai,
       daily,
     };
   });
@@ -224,9 +257,12 @@ export const setManualNumbers = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
     if (caller.role !== "admin") throw new Error("Only an admin can choose Manual Dial numbers.");
-    // Daily-rotation numbers are SamvadX's to schedule, never marked by hand.
+    // Daily-rotation numbers are SamvadX's to schedule and the AI's are the AI's: neither is ever
+    // marked by hand.
     const owned = new Set(
-      (await companyNumbers(caller.clientId)).filter((d) => !d.rotation).map((d) => d.id),
+      (await companyNumbers(caller.clientId))
+        .filter((d) => !d.rotation && !d.ai_only)
+        .map((d) => d.id),
     );
     const ids = data.ids.filter((id) => owned.has(id));
     if (!ids.length) throw new Error("Those numbers don't belong to your company.");
@@ -267,7 +303,7 @@ export const getPortfolioNumbers = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<PortfolioNumbers> => {
     const caller = await requireCaller(data.accessToken);
-    if (data.portfolioId) await requirePortfolioOwner(caller, data.portfolioId);
+    if (data.portfolioId) await requirePortfolioOwner(caller, data.portfolioId, "calling numbers");
     else if (caller.role !== "admin" && caller.role !== "manager")
       throw new Error("Only a manager or admin can choose calling numbers.");
     const dids = await companyNumbers(caller.clientId);
@@ -302,7 +338,7 @@ export const setPortfolioNumbers = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
-    await requirePortfolioOwner(caller, data.portfolioId);
+    await requirePortfolioOwner(caller, data.portfolioId, "calling numbers");
     const allowed = new Set(
       portfolioNumberChoices(await companyNumbers(caller.clientId)).map((d) => d.id),
     );

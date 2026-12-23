@@ -14,6 +14,8 @@ export interface UsageNumber {
   id: string;
   number: string;
   manual: boolean;
+  /** Kept for the AI alone: its calls count as AI calls, never as a team's Call Queue calls. */
+  ai?: boolean;
   /** This number's own cap; null = the platform default. */
   dailyCap: number | null;
   resting: boolean;
@@ -42,6 +44,8 @@ export interface ManagerUsage {
   managerName: string;
   manualCalls: number;
   queueCalls: number;
+  /** AI calls on this manager's accounts, on the AI's own numbers. */
+  aiCalls: number;
   /** Share of the company's Manual Dial / Call Queue calls that day, 0–1. */
   manualShare: number;
   queueShare: number;
@@ -70,6 +74,7 @@ export interface NumberUsage {
   id: string;
   number: string;
   manual: boolean;
+  ai: boolean;
   resting: boolean;
   cap: number;
   calls: number;
@@ -83,6 +88,9 @@ export interface UsageReport {
   totals: {
     manualNumbers: number;
     queueNumbers: number;
+    aiNumbers: number;
+    aiCalls: number;
+    aiCapacity: number;
     manualCalls: number;
     queueCalls: number;
     manualCapacity: number;
@@ -167,6 +175,7 @@ export function buildUsageReport(input: {
   const managers = new Map<string, ManagerUsage>();
   let manualCalls = 0;
   let queueCalls = 0;
+  let aiCalls = 0;
 
   for (const c of calls) {
     const n = byId.get(c.didId);
@@ -182,10 +191,14 @@ export function buildUsageReport(input: {
       ...m,
       manualCalls: 0,
       queueCalls: 0,
+      aiCalls: 0,
       manualShare: 0,
       queueShare: 0,
     };
-    if (n.manual) {
+    if (n.ai) {
+      row.aiCalls++;
+      aiCalls++;
+    } else if (n.manual) {
       row.manualCalls++;
       manualCalls++;
     } else {
@@ -213,7 +226,9 @@ export function buildUsageReport(input: {
   const portfolioRows: PortfolioUsage[] = portfolios
     .filter((p) => p.live)
     .map((p) => {
-      const ids = p.numberIds.filter((id) => byId.has(id) && !byId.get(id)!.manual);
+      const ids = p.numberIds.filter(
+        (id) => byId.has(id) && !byId.get(id)!.manual && !byId.get(id)!.ai,
+      );
       const callsHere = perPortfolio.get(p.id) ?? 0;
       const projected = projectCalls(callsHere, elapsed);
       const capSum = ids.reduce((s, id) => s + capOf(byId.get(id)!), 0);
@@ -251,24 +266,32 @@ export function buildUsageReport(input: {
         id: n.id,
         number: n.number,
         manual: n.manual,
+        ai: !!n.ai,
         resting: n.resting,
         cap,
         calls: used,
         level: capLevel(used, cap),
-        portfolios: n.manual ? [] : (portfolioNames.get(n.id) ?? []),
+        portfolios: n.manual || n.ai ? [] : (portfolioNames.get(n.id) ?? []),
         byManager: [...(perNumberManager.get(n.id) ?? new Map())]
           .map(([managerId, v]) => ({ managerId, managerName: v.managerName, calls: v.calls }))
           .sort((a, b) => b.calls - a.calls),
       };
     })
-    .sort((a, b) => Number(b.manual) - Number(a.manual) || b.calls - a.calls);
+    .sort(
+      (a, b) =>
+        Number(b.manual) - Number(a.manual) || Number(a.ai) - Number(b.ai) || b.calls - a.calls,
+    );
 
   const manualNums = numbers.filter((n) => n.manual);
-  const queueNums = numbers.filter((n) => !n.manual);
+  const queueNums = numbers.filter((n) => !n.manual && !n.ai);
+  const aiNums = numbers.filter((n) => n.ai);
   return {
     totals: {
       manualNumbers: manualNums.length,
       queueNumbers: queueNums.length,
+      aiNumbers: aiNums.length,
+      aiCalls,
+      aiCapacity: aiNums.reduce((s, n) => s + capOf(n), 0),
       manualCalls,
       queueCalls,
       manualCapacity: manualNums.reduce((s, n) => s + capOf(n), 0),
@@ -277,7 +300,8 @@ export function buildUsageReport(input: {
       shiftElapsed: elapsed,
     },
     managers: [...managers.values()].sort(
-      (a, b) => b.manualCalls + b.queueCalls - (a.manualCalls + a.queueCalls),
+      (a, b) =>
+        b.manualCalls + b.queueCalls + b.aiCalls - (a.manualCalls + a.queueCalls + a.aiCalls),
     ),
     portfolios: portfolioRows,
     numbers: numberRows,
@@ -299,6 +323,7 @@ export function scopeForManager(r: UsageReport, managerId: string): UsageReport 
         managerName: "Rest of the company",
         manualCalls: rest.reduce((s, m) => s + m.manualCalls, 0),
         queueCalls: rest.reduce((s, m) => s + m.queueCalls, 0),
+        aiCalls: rest.reduce((s, m) => s + m.aiCalls, 0),
         manualShare: rest.reduce((s, m) => s + m.manualShare, 0),
         queueShare: rest.reduce((s, m) => s + m.queueShare, 0),
       }

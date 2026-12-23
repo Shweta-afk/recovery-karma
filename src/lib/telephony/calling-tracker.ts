@@ -215,15 +215,18 @@ export interface TrackerNumber {
   company: string | null;
   manual: boolean;
   rotation: boolean;
+  /** Kept for the company's AI calls alone. */
+  aiOnly?: boolean;
   /** Free to give now (available, or cooling that has ended). */
   assignable: boolean;
   coolingUntil: string | null;
 }
 
-export type NumberKind = "manual" | "queue" | "rotation";
+export type NumberKind = "manual" | "queue" | "rotation" | "ai";
 
-/** How a held number is used: Manual Dial, Call Queue (portfolios) or the daily fresh set. */
-export function numberKind(n: Pick<TrackerNumber, "manual" | "rotation">): NumberKind {
+/** How a held number is used: Manual Dial, Call Queue (portfolios), the daily fresh set or the AI. */
+export function numberKind(n: Pick<TrackerNumber, "manual" | "rotation" | "aiOnly">): NumberKind {
+  if (n.aiOnly) return "ai";
   if (n.rotation) return "rotation";
   return n.manual ? "manual" : "queue";
 }
@@ -232,6 +235,7 @@ export const NUMBER_KIND_LABEL: Record<NumberKind, string> = {
   manual: "Manual Dial",
   queue: "Call Queue",
   rotation: "Daily fresh",
+  ai: "AI only",
 };
 
 export interface CompanyNumbers {
@@ -239,6 +243,7 @@ export interface CompanyNumbers {
   manual: number;
   queue: number;
   rotation: number;
+  ai: number;
   total: number;
 }
 
@@ -268,6 +273,7 @@ export function numberSummary(numbers: TrackerNumber[]): NumberSummary {
         manual: 0,
         queue: 0,
         rotation: 0,
+        ai: 0,
         total: 0,
       };
       c[numberKind(n)]++;

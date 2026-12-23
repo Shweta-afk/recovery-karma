@@ -3,8 +3,8 @@
 # installs the bridge. Asks for the 8612 phone password (typed here, never shown or kept locally).
 # The shared secret comes from the project's .env.local.
 # With --update first: only the program files are sent; the server keeps its settings, nothing is asked.
-# With --lines "8612 8625 8626 8627" first: also sets the AI's lines, asking the SIP password of each
-# extension the server doesn't have yet (typed here, never shown or kept locally).
+# With --lines "8612 8625 8626 8627" first: also sets the AI's lines. Nothing is asked: every
+# extension uses the same SIP password as 8612, already on the server.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 UPDATE=""; [[ "${1:-}" == "--update" ]] && { UPDATE=1; shift; }
@@ -37,19 +37,10 @@ else
   ssh "$SERVER" 'test -s /etc/samvadx-ai-bridge.env' || { echo "The server has no settings yet: run without --update." >&2; exit 1; }
 fi
 if [[ -n "$LINES" ]]; then
-  FIRST="$(ssh "$SERVER" 'grep -E "^AI_EXTENSION=" /etc/samvadx-ai-bridge.env | cut -d= -f2')"
-  HAVE="$(ssh "$SERVER" 'grep -oE "^AI_EXTENSION_PASSWORD_[0-9]+" /etc/samvadx-ai-bridge.env | sed "s/.*_//"' || true)"
-  ADD=""
-  for l in $LINES; do
-    [[ "$l" == "$FIRST" ]] && continue
-    grep -qx "$l" <<<"$HAVE" && continue
-    read -r -s -p "SIP password of extension $l: " P; echo
-    [[ -n "$P" ]] || { echo "No password typed." >&2; exit 1; }
-    [[ "$P" != *"'"* ]] || { echo "A password with a ' in it must be set by hand (README)." >&2; exit 1; }
-    ADD+="AI_EXTENSION_PASSWORD_$l='$P'"$'\n'
-  done
-  # Through stdin, so the passwords are never on a command line.
-  { printf 'AI_LINES="%s"\n' "$LINES"; printf '%s' "$ADD"; } |
-    ssh "$SERVER" 'umask 077; f=/etc/samvadx-ai-bridge.env; grep -v "^AI_LINES=" $f > $f.new; cat >> $f.new; mv $f.new $f'
+  # Every extension signs in with the same SIP password as 8612 (one password for all extensions on
+  # the calling service, like agents' phones), so nothing is asked. Any per-extension password left
+  # over from before is removed (2026-12-22: wrong ones typed for 8625-8627 were refused, 401).
+  printf 'AI_LINES="%s"\n' "$LINES" |
+    ssh "$SERVER" 'umask 077; f=/etc/samvadx-ai-bridge.env; grep -vE "^(AI_LINES|AI_EXTENSION_PASSWORD_[0-9]+)=" $f > $f.new; cat >> $f.new; mv $f.new $f'
 fi
 ssh "$SERVER" '/opt/samvadx-ai-bridge/install.sh; r=$?; echo "== Agents phone services"; systemctl is-active kamailio coturn nginx; free -m | head -2; exit $r'

@@ -34,6 +34,9 @@ describe("who needs a person", () => {
     const other = o({ aiOutcome: "not_borrower", callbackAt: "2026-12-19 10:00" });
     expect(handoffReason("connected", other, [])).toBeNull();
     expect(handoffReason("no_answer", o({}), [])).toBeNull();
+    // A document is awaited and a person follows up.
+    expect(handoffReason("connected", o({ outcome: "deceased" }), [])).toBe("death");
+    expect(handoffReason("connected", o({ aiOutcome: "medical" }), [])).toBe("medical");
   });
 });
 

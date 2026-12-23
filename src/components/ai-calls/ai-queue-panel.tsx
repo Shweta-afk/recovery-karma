@@ -2,7 +2,7 @@
 // today's progress, pills that narrow the list to accounts the AI has worked, and each result.
 import { useState } from "react";
 import { BotMessageSquare, ChevronDown, Headphones, Loader2 } from "lucide-react";
-import { useAiWork } from "@/components/ai-calls/ai-live";
+import { BargeButton, useAiWork } from "@/components/ai-calls/ai-live";
 import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
 import { aiCallTime, aiResultLabel } from "@/components/ai-calls/ai-words";
 import { Badge } from "@/components/ui/badge";
@@ -82,16 +82,21 @@ export function AiRowButton({ debtorId, talking }: { debtorId: string; talking: 
   const { queue, openLive } = useAiWork();
   const [busy, setBusy] = useState(false);
   const open = queue.stateOf(debtorId);
-  if (talking)
+  if (talking) {
+    const call = queue.liveCalls.find((c) => c.debtorId === debtorId);
     return (
-      <Button
-        size="sm"
-        className="h-7 gap-1 bg-success px-2 text-xs text-success-foreground hover:bg-success/90"
-        onClick={() => openLive(true, queue.liveCalls.find((c) => c.debtorId === debtorId)?.callId)}
-      >
-        <Headphones className="h-3 w-3" /> Listen
-      </Button>
+      <span className="inline-flex items-center gap-1">
+        <Button
+          size="sm"
+          className="h-7 gap-1 bg-success px-2 text-xs text-success-foreground hover:bg-success/90"
+          onClick={() => openLive(true, call?.callId)}
+        >
+          <Headphones className="h-3 w-3" /> Listen
+        </Button>
+        {call && <BargeButton call={call} className="px-2" />}
+      </span>
     );
+  }
   return (
     <Button
       size="sm"
@@ -153,6 +158,11 @@ export function AiProgress({
   ];
   return (
     <section className="space-y-3" aria-label="AI calls today">
+      {queue.noNumber && (
+        <Card className="border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm">
+          {queue.noNumber} The waiting accounts keep their place.
+        </Card>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((t) => (
           <Card key={t.label} className="overflow-hidden">
