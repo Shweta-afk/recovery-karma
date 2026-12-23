@@ -81,9 +81,16 @@ export function useAiQueueState(onResult: (i: AiQueueItem) => void) {
     try {
       const r = await stopAiQueue({ data: { accessToken: await getAccessToken() } });
       toast(
-        r.stopped
-          ? `${r.stopped} waiting ${r.stopped === 1 ? "account" : "accounts"} taken back. A call already going on will finish.`
-          : "No accounts were waiting.",
+        [
+          r.stopped &&
+            `${r.stopped} waiting ${r.stopped === 1 ? "account" : "accounts"} taken back.`,
+          r.campaigns &&
+            `${r.campaigns} ${r.campaigns === 1 ? "campaign" : "campaigns"} paused: resume under Campaigns.`,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .concat(r.stopped || r.campaigns ? " A call already going on will finish." : "") ||
+          "No accounts were waiting.",
       );
     } catch (e) {
       toast.error(errorText(e, "Could not stop the AI calls"));

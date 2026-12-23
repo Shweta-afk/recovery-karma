@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useAiWork } from "@/components/ai-calls/ai-live";
 import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
+import { AiCampaigns } from "@/components/ai-calls/ai-campaigns";
 import { AiResultsQueue } from "@/components/ai-calls/ai-results-queue";
 import { cn } from "@/lib/utils";
 import {
@@ -20,17 +21,22 @@ export function AiQueueTab({ managerId, agentIds }: { managerId: string; agentId
   const [chosen, setChosen] = useState("");
   const [whose, setWhose] = useState<"mine" | "team">("mine");
   // Two queues (user, 2026-12-22): the accounts by the agents' dispositions, and by the AI's own.
-  const [view, setView] = useState<"queue" | "results">("queue");
+  // Campaigns (user, 2026-12-23): AI calls scheduled for chosen days and hours.
+  const [view, setView] = useState<"queue" | "results" | "campaigns">("queue");
   const portfolio = queue.portfolios.find((p) => p.id === chosen) ?? queue.portfolios[0];
   if (!portfolio) return null;
   return (
     <div className="space-y-4">
       <AiHandoffs refreshKey={queue.items.map((i) => i.status).join()} />
-      <div className="flex rounded-md border border-border p-0.5 w-fit" role="tablist">
+      <div
+        className="flex w-fit max-w-full flex-wrap rounded-md border border-border p-0.5"
+        role="tablist"
+      >
         {(
           [
             ["queue", "Queue", "by the agents' dispositions"],
             ["results", "AI results", "by what the AI recorded"],
+            ["campaigns", "Campaigns", "scheduled AI calls"],
           ] as const
         ).map(([k, label, sub]) => (
           <button
@@ -79,7 +85,13 @@ export function AiQueueTab({ managerId, agentIds }: { managerId: string; agentId
             : "Real borrowers. Nobody spoken to today is called, and nobody more than twice a day."}
         </span>
       </div>
-      {view === "results" ? (
+      {view === "campaigns" ? (
+        <AiCampaigns
+          portfolioId={portfolio.id}
+          waitingWhy={queue.noNumber}
+          onNew={() => setView("queue")}
+        />
+      ) : view === "results" ? (
         <AiResultsQueue portfolioId={portfolio.id} />
       ) : (
         <CallQueueContent
@@ -87,6 +99,7 @@ export function AiQueueTab({ managerId, agentIds }: { managerId: string; agentId
           agentName={whose === "mine" ? undefined : "Whole Team"}
           aiQueue={queue}
           aiPortfolio={portfolio}
+          onCampaignSaved={() => setView("campaigns")}
         />
       )}
     </div>

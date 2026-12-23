@@ -954,6 +954,17 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   amount due), says credit card not loan, and with no settlement offer notes theirs for the team.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
+- **AI call campaigns (user, 2026-12-23; `migrations/20261225_ai_campaigns.sql`, NOT LIVE yet).**
+  Manager → Call Queue → AI Queue: "Schedule" beside "AI call all shown" saves the filtered / ticked
+  accounts (max 5,000, FIXED at that moment) with days, hours, calls per borrower (in all, and 1 or 2 a day,
+  3 h apart); the **Campaigns** view shows progress, Pause / Resume / Change / Stop. `campaignStep`
+  (`ai-agent/campaigns.server.ts`) runs first in every `aiQueueTick` and only FEEDS `ai_call_queue`
+  (30 waiting at a time, `campaign_id`), so every rule of the list still applies; it never dials. When the
+  hours end or it is paused, its waiting rows are DELETED (they come back next time). Who is next, tries and
+  figures are worked out in SQL from the queue rows (`ai_campaign_state`); its list of results that aren't a
+  conversation = `NO_TALK` (live-rules.ts), a test compares them. "Stop" on the AI's list also pauses the
+  campaigns calling now, or they would refill it. A list started by hand earlier goes before a campaign's
+  accounts in the same portfolio. Rules `campaign-rules.ts`, tested in `scripts/ai-campaigns.test.ts`.
 - **AI Queue tab (user, 2026-12-18)**: Manager → Call Queue → AI Queue (`ai-calls/ai-queue-tab.tsx`),
   shown only when `useAiQueue().available`. It replaced the AI button that sat in the normal queue. The
   server runs the list on the AI's own extension, so the manager calls from My Queue at the same time.

@@ -9,6 +9,7 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
+  CalendarClock,
   Phone,
   PhoneCall,
   MessageCircle,
@@ -109,6 +110,7 @@ import {
 import { DebtorProfile } from "@/components/debtor-profile";
 import { AiProgress, AiRowBadge, AiRowButton } from "@/components/ai-calls/ai-queue-panel";
 import type { AiQueue } from "@/lib/ai-queue-state";
+import { ScheduleCampaign } from "@/components/ai-calls/ai-campaigns";
 import { AI_QUEUE_MAX, aiQueueDuration, inAiPill, type AiPill } from "@/lib/ai-agent/live-rules";
 import { Checkbox } from "@/components/ui/checkbox";
 // Re-export so existing importers of this route file (e.g. manager.queue.tsx) keep working —
@@ -249,6 +251,7 @@ export function CallQueueContent({
   withoutPortfolios,
   aiQueue,
   aiPortfolio,
+  onCampaignSaved,
 }: {
   /** A single agent's own book, or (the manager combined "whole team" view) every agent in the
    * list merged into one queue — see buildAssignedQueue in build-queue.ts. */
@@ -264,6 +267,8 @@ export function CallQueueContent({
   aiQueue?: AiQueue;
   /** The AI Queue tab: this same screen, for this portfolio, with the AI doing the calling. */
   aiPortfolio?: { id: string; name: string; isTest: boolean };
+  /** AI mode: a campaign was scheduled from these accounts. */
+  onCampaignSaved?: () => void;
 } = {}) {
   const { user } = useAuth();
   // Operational identity is the account email (matches the roster + assignments)
@@ -1121,6 +1126,26 @@ export function CallQueueContent({
       setAiStarting(false);
     }
   };
+  /** AI Queue: the same accounts, called on chosen days and hours instead of now. */
+  const [toSchedule, setToSchedule] = useState<string[] | null>(null);
+  const openSchedule = async () => {
+    setAiStarting(true);
+    try {
+      const ids = picked.size
+        ? [...picked]
+        : (await fetchAllDebtorRows(queueQuery)).map((d) => d.id);
+      if (!ids.length) toast("No accounts here.");
+      else if (ids.length > AI_QUEUE_MAX)
+        toast.error(
+          `A campaign can have at most ${AI_QUEUE_MAX} accounts, and ${ids.length} are shown. Narrow the filters first.`,
+        );
+      else setToSchedule(ids);
+    } catch (e) {
+      toast.error(errorText(e, "Could not read these accounts"));
+    } finally {
+      setAiStarting(false);
+    }
+  };
   const pageIds = queueRows.map((d) => d.id);
 
   // Retained accounts for the collapsible panel — fetched only while it is open.
@@ -1604,6 +1629,27 @@ export function CallQueueContent({
                 <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>
                   Clear selection
                 </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={aiStarting || !queueList.total}
+                onClick={() => void openSchedule()}
+                className="gap-1.5 text-sm"
+              >
+                <CalendarClock className="h-3.5 w-3.5" />
+                {picked.size ? `Schedule ${picked.size} selected` : "Schedule"}
+              </Button>
+              {toSchedule && aiPortfolio && (
+                <ScheduleCampaign
+                  portfolio={aiPortfolio}
+                  accounts={toSchedule}
+                  onClose={() => setToSchedule(null)}
+                  onSaved={() => {
+                    setPicked(new Set());
+                    onCampaignSaved?.();
+                  }}
+                />
               )}
               <Button
                 size="sm"

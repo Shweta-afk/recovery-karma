@@ -8,6 +8,7 @@ import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
 import { aiLinesProblem, bridgeFreeLines } from "./bridge.server";
 import { aiHold, aiSettings, allAiSettings } from "./settings.server";
+import { campaignStep } from "./campaigns.server";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
@@ -210,6 +211,8 @@ async function nextWaiting(): Promise<Waiting | null> {
 /** One step: close finished calls, and start the next account if an AI line is free. */
 export async function aiQueueTick(): Promise<void> {
   if (!sarvamConfig().ok) return;
+  // Scheduled campaigns first, also after hours: theirs may just have ended.
+  await campaignStep();
   if ((await stillCalling()) >= MAX_CALLING) return;
   // Outside 8 am–8 pm nobody is rung; the list simply waits for the morning (user, 2026-12-22).
   if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, new Date())) return;

@@ -11,6 +11,7 @@ import { aiPortfolioNames, aiPortfolios, asCaller } from "./ai-agent/access.serv
 import { withinCallWindow } from "./telephony/guard-rules";
 import { AI_QUEUE_MAX } from "./ai-agent/queue-rules";
 import { whyWaitingForScreen } from "./ai-agent/queue.server";
+import { pauseRunning } from "./ai-agent/campaigns.server";
 import { latestByBorrower, type AiResultCall, type AiResultRow } from "./ai-agent/results-queue";
 import { aiCallPhase, type AiCallPhase } from "./ai-agent/live-rules";
 import { hasLiveSound, requestBarge, watchCall, type LiveLine } from "./ai-agent/live.server";
@@ -379,20 +380,30 @@ export const addToAiQueue = createServerFn({ method: "POST" })
           const { error: e } = await db().from("ai_call_queue").insert(row);
           if (!e) added++;
           else if (e.code !== "23505") throw new Error("Could not add these accounts.");
+          // Waiting for a campaign: now also asked for by hand, so it stays when the campaign's hours end.
+          else
+            await db()
+              .from("ai_call_queue")
+              .update({ campaign_id: null })
+              .eq("debtor_id", row.debtor_id)
+              .eq("status", "waiting")
+              .not("campaign_id", "is", null);
         }
     }
     return { added, alreadyWaiting: ids.length - added };
   });
 
-/** Takes every waiting account back. The call already going on finishes by itself. */
+/** Takes every waiting account back, and pauses the campaigns calling now. The call already going on
+ *  finishes by itself. */
 export const stopAiQueue = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
-  .handler(async ({ data }): Promise<{ stopped: number }> => {
+  .handler(async ({ data }): Promise<{ stopped: number; campaigns: number }> => {
     const caller = await verifyCaller(data.accessToken);
     if (!caller?.agentId) throw new Error("Please sign in again.");
     const portfolioIds = await aiPortfolios(data.accessToken, caller.clientId);
-    if (!portfolioIds.length) return { stopped: 0 };
-    if (caller.role === "agent") return { stopped: 0 };
+    if (!portfolioIds.length) return { stopped: 0, campaigns: 0 };
+    if (caller.role === "agent") return { stopped: 0, campaigns: 0 };
+    const campaigns = await pauseRunning(portfolioIds);
     const q = db()
       .from("ai_call_queue")
       .update({ status: "stopped", reason: "Stopped", finished_at: new Date().toISOString() })
@@ -400,7 +411,7 @@ export const stopAiQueue = createServerFn({ method: "POST" })
       .in("portfolio_id", portfolioIds);
     const { data: rows, error } = await q.select("id");
     if (error) throw new Error("Could not stop the AI calls. Please try again.");
-    return { stopped: rows?.length ?? 0 };
+    return { stopped: rows?.length ?? 0, campaigns };
   });
 
 /** Manager → AI Queue → "AI results": every account the AI has called in one portfolio, by the AI's
