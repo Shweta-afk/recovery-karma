@@ -168,7 +168,10 @@ times in 52 s, because nothing told her what to do after "theek hai, samjha" or 
 opening is said once, a bare yes gets "kitne baje tak", and unclear sound gets two short checks and then a
 polite end with the recording line (`no_conversation`). The same replies were replayed in text chat.
 
-## Version 15 (2026-12-23) — what changed and why
+## Next version, 16 or later (2026-12-23) — loan details, what changes and why
+
+The console's saved version 15 is a copy of 14 WITHOUT loan details (saved 23 Dec because Railway had been
+set to 15). Do not turn `SARVAM_LOAN_DETAILS` on with it.
 
 The user: "AI reads everything about the debtor, and if the debtor asks any questions related to the
 loan, AI should be able to answer". New variable `loan_details` (`src/lib/ai-agent/loan-details.ts`)

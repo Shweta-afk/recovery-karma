@@ -41,6 +41,9 @@ export function useProgressiveDial(args: {
   storageKey: string | null;
   /** Borrowers by id, for a run brought back after a reload (its rows weren't kept). */
   loadTargets: (ids: string[]) => Promise<QueueDebtor[]>;
+  /** True = a teammate is calling this borrower or just did: skip them. */
+  calledElsewhere: (id: string) => Promise<boolean>;
+  onLeftOut: (debtor: QueueDebtor) => void;
 }): ProgressiveDial {
   const { activeCall, startCall, storageKey } = args;
   const [state, dispatch] = useReducer(progressiveReducer, PROGRESSIVE_IDLE);
@@ -109,6 +112,31 @@ export function useProgressiveDial(args: {
     prevCallId.current = id;
   }, [activeCall, state.status, state.current]);
 
+  // Asked while the countdown runs, so it adds no wait between calls. No answer in 3 s, or an
+  // error: call them, as before this check existed.
+  const askRef = useRef(args.calledElsewhere);
+  askRef.current = args.calledElsewhere;
+  const onLeftOutRef = useRef(args.onLeftOut);
+  onLeftOutRef.current = args.onLeftOut;
+  const check = useRef<{ id: string; skip: boolean | null } | null>(null);
+  useEffect(() => {
+    const id = state.status === "countdown" ? state.ids[state.index] : undefined;
+    if (!id) {
+      check.current = null;
+      return;
+    }
+    if (check.current?.id === id) return;
+    const entry: { id: string; skip: boolean | null } = { id, skip: null };
+    check.current = entry;
+    const settle = (skip: boolean) => {
+      if (entry.skip !== null) return;
+      entry.skip = skip;
+      setNow(Date.now());
+    };
+    setTimeout(() => settle(false), 3000);
+    askRef.current(id).then(settle, () => settle(false));
+  }, [state.status, state.ids, state.index]);
+
   // Countdown over: place the next call.
   useEffect(() => {
     const id = dueToDial(state, now);
@@ -131,6 +159,13 @@ export function useProgressiveDial(args: {
           loading.current = false;
           setNow(Date.now());
         });
+      return;
+    }
+    const asked = check.current;
+    if (!asked || asked.id !== id || asked.skip === null) return; // still asking
+    if (asked.skip) {
+      onLeftOutRef.current(debtor);
+      dispatch({ type: "skip", now: 0 });
       return;
     }
     dispatch({ type: "dialed", id });

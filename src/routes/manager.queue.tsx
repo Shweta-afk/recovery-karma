@@ -125,16 +125,20 @@ function AgentLiveViewTab({
   aiQueue: AiQueue;
 }) {
   // Opens on the manager's own accounts when they may call (user, 2026-11-25: "add Productive
-  // and Progressive Dial for managers") — the whole-team view hides both dial buttons.
+  // and Progressive Dial for managers") — and both also work on the whole team since 2026-12-23.
   const [selected, setSelected] = useState<string>(self?.id ?? ALL_AGENTS);
   // "Managers can call" loads after the first render; open on My accounts once it arrives,
   // unless the manager has already picked a view.
   const picked = useRef(false);
+  // A dialer is running on the queue shown: switching to someone else's under it would leave the
+  // calls it answers without a screen.
+  const [dialing, setDialing] = useState(false);
   useEffect(() => {
     if (self?.id && !picked.current) setSelected(self.id);
   }, [self?.id]);
   useEffect(() => {
     if (
+      !dialing &&
       selected !== ALL_AGENTS &&
       selected !== self?.id &&
       !agents.some((a) => a.id === selected)
@@ -142,9 +146,9 @@ function AgentLiveViewTab({
       setSelected(ALL_AGENTS);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agents]);
+  }, [agents, dialing]);
 
-  if (!agents.length) {
+  if (!agents.length && !dialing) {
     return (
       <p className="py-10 text-center text-sm text-muted-foreground">
         You don't have a team yet — ask an admin to add you to a team in Admin → Teams.
@@ -164,6 +168,7 @@ function AgentLiveViewTab({
         <span className="text-sm font-medium text-foreground">Viewing:</span>
         <Select
           value={selected}
+          disabled={dialing}
           onValueChange={(v) => {
             picked.current = true;
             setSelected(v);
@@ -182,22 +187,21 @@ function AgentLiveViewTab({
             ))}
           </SelectContent>
         </Select>
+        {dialing && (
+          <span className="text-xs text-muted-foreground">
+            Stop the dialer to view someone else.
+          </span>
+        )}
       </div>
       <div className="rounded-lg border border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
         {viewingAll ? (
           <>
             Every account assigned to your {agents.length} team member
             {agents.length === 1 ? "" : "s"}, merged into one queue — same screen, same filters.
-            Productive/Progressive bulk dial is turned off here since accounts can span different
-            portfolios' settings; call a row directly instead
-            {self ? (
-              <>
-                {" "}
-                — or pick <strong>My accounts (you)</strong> above to use Productive and Progressive
-                Dial on your own accounts
-              </>
-            ) : null}
-            . Disposition/PTP logging still credits <strong>you</strong>, not whoever the account is
+            {self
+              ? " Productive and Progressive Dial work here too: borrowers who pick up come to your phone, and anyone a teammate is already calling is left out."
+              : null}{" "}
+            Disposition/PTP logging still credits <strong>you</strong>, not whoever the account is
             assigned to.
           </>
         ) : viewingSelf ? (
@@ -212,6 +216,9 @@ function AgentLiveViewTab({
             with every filter, column and panel they have. You can call any account directly from
             here; the call, its disposition and any PTP are logged as <strong>your</strong> work,
             not theirs.
+            {self
+              ? " Productive and Progressive Dial work here too: borrowers who pick up come to your phone, and anyone a teammate is already calling is left out."
+              : null}
           </>
         )}
       </div>
@@ -220,6 +227,8 @@ function AgentLiveViewTab({
         agentName={viewingAll ? "Whole Team" : selectedAgent?.name}
         withoutPortfolios={viewingSelf ? aiQueue.testPortfolioIds : undefined}
         aiQueue={aiQueue.available ? aiQueue : undefined}
+        bulkDial={!!self}
+        onDialerActive={setDialing}
       />
     </div>
   );
