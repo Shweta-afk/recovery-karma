@@ -70,7 +70,7 @@ import { formatISTDate } from "@/lib/agent-time-stats";
 import { useDialerRun } from "@/lib/dialer/use-dialer-run";
 import { useProgressiveDial } from "@/lib/dialer/use-progressive-dial";
 import { ProgressiveStrip } from "@/components/call-queue/progressive-strip";
-import { checkDoNotCall, setWrapUp } from "@/lib/telephony-actions.server";
+import { checkDoNotCall, isCalledElsewhere, setWrapUp } from "@/lib/telephony-actions.server";
 import { getAccessToken as getProgressiveToken } from "@/lib/access-token";
 import { getPhoneExtension } from "@/lib/telephony/phone-status";
 import type { DialTarget } from "@/lib/dialer/engine";
@@ -250,6 +250,8 @@ export function CallQueueContent({
   withoutPortfolios,
   aiQueue,
   aiPortfolio,
+  bulkDial = false,
+  onDialerActive,
 }: {
   /** A single agent's own book, or (the manager combined "whole team" view) every agent in the
    * list merged into one queue — see buildAssignedQueue in build-queue.ts. */
@@ -265,6 +267,10 @@ export function CallQueueContent({
   aiQueue?: AiQueue;
   /** The AI Queue tab: this same screen, for this portfolio, with the AI doing the calling. */
   aiPortfolio?: { id: string; name: string; isTest: boolean };
+  /** A manager who may call, looking at one agent's queue: both dialers work on it. */
+  bulkDial?: boolean;
+  /** Told when a dialer starts or stops here. */
+  onDialerActive?: (active: boolean) => void;
 } = {}) {
   const { user } = useAuth();
   // Operational identity is the account email (matches the roster + assignments)
@@ -276,6 +282,9 @@ export function CallQueueContent({
   /** True on an agent's own queue; false when a manager is reading someone else's (or the
    * combined multi-agent view, which is never "self"). */
   const isSelf = !isCombined && agentId === actingAgentId;
+  /** Both dialers may run here: your own queue, or one agent's for a manager who may call (user,
+   *  2026-12-23). Always on the viewer's own phone, and logged as the viewer's calls. */
+  const canRunDialer = isSelf || (bulkDial && !isCombined);
   // Stable primitive for effect deps — agentId itself may be a fresh array reference every
   // render (the caller mapping agents -> ids inline), which would otherwise reload/re-fire
   // every effect below on every render instead of only when the actual membership changes.
@@ -621,8 +630,12 @@ export function CallQueueContent({
     // everyone this browser can see — the server keeps only an agent's own, but a manager may
     // dial for anyone, so a manager's Productive Dial on their own accounts put the whole team
     // into the queue and rang borrowers for agents who weren't dialling (2026-11-25).
-    const agentNumbers =
-      isSelf && user?.agentPhone ? [user.agentPhone] : await fetchDialerAgentNumbers();
+    // Never the pool for a manager on an agent's queue either, even with no number of their own.
+    const agentNumbers = user?.agentPhone
+      ? [user.agentPhone]
+      : isSelf
+        ? await fetchDialerAgentNumbers()
+        : [];
     if (!agentNumbers.length) {
       toast.error(
         "No calling number or extension is set for you — ask an admin to set one before dialing.",
@@ -807,9 +820,27 @@ export function CallQueueContent({
     startCall: (d) => startCall(d, { dialMode: "sequential" }),
     // Kept per signed-in user in this tab, so leaving Call Queue (e.g. a manager going to use
     // Manual Dial) or a reload brings the run back paused at the same place.
-    storageKey: isSelf && !aiMode ? `samvadx:progressive:${actingAgentId}` : null,
+    // One per queue: a manager's run on an agent's queue comes back on that agent's queue.
+    storageKey:
+      canRunDialer && !aiMode
+        ? `samvadx:progressive:${actingAgentId}${isSelf ? "" : `:${agentKey}`}`
+        : null,
     loadTargets: (ids) => fetchAllDebtorRows({ ...baseQuery, extraHead: false, ids }),
+    calledElsewhere: async (debtorId) =>
+      isCalledElsewhere({ data: { accessToken: await getProgressiveToken(), debtorId } }),
+    onLeftOut: (d) =>
+      toast.info(`Skipped ${d.name} — a teammate is calling them or just did.`, {
+        id: "progressive-left-out",
+      }),
   });
+
+  // The page holding the "Viewing" picker keeps it still while a dialer runs here.
+  const dialerActive = dialer.running || progressive.active || dialStarting !== null;
+  const onDialerActiveRef = useRef(onDialerActive);
+  onDialerActiveRef.current = onDialerActive;
+  useEffect(() => {
+    onDialerActiveRef.current?.(dialerActive);
+  }, [dialerActive]);
 
   // Passes the call's own provider id: a call dialled from the Manual Dial dock (or one still
   // being polled from an earlier visit to this page) was placed by another hook instance, so
@@ -1171,7 +1202,10 @@ export function CallQueueContent({
   // borrower through over the open disposition form. The server ends a wrap-up by itself after
   // 5 minutes, e.g. if this page closes mid-form.
   const wrapUpKey =
-    isSelf && activeCall && activeCall.dialMode === "multi_line" && activeCall.phase === "ended"
+    canRunDialer &&
+    activeCall &&
+    activeCall.dialMode === "multi_line" &&
+    activeCall.phase === "ended"
       ? (activeCall.providerCallId ?? activeCall.debtor.id)
       : null;
   // Sent strictly in order, so an "end" for one call can't land after the "start" for the next.
@@ -1201,7 +1235,7 @@ export function CallQueueContent({
       joinedLegs.current.clear();
       return;
     }
-    if (!isSelf || activeDialMode === "productive") return;
+    if (!canRunDialer || activeDialMode === "productive") return;
     if (activeCall && activeCall.phase !== "ended") return;
     // Only a call the calling service put through to THIS agent's phone: a borrower it gave a
     // teammate ("Send to a teammate") is theirs to open, not ours.
@@ -1216,7 +1250,7 @@ export function CallQueueContent({
     joinedLegs.current.add(lc.id);
     if (joinLiveLeg(lc)) toast.success(`Connected to ${lc.debtor}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialer.running, dialer.legs, activeCall?.phase, isSelf, activeDialMode]);
+  }, [dialer.running, dialer.legs, activeCall?.phase, canRunDialer, activeDialMode]);
 
   // Every raw CSV column the upload didn't map to a named field — debtorFromRow() carries the
   // bag on `_uploadedExtra`. Rendered as extra columns after Reason so scrolling the
@@ -1640,15 +1674,14 @@ export function CallQueueContent({
                 the display label changed). Real engine + simulated provider via useDialerRun. */}
               <Button
                 size="sm"
-                // Own queue only, like Progressive Dial: a borrower who picks up is put through to
-                // the phone of whoever runs the dial, so from someone else's queue (a manager's
-                // Agent Live View) it would reach the manager, not that agent.
+                // A borrower who picks up is put through to the phone of whoever runs the dial: on
+                // an agent's queue (a manager's Agent Live View) that is the manager.
                 disabled={
                   (dialer.running && activeDialMode !== "predictive") ||
                   progressive.active ||
-                  (!isSelf && !dialer.running)
+                  (!canRunDialer && !dialer.running)
                 }
-                title={isSelf ? undefined : "Productive Dial works on your own queue"}
+                title={canRunDialer ? undefined : "Productive Dial works on your own queue"}
                 aria-busy={dialStarting === "predictive"}
                 onClick={async () => {
                   if (dialStartingRef.current) {
@@ -1728,13 +1761,13 @@ export function CallQueueContent({
 
               {/* "Progressive Dial" button — one borrower at a time, in queue order, through the
                 ordinary call path (useProgressiveDial). It used to start a server dialer run
-                (dialerMode "productive") that never worked with the browser phone. Own queue
-                only: from Agent Live View the calls would go out on the viewer's phone. */}
+                (dialerMode "productive") that never worked with the browser phone. From Agent
+                Live View the calls go out on the viewer's phone. */}
               <Button
                 size="sm"
                 variant="outline"
-                disabled={dialer.running || !isSelf}
-                title={isSelf ? undefined : "Progressive Dial works on your own queue"}
+                disabled={dialer.running || !canRunDialer}
+                title={canRunDialer ? undefined : "Progressive Dial works on your own queue"}
                 aria-busy={dialStarting === "progressive"}
                 onClick={async () => {
                   if (dialStartingRef.current) {
@@ -2848,7 +2881,9 @@ export function CallQueueContent({
       )}
 
       {/* ── Progressive Dial bar (bottom-centre) ── */}
-      {isSelf && !aiMode && <ProgressiveStrip dial={progressive} onClose={progressive.stop} />}
+      {canRunDialer && !aiMode && (
+        <ProgressiveStrip dial={progressive} onClose={progressive.stop} />
+      )}
 
       {/* ── Escalation Modal ── */}
       {escalationCall && (

@@ -8,6 +8,7 @@ import { getSupabaseAdmin, verifyCaller, verifySuperadminCaller } from "./supaba
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { getTelephonyProvider } from "./telephony";
 import {
+  borrowerCalledElsewhere,
   debtorByPhone,
   doNotCallSet,
   insertInboundLedger,
@@ -732,6 +733,18 @@ export const checkDoNotCall = createServerFn({ method: "POST" })
     const caller = await requireCaller(data.accessToken);
     enforceRateLimit(`dnc-check:${caller.authUserId}`, 60, 60_000);
     return [...(await doNotCallSet(caller.clientId, data.phones))];
+  });
+
+/** Progressive Dial asks before each call: is a teammate calling this borrower, or did they in the
+ *  last half hour? (An agent and their manager can dial the same queue, 2026-12-23.) */
+export const isCalledElsewhere = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, debtorId: idSchema }).parse(d),
+  )
+  .handler(async ({ data }): Promise<boolean> => {
+    const caller = await requireCaller(data.accessToken);
+    enforceRateLimit(`called-elsewhere:${caller.authUserId}`, 300, 60_000);
+    return borrowerCalledElsewhere(caller.clientId, data.debtorId, caller.agentId);
   });
 
 /** Any user in the company may add a number (an agent marks it when the borrower asks). */

@@ -1,5 +1,6 @@
 // Server-side call guard: every provider dial goes through prepareCall (single calls) or
 // planDialerCapacity + prepareCall (dialer legs). Rules themselves are in guard-rules.ts.
+import { CALLED_ELSEWHERE_MINUTES, calledElsewhere } from "../dialer/called-elsewhere";
 import { skipSince } from "../dialer/dial-rounds";
 import { getSupabaseAdmin } from "@/lib/supabase-admin.server";
 import {
@@ -857,6 +858,88 @@ export async function debtorsCalledToday(
       if (r.debtor_id) called.add(r.debtor_id);
   }
   return called;
+}
+
+/** Of these borrowers, the ones called since `sinceIso` or on a call right now, by anyone. A running
+ *  Productive Dial asks before each round, so two people dialling one queue (an agent and their
+ *  manager, 2026-12-23) don't ring the same borrower. */
+export async function debtorsCalledSince(
+  clientId: string,
+  debtorIds: string[],
+  sinceIso: string,
+): Promise<Set<string>> {
+  if (!debtorIds.length) return new Set();
+  const open = new Date(Date.now() - CALLED_ELSEWHERE_MINUTES * 60_000).toISOString();
+  const { data, error } = await db()
+    .from("telephony_calls")
+    .select("debtor_id, started_at, ended_at")
+    .eq("client_id", clientId)
+    .eq("direction", "outbound")
+    .gte("started_at", sinceIso < open ? sinceIso : open)
+    .in("debtor_id", debtorIds);
+  if (error) throw new Error(`Could not check recent calls (${error.message})`);
+  const since = Date.parse(sinceIso);
+  return new Set(
+    ((data ?? []) as { debtor_id: string; started_at: string; ended_at: string | null }[])
+      .filter((r) => !r.ended_at || Date.parse(r.started_at) >= since)
+      .map((r) => r.debtor_id),
+  );
+}
+
+/** Is someone else in the company calling this borrower, or did they in the last half hour?
+ *  Rules in dialer/called-elsewhere.ts. */
+export async function borrowerCalledElsewhere(
+  clientId: string,
+  debtorId: string,
+  agentId: string | null,
+): Promise<boolean> {
+  const { data, error } = await db()
+    .from("telephony_calls")
+    .select("id, agent_id, agent_handle, request_extension, ended_at")
+    .eq("client_id", clientId)
+    .eq("debtor_id", debtorId)
+    .eq("direction", "outbound")
+    .gte("started_at", new Date(Date.now() - CALLED_ELSEWHERE_MINUTES * 60_000).toISOString());
+  if (error) throw new Error(`Could not check recent calls (${error.message})`);
+  const rows = (data ?? []) as {
+    id: string;
+    agent_id: string | null;
+    agent_handle: string | null;
+    request_extension: string | null;
+    ended_at: string | null;
+  }[];
+  if (!rows.length) return false;
+  const [{ data: me }, { data: ai }] = await Promise.all([
+    db()
+      .from("agents")
+      .select("agent_phone, agent_extension")
+      .eq("id", agentId ?? "")
+      .maybeSingle(),
+    db()
+      .from("ai_calls")
+      .select("ledger_id")
+      .in(
+        "ledger_id",
+        rows.map((r) => r.id),
+      ),
+  ]);
+  const own = me as { agent_phone: string | null; agent_extension: string | null } | null;
+  const aiIds = new Set(((ai ?? []) as { ledger_id: string }[]).map((r) => r.ledger_id));
+  return calledElsewhere(
+    rows.map((r) => ({
+      agentId: r.agent_id,
+      handle: r.agent_handle,
+      requestExtension: r.request_extension,
+      ended: !!r.ended_at,
+      isAi: aiIds.has(r.id),
+    })),
+    {
+      agentId,
+      handles: [own?.agent_phone, own?.agent_extension].flatMap((h) =>
+        h?.trim() ? [h.trim()] : [],
+      ),
+    },
+  );
 }
 
 export async function updateLedger(id: string, patch: Record<string, unknown>): Promise<void> {

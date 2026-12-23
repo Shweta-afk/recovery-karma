@@ -33,6 +33,7 @@ import {
   ledgerByProviderCallId,
   loadTelephonySettings,
   debtorsCalledToday,
+  debtorsCalledSince,
   openPredictiveCalls,
   predictiveQueueForPortfolios,
   prepareCall,
@@ -692,6 +693,31 @@ async function logoutSession(session: PredictiveSession): Promise<void> {
  * Every number still goes through prepareCall: do-not-call, IST window, channel reservation and a
  * ledger row before the vendor is called. The ledger row has no agent until the answer names one.
  */
+/** The next borrowers to ring, minus any someone else has called since this run started or is on
+ *  a call with now. Those are left out for the rest of the run. Looks at the head of the list only:
+ *  a round never opens anywhere near that many calls. */
+async function notCalledByOthers(
+  clientId: string,
+  runId: string,
+  run: DialerRun,
+  remaining: DialTarget[],
+): Promise<DialTarget[]> {
+  const head = remaining.slice(0, 150);
+  try {
+    const called = await debtorsCalledSince(
+      clientId,
+      head.map((t) => t.id),
+      new Date(run.startedAt).toISOString(),
+    );
+    if (!called.size) return head;
+    skippedTargets.set(runId, new Set([...(skippedTargets.get(runId) ?? []), ...called]));
+    return head.filter((t) => !called.has(t.id));
+  } catch (err) {
+    console.warn("[dialer]", err instanceof Error ? err.message : String(err));
+    return head;
+  }
+}
+
 async function predictiveDial(
   run: DialerRun,
   targets: DialTarget[],
@@ -790,7 +816,8 @@ async function predictiveDial(
   }
   if (!n) return { run };
 
-  const batch = remaining.slice(0, n);
+  const batch = (await notCalledByOthers(session.clientId, idPrefix, run, remaining)).slice(0, n);
+  if (!batch.length) return { run };
   const { run: withLegs, opened } = engine.openLegs(run, batch, { idPrefix, vendorRouted: true });
   // Two steps (2026-11-25):
   //   1. One call at a time: DNC check, caller number, line reservation and ledger row
@@ -1155,7 +1182,12 @@ async function topUpRun(
   } else {
     const inFlight = run.legs.filter((l) => !isTerminal(l.state)).length;
     const dialed = new Set(run.legs.map((l) => l.debtorId));
-    const remaining = targets.filter((t) => !dialed.has(t.id));
+    const remaining = await notCalledByOthers(
+      caller.clientId,
+      data.runId,
+      run,
+      targets.filter((t) => !dialed.has(t.id)),
+    );
     batch = engine.planDialBatch({
       settings: run.settings,
       queue: remaining,
