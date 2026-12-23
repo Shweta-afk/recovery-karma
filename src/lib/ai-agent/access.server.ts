@@ -1,7 +1,7 @@
 // Which AI portfolios a person may work with: the company's, checked against their own access (RLS).
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "../supabase-admin.server";
-import { AI_PILOT_COMPANY_IDS } from "./pilot";
+import { aiIsOn } from "./settings.server";
 import { recordingMarker } from "../telephony/recording-marker";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables newer than generated types
@@ -13,16 +13,17 @@ export const asCaller = (token: string) =>
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
 
+/** Portfolios the AI works on that this person can see. `withClosed` (reports) also keeps closed
+ *  ones, ones since switched off, and a company whose AI calling has ended. */
 export async function aiPortfolios(
   token: string,
   clientId: string,
   withClosed = false,
 ): Promise<string[]> {
-  if (!AI_PILOT_COMPANY_IDS.has(clientId)) return [];
-  const { data, error } = await db()
-    .from("ai_call_portfolios")
-    .select("portfolio_id")
-    .eq("client_id", clientId);
+  if (!withClosed && !(await aiIsOn(clientId))) return [];
+  let on = db().from("ai_call_portfolios").select("portfolio_id").eq("client_id", clientId);
+  if (!withClosed) on = on.eq("enabled", true);
+  const { data, error } = await on;
   if (error || !data?.length) return [];
   let q = asCaller(token)
     .from("portfolios")

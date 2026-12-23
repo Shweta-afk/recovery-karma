@@ -263,7 +263,7 @@ export async function openHandoff(
     await tellManagers(
       call,
       "AI Calls",
-      `${d.name}, from an AI call: ${HANDOFF_TEXT[reason]}. Choose an agent in AI Calls.`,
+      `${d.name}, from an AI call: ${HANDOFF_TEXT[reason]}. Choose an agent in Call Queue, AI Queue.`,
     );
 }
 

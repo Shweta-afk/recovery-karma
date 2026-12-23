@@ -22,6 +22,7 @@ import {
   stuckConnectedRows,
   teamQueueForRun,
   SILENT_PREDICTIVE_SECONDS,
+  busyOnInbound,
 } from "../src/lib/telephony/predictive-rules";
 
 process.env.SKYCRM_SECRET = "test-secret";
@@ -191,7 +192,7 @@ describe("one agent, one set of lines across runs (2026-11-21)", () => {
 
   test("calls the vendor never acknowledged are closed after the limit", () => {
     // SkyCRM sends nothing for an unanswered predictive call (2026-11-21).
-    expect(SILENT_PREDICTIVE_SECONDS).toBe(45);
+    expect(SILENT_PREDICTIVE_SECONDS).toBe(65);
     const old = new Date(now - (SILENT_PREDICTIVE_SECONDS + 1) * 1000).toISOString();
     const out = sortOpenPredictive(
       [
@@ -731,5 +732,31 @@ describe("one Productive Dial queue per team (2026-11-23)", () => {
       teamId: null,
       queue: null,
     });
+  });
+});
+
+describe("busyOnInbound (late predictive pick-ups arrive as incoming calls)", () => {
+  const now = Date.parse("2026-12-23T09:30:00Z");
+  const at = (s: number) => new Date(now - s * 1000).toISOString();
+  test("an answered incoming call keeps its agent busy", () => {
+    expect(busyOnInbound([{ agent_handle: "8626", started_at: at(10) }], ["8626"], now)).toEqual([
+      "8626",
+    ]);
+  });
+  test("other agents and old rows don't count", () => {
+    expect(busyOnInbound([{ agent_handle: "8627", started_at: at(10) }], ["8626"], now)).toEqual(
+      [],
+    );
+    expect(
+      busyOnInbound([{ agent_handle: "8626", started_at: at(30 * 60) }], ["8626"], now),
+    ).toEqual([]);
+  });
+  test("the agent's own idle phone overrides a row left open", () => {
+    expect(
+      busyOnInbound([{ agent_handle: "8626", started_at: at(60) }], ["8626"], now, {
+        handle: "8626",
+        phoneIdleSeconds: 30,
+      }),
+    ).toEqual([]);
   });
 });

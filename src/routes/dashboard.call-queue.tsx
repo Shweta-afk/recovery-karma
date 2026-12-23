@@ -137,6 +137,7 @@ import {
   getAgentsDispositions,
   getPtpFollowups,
   getTeamPtpFollowups,
+  ptpFollowupsInPortfolio,
   refreshDispositions,
   type DispositionRecord,
   type CallOutcome as StoredOutcome,
@@ -568,10 +569,15 @@ export function CallQueueContent({
   }, [agentKey]);
 
   // Recomputed whenever a call is logged (loggedOutcomes changes right after saveDisposition).
-  const ptpFollowups = useMemo(
+  const allPtpFollowups = useMemo(
     () => (isCombined ? getTeamPtpFollowups(agentId) : getPtpFollowups(agentId)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [agentKey, loggedOutcomes],
+  );
+  // The tracker and the "PTPs due today" bar follow the portfolio picked above the queue.
+  const ptpFollowups = useMemo(
+    () => ptpFollowupsInPortfolio(allPtpFollowups, activePortfolioFilter),
+    [allPtpFollowups, activePortfolioFilter],
   );
 
   // Predictive dialer driven by the real engine + simulated provider (src/lib/dialer).

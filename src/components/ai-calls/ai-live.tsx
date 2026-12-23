@@ -38,6 +38,11 @@ interface AiWork {
   openLive: (listen: boolean, callId?: string) => void;
   /** Opens a borrower's profile on their AI calls. */
   openBorrower: (debtorId: string) => void;
+  /** Barge (user, 2026-12-22): the manager's own phone rings; answering joins them to the borrower
+   *  and the AI leaves. */
+  bargeIn: (callId: string, debtorId: string) => Promise<void>;
+  /** The calls this manager has asked to take over. */
+  barged: string[];
 }
 
 const Ctx = createContext<AiWork | null>(null);
@@ -61,6 +66,31 @@ export function useNow(on: boolean): number {
     return () => clearInterval(t);
   }, [on]);
   return now;
+}
+
+/** Takes an AI conversation over; beside Listen wherever that is (user, 2026-12-23). */
+export function BargeButton({
+  call,
+  className,
+}: {
+  call: Pick<AiLiveCall, "callId" | "debtorId">;
+  className?: string;
+}) {
+  const { bargeIn, barged } = useAiWork();
+  const asked = barged.includes(call.callId);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className={cn("h-7 gap-1.5 text-xs", className)}
+      title="Your phone rings. Answer it to talk to the borrower; the AI leaves the call."
+      disabled={asked}
+      onClick={() => void bargeIn(call.callId, call.debtorId)}
+    >
+      <PhoneIncoming className="h-3.5 w-3.5" />
+      {asked ? "Ringing your phone…" : "Barge in"}
+    </Button>
+  );
 }
 
 function resultLine(i: AiQueueItem): string {
@@ -95,6 +125,21 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
       action: { label: "Open", onClick: () => openBorrower(i.debtorId) },
     }),
   );
+
+  const [barged, setBarged] = useState<string[]>([]);
+  const bargeIn = useCallback(async (callId: string, debtorId: string) => {
+    setBarged((b) => [...b.slice(-20), callId]);
+    try {
+      const accessToken = await getAccessToken();
+      await bargeAiCall({ data: { accessToken, callId, debtorId } });
+      toast.success("Your phone is ringing", {
+        description: "Answer it to take over. The AI leaves the call when you are on.",
+      });
+    } catch (e) {
+      setBarged((b) => b.filter((id) => id !== callId));
+      toast.error(e instanceof Error ? e.message : "Could not barge in.");
+    }
+  }, []);
 
   const stopSound = () => {
     sound?.close();
@@ -150,7 +195,7 @@ export function AiQueueProvider({ children }: { children: ReactNode }) {
   }, [pickedUp.map((c) => c.callId).join()]);
 
   return (
-    <Ctx.Provider value={{ queue, openLive, openBorrower }}>
+    <Ctx.Provider value={{ queue, openLive, openBorrower, bargeIn, barged }}>
       {children}
       {windowOpen && (
         <LiveWindow
@@ -254,6 +299,7 @@ export function AiLiveBar() {
                 >
                   <FileText className="h-3.5 w-3.5" /> Read live
                 </Button>
+                <BargeButton call={c} />
               </>
             )}
           </span>
@@ -326,23 +372,6 @@ function LiveWindow({
 
   const callId = live ? call.callId : "";
   const debtorId = live ? call.debtorId : "";
-  // Barge (user, 2026-12-22): the manager's own phone rings; answering joins them to the borrower
-  // and the AI leaves.
-  const [barging, setBarging] = useState("");
-  const barge = async () => {
-    if (!callId || barging === callId) return;
-    setBarging(callId);
-    try {
-      const accessToken = await getAccessToken();
-      await bargeAiCall({ data: { accessToken, callId, debtorId } });
-      toast.success("Your phone is ringing", {
-        description: "Answer it to take over. The AI leaves the call when you are on.",
-      });
-    } catch (e) {
-      setBarging("");
-      toast.error(e instanceof Error ? e.message : "Could not barge in.");
-    }
-  };
   useEffect(() => {
     if (!callId) return;
     let gone = false;
@@ -484,18 +513,7 @@ function LiveWindow({
             <Headphones className="h-3.5 w-3.5" /> Listen
           </Button>
         )}
-        {live && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1.5 text-xs"
-            disabled={barging === callId}
-            onClick={() => void barge()}
-          >
-            <PhoneIncoming className="h-3.5 w-3.5" />
-            {barging === callId ? "Ringing your phone…" : "Barge in"}
-          </Button>
-        )}
+        {live && <BargeButton call={call} className="h-8" />}
         {shown && (
           <Button
             size="sm"

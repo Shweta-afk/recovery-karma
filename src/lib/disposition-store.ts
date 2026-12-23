@@ -588,6 +588,8 @@ export interface PtpFollowup {
   prevAttempts: number;
   notes: string;
   dpd?: number;
+  /** Portfolio of the account the promise was made on; Call Queue's portfolio tabs filter by it. */
+  portfolioId?: string;
 }
 
 /** A commitment the debtor or agent made that has a due date and can therefore be MISSED —
@@ -805,6 +807,7 @@ export function computePtpFollowups(
       prevAttempts: callsBefore(scopeRecords, latest),
       notes: latest.notes,
       dpd: latest.dpd,
+      portfolioId: latest.portfolioId,
     });
   }
 
@@ -830,6 +833,12 @@ export function getTeamPtpFollowups(agentIds: string[]): PtpFollowup[] {
     all.filter((d) => idSet.has(d.agentId)),
     all,
   );
+}
+
+/** The PTPs of one portfolio, or every one for "all" (user, 2026-12-23: with a portfolio picked,
+ * the Call Queue's PTP tracker shows only that portfolio's). */
+export function ptpFollowupsInPortfolio(rows: PtpFollowup[], portfolioId: string): PtpFollowup[] {
+  return portfolioId === "all" ? rows : rows.filter((p) => p.portfolioId === portfolioId);
 }
 
 export function getTeamDispositions(teamId: string): DispositionRecord[] {

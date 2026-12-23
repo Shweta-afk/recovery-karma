@@ -700,6 +700,13 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   (`roundStorageKey`, `dial-rounds.ts`, tested in `scripts/dial-rounds.test.ts`); the server clamps
   `roundSince` to today (`skipSince`). Round 1 = from midnight IST, the old rule. Manager queue
   Productive Dial has no rounds yet (always round 1).
+- **Late pick-ups crossed calls (fixed 2026-12-23).** A predictive call with no event after
+  `SILENT_PREDICTIVE_SECONDS` is closed as no answer, but SkyCRM rings up to ~60 s: ~1% of answers
+  come after 45 s (max 58 s seen). Such a borrower reached the agent as an "incoming call", the run
+  thought the agent free and dialled the next borrower, whose screen opened while the agent was
+  talking to the late one (Abhiyanta, ext 8626, 23 Dec 14:59: Mayank heard, Jay's screen shown).
+  Now 65 s, and an agent on an answered incoming call (`busyOnInbound`, 20 min, unless their phone
+  reports idle) is not counted free. Tested in `scripts/predictive-dial.test.ts`.
 - **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
   silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
   ended those legs, counted them as pending, and stopped for good once pending reached free agents
@@ -777,8 +784,35 @@ are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, live 2
 to `erase_company_data`). Agent instructions and the vendor console setup are in
 `docs/AI_AGENT_INSTRUCTIONS.md`.
 
-- **Axiotta Technologies only (user, 2026-12-15):** `AI_PILOT_COMPANY_IDS`, checked when a call is placed and
-  again when it is dialled. The page is superadmin-only; no company screen shows any of this.
+- **AI calling per company (user, 2026-12-23; `migrations/20261224_ai_calling_per_company.sql`,
+  live 2026-12-23; without the table AI is off for
+  everyone).** Server-only `client_ai_settings`, one row per company, off unless a row says on; it
+  replaced the company list in the code (`pilot.ts`). Read through `ai-agent/settings.server.ts` (10 s
+  cache), rules pure in `ai-agent/settings.ts` (tested in `scripts/ai-company-settings.test.ts`).
+  **Superadmin** (AI Calling page, and company → Settings; `AiCompaniesCard`): on/off, AI agents
+  assigned (`max_calls`), minutes a month. **Company admin** (Admin → AI Calling, hidden while off;
+  `ai-settings-actions.server.ts`): pause, hours within 08:00-20:00, whether the AI may name the file's
+  settlement amount, automatic hand-over. **Per portfolio** (user, 2026-12-23): on/off (`ai_call_portfolios.enabled`) and
+  the lender name the AI says (typed, never copied from `lender_name`), set by the admin or the
+  portfolio's own manager on upload step 4 or its header's "AI calls" button
+  (`ai-portfolio-button.tsx`; rule `requirePortfolioOwner`, `portfolio-owner.server.ts`).
+  **Loan details**: `ai-agent/loan-details.ts` turns KNOWN bank-file columns into facts the AI may tell
+  the borrower (`loan_details`); sent only with `SARVAM_LOAN_DETAILS=on`, which needs agent version 15.
+  Add a new lender's headers there; never send the whole `extra` bag (PAN, relatives, agents' remarks),
+  and never tell a slash date that could be read two ways. **Managers** start and stop calls in
+  Call Queue → AI Queue, where the Needs an agent card now also is.
+  **The AI has 3 extensions: 8612, 8622, 8623 (2026-12-23).** 8638 8639 8641 8642 went to RR debt's
+  agents, which stopped every AI call for an hour. To move an extension between the AI and people,
+  change all three: `PRODUCTIVE_EXTRA_EXTENSIONS` / `FORMER_AI_EXTENSIONS`, the gateway's
+  `AI_PRODUCTIVE_LINES` (it signs in as each one), and `client_ai_settings.max_calls`. Assigning an AI
+  extension to a person is now refused, and `aiLinesProblem` holds the list instead of failing accounts.
+  AI agents are assigned per company by COUNT (user, 2026-12-23); the server keeps the total within
+  `AI_AGENTS` (`agentsFree`), so nobody uses another company's. No particular extension is a
+  company's: all sit in one calling queue, with one script and voice. `teamsToDial` caps each company and skips one that can't call now, so it never holds up the others. A new company
+  needs calling set up, its own AI-only numbers and a portfolio switched on. Switching off (company or
+  portfolio) takes its waiting accounts off the list; pausing keeps them. One phone number is on one AI
+  call at a time across companies (`assertNotBeingCalled`): the gateway knows a borrower only by number.
+  ⚠️ The vendor's written permission to call for other companies is still not recorded.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.

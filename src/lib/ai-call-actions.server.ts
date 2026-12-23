@@ -8,7 +8,7 @@ import { logSuperadminActivity } from "./superadmin-actions.server";
 import { listAiCalls, placeAiCall, sarvamConfig, type AiCallRow } from "./ai-agent/sarvam.server";
 import { AI_LANGUAGE_CODES } from "./ai-agent/languages";
 import { AI_REFUSAL_MESSAGE, aiCallVariables } from "./ai-agent/sarvam-rules";
-import { AI_PILOT_COMPANY_IDS } from "./ai-agent/pilot";
+import { aiIsOn, allAiSettings } from "./ai-agent/settings.server";
 
 async function requireSuperadmin(token: string) {
   const caller = await verifySuperadminCaller(token);
@@ -32,12 +32,14 @@ export const getAiCallsOverview = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<AiCallsOverview> => {
     await requireSuperadmin(data.accessToken);
     const cfg = sarvamConfig();
+    // Before the migration is applied there are none: the page still opens and says so.
+    const known = await allAiSettings().catch(() => new Map());
     const [{ rows, tableMissing }, { data: clients }] = await Promise.all([
       listAiCalls(100),
       getSupabaseAdmin()
         .from("clients")
         .select("id, company_name")
-        .in("id", [...AI_PILOT_COMPANY_IDS])
+        .in("id", [...known.keys()])
         .is("closed_at", null)
         .order("company_name"),
     ]);
@@ -93,8 +95,7 @@ export const startAiTestCall = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireSuperadmin(data.accessToken);
-    if (!AI_PILOT_COMPANY_IDS.has(data.clientId))
-      throw new Error(AI_REFUSAL_MESSAGE.not_pilot_company);
+    if (!(await aiIsOn(data.clientId))) throw new Error(AI_REFUSAL_MESSAGE.company_off);
     const { data: client } = await getSupabaseAdmin()
       .from("clients")
       .select("id, company_name")

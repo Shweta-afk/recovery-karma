@@ -10,6 +10,7 @@ import { pausedServices } from "../service-pause.server";
 import { normalisePhone } from "../telephony/guard-rules";
 import { todayIstKey } from "../date-filter";
 import { aiNumbers } from "./test-people.server";
+import { aiSettings } from "./settings.server";
 import {
   AI_REFUSAL_MESSAGE,
   aiCallRefusal,
@@ -46,7 +47,24 @@ export interface PlaceAiCallInput {
   productive?: boolean;
 }
 
-/** Checks the pilot list, pause, do-not-call and the 08:00–20:00 window, writes the ledger row,
+/** The gateway knows a borrower who picks up only by their phone number, so one number may be on one
+ *  AI call at a time across ALL companies: two companies with the same borrower would otherwise mix
+ *  up whose loan the AI talks about. */
+async function assertNotBeingCalled(phone: string): Promise<void> {
+  const { data, error } = await db()
+    .from("ai_calls")
+    .select("id")
+    .eq("phone", phone)
+    .in("status", ["dialling", "requested", "placed"])
+    .is("bridge_ended_at", null)
+    .gt("created_at", new Date(Date.now() - 5 * 60_000).toISOString())
+    .limit(1);
+  if (error) throw new Error("Could not check whether this number is already being called.");
+  // Says nothing about who: it may be another company's call.
+  if (data?.length) throw new Error("This number was busy with another call. Add it again later.");
+}
+
+/** Checks the company's switch, the numbers it may ring, pause, do-not-call and the 08:00–20:00 window, writes the ledger row,
  *  then asks the vendor to dial. Throws a readable reason when the call may not go out. */
 export async function placeAiCall(
   input: PlaceAiCallInput,
@@ -55,13 +73,15 @@ export async function placeAiCall(
   const bridge = await import("./bridge.server");
   if (!input.productive) await bridge.assertBridgeFree();
   const phone = normalisePhone(input.phone);
-  const [dnc, paused, pilotNumbers] = await Promise.all([
+  const [dnc, paused, pilotNumbers, company] = await Promise.all([
     doNotCallSet(input.clientId, [phone]),
     pausedServices(input.clientId),
     aiNumbers(input.clientId, cfg.pilotNumbers, input.debtorId),
+    aiSettings(input.clientId),
+    assertNotBeingCalled(phone),
   ]);
   const refusal = aiCallRefusal({
-    clientId: input.clientId,
+    company,
     phone,
     pilotNumbers,
     onDoNotCall: dnc.size > 0,

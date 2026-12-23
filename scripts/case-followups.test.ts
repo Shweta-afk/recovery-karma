@@ -12,6 +12,7 @@ import {
   computePtpFollowups,
   effectiveDisposition,
   loanKeyOf,
+  ptpFollowupsInPortfolio,
   type DispositionRecord,
 } from "../src/lib/disposition-store";
 
@@ -216,4 +217,16 @@ test("a partial payment ends an earlier PTP; without a balance date it promises 
   expect(effectiveDisposition([ptp, part])?.id).toBe(part.id);
   expect(computePtpFollowups([ptp, part])).toHaveLength(0);
   expect(computeCaseFollowups([ptp, part])).toHaveLength(0);
+});
+
+test("with a portfolio picked, only that portfolio's PTPs are listed", () => {
+  const promise = { outcome: "promised" as const, ptpDate: dateOnly(1), ptpAmount: 5000 };
+  const rows = computePtpFollowups([
+    disp({ ...promise, debtorId: "d1", portfolioId: "p1" }),
+    disp({ ...promise, debtorId: "d2", portfolioId: "p2" }),
+    disp({ ...promise, debtorId: "d3" }), // portfolio unknown: only under "all"
+  ]);
+  expect(ptpFollowupsInPortfolio(rows, "p1").map((r) => r.debtorId)).toEqual(["d1"]);
+  expect(ptpFollowupsInPortfolio(rows, "p2").map((r) => r.debtorId)).toEqual(["d2"]);
+  expect(ptpFollowupsInPortfolio(rows, "all")).toHaveLength(3);
 });

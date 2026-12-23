@@ -18,6 +18,7 @@ import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
 import { askVendor, requireSarvamConfig } from "./sarvam.server";
 import type { AiLanguage } from "./languages";
 import { aiNumbers } from "./test-people.server";
+import { aiSettings } from "./settings.server";
 import {
   BRIDGE_STALE_SECONDS,
   bridgeBusy,
@@ -31,7 +32,7 @@ import {
   type BridgeEvent,
   type BridgeLine,
 } from "./bridge-rules";
-import { PRODUCTIVE_EXTRA_EXTENSIONS } from "./productive-rules";
+import { FORMER_AI_EXTENSIONS, PRODUCTIVE_EXTRA_EXTENSIONS } from "./productive-rules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
 const db = () => getSupabaseAdmin() as any;
@@ -83,6 +84,43 @@ async function assertExtensionIsTheAis(extension: string): Promise<void> {
     .limit(1);
   if (error) throw new Error("Could not check the AI's extensions.");
   if (data?.length) throw new Error(`Extension ${extension} belongs to a person.`);
+}
+
+/** The extensions that belong to the AI: never to be given to a person. */
+export function aiExtensions(): Set<string> {
+  const lines = readBridgeConfig(process.env)?.lines ?? [];
+  return new Set([...lines.map((l) => l.extension), ...PRODUCTIVE_EXTRA_EXTENSIONS]);
+}
+
+const formerOut = new Set<string>();
+let linesChecked = { at: 0, problem: null as string | null };
+
+/** Why no AI call may start for any company, or null. Asked before an account is taken off the list:
+ *  on 2026-12-23 four AI extensions were given to people and 380 accounts were used up as "failed". */
+export async function aiLinesProblem(): Promise<string | null> {
+  if (Date.now() - linesChecked.at < 15_000) return linesChecked.problem;
+  let problem: string | null = null;
+  const line = readBridgeConfig(process.env)?.lines[0];
+  try {
+    if (line) {
+      await Promise.all([
+        assertLineIsTheAis(line),
+        ...PRODUCTIVE_EXTRA_EXTENSIONS.map((e) => assertExtensionIsTheAis(e)),
+      ]);
+      const pd = getTelephonyProvider().predictive;
+      for (const e of FORMER_AI_EXTENSIONS) {
+        if (!pd || formerOut.has(e)) continue;
+        await pd.logoutQueue(e, line.queue);
+        formerOut.add(e);
+        console.log(`[ai-bridge] ${e} is out of the AI's queue`);
+      }
+    }
+  } catch (e) {
+    console.warn(`[ai-bridge] AI calls held: ${e instanceof Error ? e.message : String(e)}`);
+    problem = "The AI's phones are not ready. Contact SamvadX if this does not clear.";
+  }
+  linesChecked = { at: Date.now(), problem };
+  return problem;
 }
 
 /** An ordinary AI call is one borrower for one extension: take Productive Dial's extra
@@ -141,14 +179,15 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   try {
     const pd = prov.predictive;
     if (!pd) throw new Error("This calling service can't ring the borrower first.");
-    const [dnc, paused, pilotNumbers] = await Promise.all([
+    const [dnc, paused, pilotNumbers, company] = await Promise.all([
       doNotCallSet(call.client_id, [call.phone]),
       pausedServices(call.client_id),
       aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
+      aiSettings(call.client_id),
       assertLineIsTheAis(line),
     ]);
     const refusal = aiCallRefusal({
-      clientId: call.client_id,
+      company,
       phone: call.phone,
       pilotNumbers,
       onDoNotCall: dnc.size > 0,
@@ -219,15 +258,16 @@ export async function productiveDial(aiCallId: string): Promise<void> {
   const prov = getTelephonyProvider();
   const pd = prov.predictive;
   if (!pd) throw new Error("This calling service can't ring the borrower first.");
-  const [dnc, paused, pilotNumbers] = await Promise.all([
+  const [dnc, paused, pilotNumbers, company] = await Promise.all([
     doNotCallSet(call.client_id, [call.phone]),
     pausedServices(call.client_id),
     aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
+    aiSettings(call.client_id),
     assertLineIsTheAis(line),
     ...PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) => assertExtensionIsTheAis(extension)),
   ]);
   const refusal = aiCallRefusal({
-    clientId: call.client_id,
+    company,
     phone: call.phone,
     pilotNumbers,
     onDoNotCall: dnc.size > 0,

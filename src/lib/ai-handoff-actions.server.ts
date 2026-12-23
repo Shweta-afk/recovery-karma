@@ -95,11 +95,13 @@ export const getAiConversations = createServerFn({ method: "POST" })
 
 async function requireManager(
   token: string,
-  withClosed = false,
+  /** The report: a company admin may read it too, and it keeps closed and switched-off portfolios. */
+  report = false,
 ): Promise<VerifiedCaller & { agentId: string; portfolioIds: string[] }> {
   const c = await verifyCaller(token);
-  if (!c?.agentId || c.role !== "manager") throw new Error("Only the manager can do this.");
-  const portfolioIds = await aiPortfolios(token, c.clientId, withClosed);
+  if (!c?.agentId || (c.role !== "manager" && !(report && c.role === "admin")))
+    throw new Error("Only the manager can do this.");
+  const portfolioIds = await aiPortfolios(token, c.clientId, report);
   if (!portfolioIds.length) throw new Error("AI calls are not switched on for you.");
   return { ...c, agentId: c.agentId, portfolioIds };
 }

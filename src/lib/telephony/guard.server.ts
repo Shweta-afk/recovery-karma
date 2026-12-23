@@ -28,6 +28,8 @@ import {
 } from "./did-rules";
 import {
   SILENT_PREDICTIVE_SECONDS,
+  INBOUND_BUSY_MINUTES,
+  busyOnInbound,
   pickPredictiveLedger,
   sortOpenPredictive,
   stuckConnectedRows,
@@ -383,7 +385,7 @@ export async function aiNumberRefusal(
   requirePrefix: boolean,
 ): Promise<string | null> {
   const dids = await loadCompanyDids(clientId);
-  if (!dids.length) return null;
+  if (!dids.length) return "Your company has no calling numbers for the AI yet.";
   const [usedToday, trunk] = await Promise.all([callsTodayByDid(dids), loadTrunk()]);
   const pick = pickCallerNumber({
     dids,
@@ -723,7 +725,32 @@ export async function openPredictiveCalls(
   }
   const stuckIds = new Set(stuck.map((r) => r.id));
   const rows = all.filter((r) => !stuckIds.has(r.id));
-  const { silent, waiting, busy, queued } = sortOpenPredictive(rows, handles, Date.now());
+  const sorted = sortOpenPredictive(rows, handles, Date.now());
+  const { silent, waiting, queued } = sorted;
+  // An agent on an answered incoming call (how a late predictive pick-up arrives) is not free.
+  const { data: inbound, error: inErr } = handles.length
+    ? await db()
+        .from("telephony_calls")
+        .select("agent_handle, started_at")
+        .eq("client_id", clientId)
+        .eq("direction", "inbound")
+        .eq("status", "connected")
+        .is("ended_at", null)
+        .in("agent_handle", handles)
+        .gt("started_at", new Date(Date.now() - INBOUND_BUSY_MINUTES * 60_000).toISOString())
+    : { data: [], error: null };
+  if (inErr) console.warn(`[telephony-guard] open inbound read failed: ${inErr.message}`);
+  const busy = [
+    ...new Set([
+      ...sorted.busy,
+      ...busyOnInbound(
+        (inbound ?? []) as { agent_handle: string | null; started_at: string }[],
+        handles,
+        Date.now(),
+        idle,
+      ),
+    ]),
+  ];
   if (silent.length) {
     const { error: closeErr } = await db()
       .from("telephony_calls")

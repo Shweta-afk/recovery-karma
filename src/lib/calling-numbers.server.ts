@@ -7,6 +7,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, type VerifiedCaller } from "./supabase-admin.server";
+import { requirePortfolioOwner } from "./portfolio-owner.server";
 import { didUsage, loadCompanyDids, loadTrunk, type CompanyDid } from "./telephony/guard.server";
 import {
   capLevel,
@@ -79,38 +80,6 @@ async function companyNumbers(clientId: string): Promise<CompanyDid[]> {
   return (await loadCompanyDids(clientId))
     .filter((d) => d.use !== "inbound")
     .sort((a, b) => a.number.localeCompare(b.number));
-}
-
-/** Throws unless the caller may choose numbers for this portfolio: an admin of its company, or a
- *  manager who owns it (manager_id) or manages its team. */
-async function requirePortfolioOwner(caller: VerifiedCaller, portfolioId: string) {
-  if (caller.role !== "admin" && caller.role !== "manager")
-    throw new Error("Only a manager or admin can choose a portfolio's calling numbers.");
-  const { data: p } = await db()
-    .from("portfolios")
-    .select("id, client_id, manager_id, team_id, name")
-    .eq("id", portfolioId)
-    .maybeSingle();
-  const portfolio = p as {
-    id: string;
-    client_id: string;
-    manager_id: string | null;
-    team_id: string | null;
-    name: string;
-  } | null;
-  if (!portfolio || portfolio.client_id !== caller.clientId) throw new Error("Portfolio not found");
-  if (caller.role === "admin") return portfolio;
-  if (portfolio.manager_id && portfolio.manager_id === caller.agentId) return portfolio;
-  if (portfolio.team_id && caller.agentId) {
-    const { data: team } = await db()
-      .from("teams")
-      .select("id")
-      .eq("id", portfolio.team_id)
-      .eq("manager_id", caller.agentId)
-      .maybeSingle();
-    if (team) return portfolio;
-  }
-  throw new Error("You can only choose calling numbers for your own portfolios.");
 }
 
 // ─── Manual Dial dock ─────────────────────────────────────────────────────────
@@ -334,7 +303,7 @@ export const getPortfolioNumbers = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<PortfolioNumbers> => {
     const caller = await requireCaller(data.accessToken);
-    if (data.portfolioId) await requirePortfolioOwner(caller, data.portfolioId);
+    if (data.portfolioId) await requirePortfolioOwner(caller, data.portfolioId, "calling numbers");
     else if (caller.role !== "admin" && caller.role !== "manager")
       throw new Error("Only a manager or admin can choose calling numbers.");
     const dids = await companyNumbers(caller.clientId);
@@ -369,7 +338,7 @@ export const setPortfolioNumbers = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireCaller(data.accessToken);
-    await requirePortfolioOwner(caller, data.portfolioId);
+    await requirePortfolioOwner(caller, data.portfolioId, "calling numbers");
     const allowed = new Set(
       portfolioNumberChoices(await companyNumbers(caller.clientId)).map((d) => d.id),
     );
