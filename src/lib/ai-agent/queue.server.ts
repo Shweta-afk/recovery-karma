@@ -1,12 +1,13 @@
 // AI calls from Call Queue (pilot, 2026-12-16): accounts handed to the AI wait in ai_call_queue and
 // are called from here, one per free AI line (several lines since 2026-12-22), so the page may be closed and a restart loses nothing. Every
-// call goes through placeAiCall (pilot company, pilot numbers, hours, do-not-call, pause).
+// call goes through placeAiCall (company switched on, portfolio switched on, hours, do-not-call,
+// pause). Every company shares the AI's lines; each has its own limit (client_ai_settings).
 // Rules are pure in queue-rules.ts.
 
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
 import { bridgeFreeLines } from "./bridge.server";
-import { AI_PILOT_COMPANY_IDS } from "./pilot";
+import { aiHold, aiSettings, allAiSettings } from "./settings.server";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
 import { withinCallWindow } from "../telephony/guard-rules";
@@ -28,10 +29,11 @@ import {
   type RunningCall,
 } from "./queue-rules";
 import { recordingsOf } from "./access.server";
-import { ringOver, teamsToDial, type TeamState } from "./productive-rules";
+import { ringOver, teamsToDial, type CompanyRoom, type TeamState } from "./productive-rules";
 import { recordAiCallResult } from "./sarvam.server";
 import { brokePromise, callbackDueNow, followUp, historyWords, leaveToPeople } from "./history";
 import { loadBorrowerHistory } from "./history.server";
+import { loanDetailsAsOf, loanDetailsWords } from "./loan-details";
 import { handoffReason } from "./handoff-rules";
 import { openHandoff, proposeSettlement, remindAgent, type HandoffCall } from "./handoffs.server";
 
@@ -64,18 +66,43 @@ async function finish(id: string, status: "done" | "failed", reason: string | nu
  *  company's lines would still be free for its people afterwards. */
 export const LINES_KEPT_FOR_AGENTS = 4;
 
-/** Why the AI can't call for this company now for want of a number, or null. The list waits. */
-export function noAiNumber(clientId: string): Promise<string | null> {
-  return aiNumberRefusal(clientId, getTelephonyProvider().name === "skycrm");
+/** Why the AI isn't calling for this company now (switched off, paused, hours, minutes, numbers),
+ *  or null. The list waits. */
+export async function whyWaiting(clientId: string): Promise<string | null> {
+  return (
+    (await aiHold(clientId)) ??
+    (await aiNumberRefusal(clientId, getTelephonyProvider().name === "skycrm"))
+  );
+}
+
+/** What each of these companies may dial now; one that can't call at all is left out. */
+async function companyRooms(clientIds: Iterable<string>): Promise<Map<string, CompanyRoom>> {
+  const rooms = new Map<string, CompanyRoom>();
+  await Promise.all(
+    [...new Set(clientIds)].map(async (clientId) => {
+      try {
+        const s = await aiSettings(clientId);
+        if (!s?.on || (await whyWaiting(clientId))) return;
+        // Agents first: never take the company's last free lines.
+        const { lines } = await channelsFor(clientId, await loadTelephonySettings(clientId));
+        const room = lines - LINES_KEPT_FOR_AGENTS;
+        if (room > 0) rooms.set(clientId, { maxCalls: s.maxCalls, lines: room });
+      } catch (e) {
+        // One company's trouble must not stop the others.
+        console.warn(`[ai-queue] ${clientId}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }),
+  );
+  return rooms;
 }
 
 const shownReason = new Map<string, { at: number; reason: string | null }>();
 
-/** The same for the AI Queue screen, which asks every few seconds: counted once a minute. */
-export async function noAiNumberForScreen(clientId: string): Promise<string | null> {
+/** The same for the AI Queue screen, which asks every few seconds: worked out twice a minute. */
+export async function whyWaitingForScreen(clientId: string): Promise<string | null> {
   const known = shownReason.get(clientId);
-  if (known && Date.now() - known.at < 60_000) return known.reason;
-  const reason = await noAiNumber(clientId).catch(() => null);
+  if (known && Date.now() - known.at < 30_000) return known.reason;
+  const reason = await whyWaiting(clientId).catch(() => null);
   shownReason.set(clientId, { at: Date.now(), reason });
   return reason;
 }
@@ -139,11 +166,14 @@ async function ordinaryCalling(): Promise<boolean> {
 
 /** The next account to call: teams (portfolios) take turns, and within one the list keeps its order. */
 async function nextWaiting(): Promise<Waiting | null> {
+  const on = [...(await allAiSettings()).values()].filter((s) => s.on).map((s) => s.clientId);
+  if (!on.length) return null;
   const { data: ports, error } = await db()
     .from("ai_call_portfolios")
     .select("portfolio_id")
     .eq("productive", false)
-    .in("client_id", [...AI_PILOT_COMPANY_IDS]);
+    .eq("enabled", true)
+    .in("client_id", on);
   if (error) throw new Error(error.message);
   const candidates: { portfolioId: string; lastStartedAt: string | null; first: Waiting }[] = [];
   for (const { portfolio_id } of (ports ?? []) as { portfolio_id: string }[]) {
@@ -170,7 +200,9 @@ async function nextWaiting(): Promise<Waiting | null> {
     const lastStartedAt = (last.data as { started_at: string }[] | null)?.[0]?.started_at ?? null;
     candidates.push({ portfolioId: portfolio_id, lastStartedAt, first: row });
   }
-  const turn = nextPortfolioTurn(candidates);
+  // A company that can't call now gives its turn away.
+  const rooms = await companyRooms(candidates.map((c) => c.first.client_id));
+  const turn = nextPortfolioTurn(candidates.filter((c) => rooms.has(c.first.client_id)));
   return candidates.find((c) => c.portfolioId === turn)?.first ?? null;
 }
 
@@ -200,10 +232,6 @@ export async function aiQueueTick(): Promise<void> {
 
   // Every line on a call, or in the gap after one: try again next tick.
   if ((await bridgeFreeLines()) < 1) return;
-  // The company's agents are using nearly every line: wait, never take one from them.
-  const { lines } = await channelsFor(next.client_id, await loadTelephonySettings(next.client_id));
-  if (lines <= LINES_KEPT_FOR_AGENTS) return;
-  if (await noAiNumber(next.client_id)) return;
   const { data: claimed, error: claimError } = await db()
     .from("ai_call_queue")
     .update({ status: "calling", started_at: new Date().toISOString() })
@@ -225,16 +253,24 @@ export async function aiQueueTick(): Promise<void> {
 async function productiveStep(mayDial: boolean): Promise<boolean> {
   const { data: ports, error } = await db()
     .from("ai_call_portfolios")
-    .select("portfolio_id, client_id, portfolios(team_id)")
-    .eq("productive", true)
-    .in("client_id", [...AI_PILOT_COMPANY_IDS]);
+    .select("portfolio_id, client_id, enabled, portfolios(team_id)")
+    .eq("productive", true);
   if (error || !ports?.length) return false;
+  // Portfolios just switched off stay in here: their calls still under way must be closed.
   const teamOf = new Map<string, string>();
+  const clientOf = new Map<string, string>();
+  const enabled = new Set<string>();
   for (const p of ports as {
     portfolio_id: string;
+    client_id: string;
+    enabled: boolean;
     portfolios: { team_id: string | null } | null;
-  }[])
-    teamOf.set(p.portfolio_id, p.portfolios?.team_id ?? p.portfolio_id);
+  }[]) {
+    const teamId = p.portfolios?.team_id ?? p.portfolio_id;
+    teamOf.set(p.portfolio_id, teamId);
+    clientOf.set(teamId, p.client_id);
+    if (p.enabled) enabled.add(p.portfolio_id);
+  }
   const ids = [...teamOf.keys()];
 
   // Accounts being called now, with their AI call's state.
@@ -249,7 +285,14 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
   const team = (id: string) => {
     let t = teams.get(id);
     if (!t) {
-      t = { teamId: id, talking: 0, ringing: 0, lastStartedAt: null, hasWaiting: false };
+      t = {
+        teamId: id,
+        clientId: clientOf.get(id)!,
+        talking: 0,
+        ringing: 0,
+        lastStartedAt: null,
+        hasWaiting: false,
+      };
       teams.set(id, t);
     }
     return t;
@@ -303,7 +346,7 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
         .order("started_at", { ascending: false })
         .limit(1),
     ]);
-    if (w?.length) t.hasWaiting = true;
+    if (w?.length && enabled.has(pid)) t.hasWaiting = true;
     const at = (last as { started_at: string }[] | null)?.[0]?.started_at ?? null;
     if (at && (!t.lastStartedAt || at > t.lastStartedAt)) t.lastStartedAt = at;
   }
@@ -311,8 +354,10 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
   const busy = [...teams.values()].some((t) => t.talking + t.ringing > 0);
   if (!mayDial) return busy;
   let started = false;
-  for (const tid of teamsToDial([...teams.values()])) {
-    const pids = [...teamOf].filter(([, t]) => t === tid).map(([p]) => p);
+  const all = [...teams.values()];
+  const rooms = await companyRooms(all.filter((t) => t.hasWaiting).map((t) => t.clientId));
+  for (const tid of teamsToDial(all, rooms)) {
+    const pids = [...teamOf].filter(([p, t]) => t === tid && enabled.has(p)).map(([p]) => p);
     const { data } = await db()
       .from("ai_call_queue")
       .select("id, client_id, debtor_id, ai_call_id, started_at")
@@ -323,13 +368,6 @@ async function productiveStep(mayDial: boolean): Promise<boolean> {
       .limit(1);
     const next = (data as Waiting[] | null)?.[0];
     if (!next) continue;
-    // Agents first: never take the company's last free lines.
-    const { lines } = await channelsFor(
-      next.client_id,
-      await loadTelephonySettings(next.client_id),
-    );
-    if (lines <= LINES_KEPT_FOR_AGENTS) return true;
-    if (await noAiNumber(next.client_id)) continue;
     const { data: claimed } = await db()
       .from("ai_call_queue")
       .update({ status: "calling", started_at: new Date().toISOString() })
@@ -366,10 +404,11 @@ async function callAccount(row: Waiting, productive = false): Promise<string> {
       .from("ai_call_portfolios")
       .select("bank_name, is_test")
       .eq("portfolio_id", d.portfolio_id)
+      .eq("enabled", true)
       .maybeSingle(),
     db()
       .from("portfolios")
-      .select("closed_at, deleted_at, end_date")
+      .select("closed_at, deleted_at, end_date, uploaded_at")
       .eq("id", d.portfolio_id)
       .maybeSingle(),
     db().from("clients").select("company_name").eq("id", row.client_id).maybeSingle(),
@@ -404,7 +443,19 @@ async function callAccount(row: Waiting, productive = false): Promise<string> {
     if (leave) throw new Error(leave);
   }
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
+  if (!(await aiSettings(row.client_id))?.offerSettlement) input.settlementOffer = null;
   input.history = historyWords(history, today, now);
+  // Only with agent version 15 or later, whose instructions use it (docs/AI_AGENT_INSTRUCTIONS.md).
+  if (process.env.SARVAM_LOAN_DETAILS === "on")
+    input.loanDetails = loanDetailsAsOf(
+      loanDetailsWords({
+        product: history.product,
+        emi: d.emi_amount,
+        amountDue: input.amountDue,
+        extra: d.extra,
+      }),
+      pf.uploaded_at,
+    );
   if (brokePromise(history, today)) input.purpose = "broken_ptp";
   // What the borrower asked for in the last conversation comes before an older missed promise.
   input.purpose = followUp(history, today, now)?.purpose ?? input.purpose;

@@ -82,6 +82,7 @@ import { errorText } from "@/lib/app-error";
 import { PurgeRequestButton } from "@/components/data-purge/purge-request-button";
 import { PortfolioNumbersButton } from "@/components/telephony/calling-numbers";
 import { DialLinesButton } from "@/components/portfolio/dial-lines-button";
+import { AiPortfolioButton } from "@/components/portfolio/ai-portfolio-button";
 import { ReopenPortfolioButton } from "@/components/portfolio/reopen-portfolio-button";
 import { ClosedFeedbackButton } from "@/components/portfolio/closed-feedback-button";
 
@@ -1301,6 +1302,9 @@ export function PortfolioDetail({
               <DialLinesButton portfolioId={p.id} settings={raw?.settings} />
             )}
             <PortfolioNumbersButton portfolioId={p.id} portfolioName={p.name} />
+            {p.status !== "closed" && (
+              <AiPortfolioButton key={p.id} portfolioId={p.id} portfolioName={p.name} />
+            )}
             <PurgeRequestButton portfolioId={p.id} portfolioName={p.name} />
             {/* Closed by hand OR by its end date passing — both are left off the Feedback File
                 page's picker, so this is the only way to their file. */}

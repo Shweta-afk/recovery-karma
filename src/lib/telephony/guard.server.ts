@@ -383,7 +383,7 @@ export async function aiNumberRefusal(
   requirePrefix: boolean,
 ): Promise<string | null> {
   const dids = await loadCompanyDids(clientId);
-  if (!dids.length) return null;
+  if (!dids.length) return "Your company has no calling numbers for the AI yet.";
   const [usedToday, trunk] = await Promise.all([callsTodayByDid(dids), loadTrunk()]);
   const pick = pickCallerNumber({
     dids,

@@ -3,6 +3,7 @@
 // server runs the list (ai-agent/queue.server.ts), so the page may be closed.
 import { useState } from "react";
 import { useAiWork } from "@/components/ai-calls/ai-live";
+import { AiHandoffs } from "@/components/ai-calls/ai-handoffs";
 import { AiResultsQueue } from "@/components/ai-calls/ai-results-queue";
 import { cn } from "@/lib/utils";
 import {
@@ -24,6 +25,7 @@ export function AiQueueTab({ managerId, agentIds }: { managerId: string; agentId
   if (!portfolio) return null;
   return (
     <div className="space-y-4">
+      <AiHandoffs refreshKey={queue.items.map((i) => i.status).join()} />
       <div className="flex rounded-md border border-border p-0.5 w-fit" role="tablist">
         {(
           [

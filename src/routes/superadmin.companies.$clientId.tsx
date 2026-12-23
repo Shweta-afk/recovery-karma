@@ -69,6 +69,7 @@ import { PLATFORM_SUBDOMAIN, addressFor } from "@/lib/company-address";
 import { CompanyTelephonyCard } from "@/components/telephony/company-telephony-card";
 import { CompanyTeamsCard } from "@/components/superadmin/company-teams-card";
 import { ServiceAllocationCard } from "@/components/superadmin/service-allocation-card";
+import { AiCompaniesCard } from "@/components/superadmin/ai-companies-card";
 import { CompanyFeaturesCard } from "@/components/superadmin/company-features-card";
 
 type EditableRole = "agent" | "manager" | "admin" | "auditor";
@@ -827,6 +828,7 @@ function SuperadminCompanyDetailPage() {
         </TabsContent>
 
         <TabsContent value="settings" className="space-y-6 pt-2">
+          <AiCompaniesCard clientId={clientId} />
           <CompanyFeaturesCard clientId={clientId} />
           <Card>
             <CardHeader className="border-b border-border pb-3">

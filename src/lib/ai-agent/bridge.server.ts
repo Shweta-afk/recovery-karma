@@ -18,6 +18,7 @@ import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
 import { askVendor, requireSarvamConfig } from "./sarvam.server";
 import type { AiLanguage } from "./languages";
 import { aiNumbers } from "./test-people.server";
+import { aiSettings } from "./settings.server";
 import {
   BRIDGE_STALE_SECONDS,
   bridgeBusy,
@@ -141,14 +142,15 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
   try {
     const pd = prov.predictive;
     if (!pd) throw new Error("This calling service can't ring the borrower first.");
-    const [dnc, paused, pilotNumbers] = await Promise.all([
+    const [dnc, paused, pilotNumbers, company] = await Promise.all([
       doNotCallSet(call.client_id, [call.phone]),
       pausedServices(call.client_id),
       aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
+      aiSettings(call.client_id),
       assertLineIsTheAis(line),
     ]);
     const refusal = aiCallRefusal({
-      clientId: call.client_id,
+      company,
       phone: call.phone,
       pilotNumbers,
       onDoNotCall: dnc.size > 0,
@@ -219,15 +221,16 @@ export async function productiveDial(aiCallId: string): Promise<void> {
   const prov = getTelephonyProvider();
   const pd = prov.predictive;
   if (!pd) throw new Error("This calling service can't ring the borrower first.");
-  const [dnc, paused, pilotNumbers] = await Promise.all([
+  const [dnc, paused, pilotNumbers, company] = await Promise.all([
     doNotCallSet(call.client_id, [call.phone]),
     pausedServices(call.client_id),
     aiNumbers(call.client_id, requireSarvamConfig().pilotNumbers, call.debtor_id),
+    aiSettings(call.client_id),
     assertLineIsTheAis(line),
     ...PRODUCTIVE_EXTRA_EXTENSIONS.map((extension) => assertExtensionIsTheAis(extension)),
   ]);
   const refusal = aiCallRefusal({
-    clientId: call.client_id,
+    company,
     phone: call.phone,
     pilotNumbers,
     onDoNotCall: dnc.size > 0,

@@ -41,8 +41,18 @@ describe("config", () => {
 });
 
 describe("who an AI call may go to", () => {
+  const company = {
+    clientId: "c1",
+    on: true,
+    maxCalls: 2,
+    monthlyMinutes: null,
+    paused: false,
+    windowStart: "08:00",
+    windowEnd: "20:00",
+    offerSettlement: true,
+  };
   const base = {
-    clientId: "0a3aedc6-4227-455c-8c89-6821194e2442",
+    company,
     pilotNumbers: cfg.pilotNumbers,
     onDoNotCall: false,
     callingPaused: false,
@@ -51,9 +61,19 @@ describe("who an AI call may go to", () => {
   test("pilot number in shift is allowed", () => {
     expect(aiCallRefusal({ ...base, phone: "+919876543210" })).toBeNull();
   });
-  test("any company but Axiotta Technologies is refused", () => {
-    const other = { ...base, clientId: "11111111-1111-1111-1111-111111111111" };
-    expect(aiCallRefusal({ ...other, phone: "9876543210" })).toBe("not_pilot_company");
+  test("a company switched off, without settings, or paused by its admin is refused", () => {
+    const phone = "9876543210";
+    expect(aiCallRefusal({ ...base, company: null, phone })).toBe("company_off");
+    expect(aiCallRefusal({ ...base, company: { ...company, on: false }, phone })).toBe(
+      "company_off",
+    );
+    expect(aiCallRefusal({ ...base, company: { ...company, paused: true }, phone })).toBe(
+      "company_paused",
+    );
+  });
+  test("the company's own hours apply inside 8 am-8 pm", () => {
+    const early = { ...company, windowEnd: "08:01" };
+    expect(aiCallRefusal({ ...base, company: early, phone: "9876543210" })).toBe("outside_window");
   });
   test("any other number is refused during the pilot", () => {
     expect(aiCallRefusal({ ...base, phone: "9000000000" })).toBe("not_pilot_number");

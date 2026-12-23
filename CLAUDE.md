@@ -777,8 +777,30 @@ are stored in server-only `ai_calls` (`migrations/20261207_ai_calls.sql`, live 2
 to `erase_company_data`). Agent instructions and the vendor console setup are in
 `docs/AI_AGENT_INSTRUCTIONS.md`.
 
-- **Axiotta Technologies only (user, 2026-12-15):** `AI_PILOT_COMPANY_IDS`, checked when a call is placed and
-  again when it is dialled. The page is superadmin-only; no company screen shows any of this.
+- **AI calling per company (user, 2026-12-23; `migrations/20261224_ai_calling_per_company.sql`, NOT LIVE
+  until applied, and it must be applied BEFORE the code is deployed: without the table AI is off for
+  everyone).** Server-only `client_ai_settings`, one row per company, off unless a row says on; it
+  replaced the company list in the code (`pilot.ts`). Read through `ai-agent/settings.server.ts` (10 s
+  cache), rules pure in `ai-agent/settings.ts` (tested in `scripts/ai-company-settings.test.ts`).
+  **Superadmin** (AI Calling page, and company → Settings; `AiCompaniesCard`): on/off, AI agents
+  assigned (`max_calls`), minutes a month. **Company admin** (Admin → AI Calling, hidden while off;
+  `ai-settings-actions.server.ts`): pause, hours within 08:00-20:00, whether the AI may name the file's
+  settlement amount, automatic hand-over. **Per portfolio** (user, 2026-12-23): on/off (`ai_call_portfolios.enabled`) and
+  the lender name the AI says (typed, never copied from `lender_name`), set by the admin or the
+  portfolio's own manager on upload step 4 or its header's "AI calls" button
+  (`ai-portfolio-button.tsx`; rule `requirePortfolioOwner`, `portfolio-owner.server.ts`).
+  **Loan details**: `ai-agent/loan-details.ts` turns KNOWN bank-file columns into facts the AI may tell
+  the borrower (`loan_details`); sent only with `SARVAM_LOAN_DETAILS=on`, which needs agent version 15.
+  Add a new lender's headers there; never send the whole `extra` bag (PAN, relatives, agents' remarks),
+  and never tell a slash date that could be read two ways. **Managers** start and stop calls in
+  Call Queue → AI Queue, where the Needs an agent card now also is.
+  AI agents are assigned per company by COUNT (user, 2026-12-23); the server keeps the total within
+  `AI_AGENTS` (`agentsFree`), so nobody uses another company's. No particular extension is a
+  company's: all sit in one calling queue, with one script and voice. `teamsToDial` caps each company and skips one that can't call now, so it never holds up the others. A new company
+  needs calling set up, its own AI-only numbers and a portfolio switched on. Switching off (company or
+  portfolio) takes its waiting accounts off the list; pausing keeps them. One phone number is on one AI
+  call at a time across companies (`assertNotBeingCalled`): the gateway knows a borrower only by number.
+  ⚠️ The vendor's written permission to call for other companies is still not recorded.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.

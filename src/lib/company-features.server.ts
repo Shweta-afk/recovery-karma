@@ -6,6 +6,8 @@ import { z, tokenSchema, idSchema } from "./schemas";
 import { getSupabaseAdmin, verifyCaller, verifySuperadminCaller } from "./supabase-admin.server";
 import { logSuperadminActivity } from "./superadmin-actions.server";
 import { managesAiCalls } from "./ai-agent/test-people.server";
+import { aiIsOn } from "./ai-agent/settings.server";
+import { aiPortfolios } from "./ai-agent/access.server";
 import { NO_FEATURES, type CompanyFeatures, type FeatureKey } from "./company-features";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
@@ -32,8 +34,14 @@ export const getMyFeatures = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<CompanyFeatures> => {
     const c = await verifyCaller(data.accessToken);
     if (!c) return NO_FEATURES;
-    const [features, aiCalls] = await Promise.all([loadFeatures(c.clientId), managesAiCalls(c)]);
-    return { ...features, aiCalls };
+    const runsAi = c.role === "admin" || c.role === "manager";
+    const [features, aiCalls, aiOn, worked] = await Promise.all([
+      loadFeatures(c.clientId),
+      managesAiCalls(c),
+      runsAi ? aiIsOn(c.clientId) : false,
+      runsAi ? aiPortfolios(data.accessToken, c.clientId, true).catch(() => []) : [],
+    ]);
+    return { ...features, aiCalls, aiCalling: aiOn, aiReport: worked.length > 0 };
   });
 
 export const getCompanyFeatures = createServerFn({ method: "POST" })

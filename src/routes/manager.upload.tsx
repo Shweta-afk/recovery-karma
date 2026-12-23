@@ -90,6 +90,14 @@ import {
   savePortfolioNumbers,
   usePortfolioNumbers,
 } from "@/components/telephony/calling-numbers";
+import {
+  AiPortfolioFields,
+  NO_AI,
+  saveAiPortfolio,
+  type AiChoice,
+} from "@/components/portfolio/ai-portfolio-button";
+import { lenderNameProblem } from "@/lib/ai-agent/settings";
+import { useCompanyFeatures } from "@/lib/use-company-features";
 
 export const Route = createFileRoute("/manager/upload")({
   head: () => ({ meta: [{ title: "Portfolio Upload · SamvadX" }] }),
@@ -243,6 +251,8 @@ function PortfolioUploadPage() {
   // Which company numbers this portfolio's Call Queue calls go out on (saved after upload).
   const numberChoices = usePortfolioNumbers(null);
   const [numberIds, setNumberIds] = useState<string[]>([]);
+  const { aiCalling } = useCompanyFeatures();
+  const [ai, setAi] = useState<AiChoice>(NO_AI);
 
   // Upload progress
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -469,6 +479,12 @@ function PortfolioUploadPage() {
             "This portfolio's Call Queue calls won't go out until you choose them (portfolio page → Calling numbers).",
         });
       }
+      if (aiCalling && ai.on)
+        await saveAiPortfolio(portfolio.id, ai).catch((e) =>
+          toast.error(errorText(e, "Portfolio uploaded, but AI calls weren't switched on"), {
+            description: "Switch them on from the portfolio page → AI calls.",
+          }),
+        );
       // Learn this bank's mapping so future uploads auto-apply it
       await saveTemplate(lenderName, rawHeaders, mapping);
 
@@ -506,6 +522,7 @@ function PortfolioUploadPage() {
     setSettings(DEFAULT_PORTFOLIO_SETTINGS);
     setAllocation({});
     setNumberIds([]);
+    setAi(NO_AI);
     setUploadProgress(0);
   };
 
@@ -989,9 +1006,22 @@ function PortfolioUploadPage() {
                         />
                       </div>
                     )}
+                    {aiCalling && (
+                      <div className="mt-5 border-t border-border pt-4">
+                        <AiPortfolioFields value={ai} onChange={setAi} />
+                      </div>
+                    )}
                   </fieldset>
                   {step === "settings" && (
-                    <Button className="mt-5 w-full" onClick={() => setStep("assign")}>
+                    <Button
+                      className="mt-5 w-full"
+                      onClick={() => {
+                        const problem =
+                          aiCalling && ai.on ? lenderNameProblem(ai.lenderName) : null;
+                        if (problem) toast.error(problem);
+                        else setStep("assign");
+                      }}
+                    >
                       Continue to Assign Agents <ArrowRight className="h-3.5 w-3.5 ml-1" />
                     </Button>
                   )}

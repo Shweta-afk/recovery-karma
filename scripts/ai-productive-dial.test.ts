@@ -10,6 +10,7 @@ import {
 
 const t = (teamId: string, o: Partial<TeamState> = {}): TeamState => ({
   teamId,
+  clientId: "c1",
   talking: 0,
   ringing: 0,
   lastStartedAt: null,
@@ -17,21 +18,25 @@ const t = (teamId: string, o: Partial<TeamState> = {}): TeamState => ({
   ...o,
 });
 
+/** One company with nothing in its way, unless told otherwise. */
+const dial = (teams: TeamState[], rooms: [string, number, number][] = [["c1", 99, 99]]) =>
+  teamsToDial(teams, new Map(rooms.map(([id, maxCalls, lines]) => [id, { maxCalls, lines }])));
+
 describe("AI Productive Dial pacing", () => {
   test("a team at its limit waits; one below it dials", () => {
     expect(
-      teamsToDial([t("a", { talking: 1, ringing: AI_PER_TEAM - 1 }), t("b", { talking: 1 })]),
+      dial([t("a", { talking: 1, ringing: AI_PER_TEAM - 1 }), t("b", { talking: 1 })]),
     ).toEqual(["b"]);
   });
   test("never more ringing or talking than AI extensions", () => {
     const full = Array.from({ length: AI_AGENTS }, (_, i) => t(`f${i}`, { talking: 1 }));
-    expect(teamsToDial([...full, t("x")])).toEqual([]);
+    expect(dial([...full, t("x")])).toEqual([]);
     const nearly = [
       t("a", { talking: AI_PER_TEAM }),
       t("b", { ringing: AI_AGENTS - AI_PER_TEAM - 1 }),
       t("c"),
     ];
-    expect(teamsToDial(nearly).length).toBe(1);
+    expect(dial(nearly).length).toBe(1);
   });
   test("longest-waiting teams first, one dial each per step", () => {
     const teams = [
@@ -39,10 +44,23 @@ describe("AI Productive Dial pacing", () => {
       t("early", { lastStartedAt: "2026-12-22T10:00:00Z" }),
       t("never"),
     ];
-    expect(teamsToDial(teams)).toEqual(["never", "early", "late"]);
+    expect(dial(teams)).toEqual(["never", "early", "late"]);
   });
   test("teams with nothing waiting are skipped", () => {
-    expect(teamsToDial([t("a", { hasWaiting: false }), t("b")])).toEqual(["b"]);
+    expect(dial([t("a", { hasWaiting: false }), t("b")])).toEqual(["b"]);
+  });
+  test("a company never goes over its own limit, counting all its teams", () => {
+    const teams = [t("a", { talking: 1 }), t("b"), t("c")];
+    expect(dial(teams, [["c1", 2, 99]])).toEqual(["a"]);
+    expect(dial(teams, [["c1", 1, 99]])).toEqual([]);
+  });
+  test("a company takes no more lines than it has free", () => {
+    expect(dial([t("a"), t("b"), t("c")], [["c1", 7, 2]])).toEqual(["a", "b"]);
+  });
+  test("companies that can't call now don't hold up the ones that can", () => {
+    const stuck = Array.from({ length: 6 }, (_, i) => t(`s${i}`, { clientId: "stuck" }));
+    const ok = t("ok", { clientId: "c2", lastStartedAt: "2026-12-23T10:00:00Z" });
+    expect(dial([...stuck, ok], [["c2", 2, 5]])).toEqual(["ok"]);
   });
   test("ring timeout and caller number", () => {
     const now = Date.parse("2026-12-22T11:00:50Z");

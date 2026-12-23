@@ -20,6 +20,8 @@ export const DIALS_PER_STEP = 4;
 
 export interface TeamState {
   teamId: string;
+  /** The company it belongs to. */
+  clientId: string;
   /** AI conversations going on now for this team. */
   talking: number;
   /** Borrowers ringing for it now (no pick-up yet). */
@@ -29,17 +31,38 @@ export interface TeamState {
   hasWaiting: boolean;
 }
 
+/** What a company may still do in this step. */
+export interface CompanyRoom {
+  /** AI calls it may have ringing or talking at once (client_ai_settings.max_calls). */
+  maxCalls: number;
+  /** Lines it may still take, after the ones kept for its agents. */
+  lines: number;
+}
+
 /** Which teams get one more borrower dialled now, longest-waiting first: one each per step, a team
- *  up to AI_PER_TEAM ringing or talking, and never more in all than there are AI extensions, so
- *  whoever picks up has one free. */
-export function teamsToDial(teams: TeamState[]): string[] {
+ *  up to AI_PER_TEAM ringing or talking, a company up to its own limit, and never more in all than
+ *  there are AI extensions, so whoever picks up has one free. A company missing from `companies`
+ *  can't call now and must not hold a place in the turn: the AI's lines are shared by everyone. */
+export function teamsToDial(
+  teams: TeamState[],
+  companies: ReadonlyMap<string, CompanyRoom>,
+): string[] {
   const at = (t: TeamState) => (t.lastStartedAt ? Date.parse(t.lastStartedAt) : -Infinity);
   const busy = teams.reduce((n, t) => n + t.talking + t.ringing, 0);
   const room = Math.min(DIALS_PER_STEP, AI_AGENTS - busy);
   const out: string[] = [];
+  const active = new Map<string, number>();
+  for (const t of teams)
+    active.set(t.clientId, (active.get(t.clientId) ?? 0) + t.talking + t.ringing);
+  const dialled = new Map<string, number>();
   for (const t of [...teams].sort((a, b) => at(a) - at(b))) {
     if (out.length >= room) break;
-    if (t.hasWaiting && t.talking + t.ringing < AI_PER_TEAM) out.push(t.teamId);
+    const c = companies.get(t.clientId);
+    const now = dialled.get(t.clientId) ?? 0;
+    if (!c || !t.hasWaiting || t.talking + t.ringing >= AI_PER_TEAM) continue;
+    if (now >= c.lines || (active.get(t.clientId) ?? 0) + now >= c.maxCalls) continue;
+    out.push(t.teamId);
+    dialled.set(t.clientId, now + 1);
   }
   return out;
 }

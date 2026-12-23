@@ -4,11 +4,11 @@
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
 import { isVoicemail, onlyCallScreening, saidAlreadyPaid, saidBorrowerDied } from "./transcript";
-import { AI_PILOT_COMPANY_IDS } from "./pilot";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
 
 import { AI_LANGUAGES, type AiLanguage } from "./languages";
+import type { AiSettings } from "./settings";
 import { AI_AGENT_WEBHOOK_PATH as SARVAM_WEBHOOK_PATH } from "./webhook";
 export const SARVAM_API_BASE = "https://apps.sarvam.ai/api";
 /** Where the vendor posts results. The webhook path is served on every SamvadX address. */
@@ -73,7 +73,8 @@ export function parsePilotNumbers(raw: string): Set<string> {
 }
 
 export type AiCallRefusal =
-  | "not_pilot_company"
+  | "company_off"
+  | "company_paused"
   | "not_pilot_number"
   | "bad_number"
   | "outside_window"
@@ -81,31 +82,37 @@ export type AiCallRefusal =
   | "calling_paused";
 
 export const AI_REFUSAL_MESSAGE: Record<AiCallRefusal, string> = {
-  not_pilot_company: "AI calls are switched on for Axiotta Technologies only.",
+  company_off: "AI calling is off for this company.",
+  company_paused: "This company has paused AI calls.",
   not_pilot_number:
-    "This phone number isn't on the pilot list. AI calls go only to the pilot numbers for now.",
+    "AI calls are off for this account's portfolio, or this phone isn't on the test list.",
   bad_number: "That is not a 10-digit Indian mobile number.",
-  outside_window: "AI calls are only placed between 08:00 and 20:00 IST.",
+  outside_window: "It is outside this company's AI calling hours.",
   do_not_call: "This number is on the company's do-not-call list.",
   calling_paused: "Calling is paused for this company.",
 };
 
 /** Checks in order; the first failure wins. */
 export function aiCallRefusal(input: {
-  clientId: string;
+  /** The company's AI settings; null = it has none. */
+  company: AiSettings | null;
   phone: string;
   pilotNumbers: Set<string>;
   onDoNotCall: boolean;
   callingPaused: boolean;
   now: Date;
 }): AiCallRefusal | null {
-  if (!AI_PILOT_COMPANY_IDS.has(input.clientId)) return "not_pilot_company";
+  if (!input.company?.on) return "company_off";
   const p = normalisePhone(input.phone);
   if (!/^[6-9]\d{9}$/.test(p)) return "bad_number";
   if (!input.pilotNumbers.has(p)) return "not_pilot_number";
   if (input.callingPaused) return "calling_paused";
+  if (input.company.paused) return "company_paused";
   if (input.onDoNotCall) return "do_not_call";
-  if (!withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, input.now))
+  if (
+    !withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, input.now) ||
+    !withinCallWindow(input.company.windowStart, input.company.windowEnd, input.now)
+  )
     return "outside_window";
   return null;
 }
@@ -126,6 +133,9 @@ export interface AiCallVariablesInput {
   humanAvailable: boolean;
   /** What happened with this borrower so far (history.ts). Left out = not available. */
   history?: string;
+  /** Loan facts the AI may tell the borrower (loan-details.ts). Undefined = not sent at all: an agent
+   *  version older than 15 doesn't know the variable. */
+  loanDetails?: string;
 }
 
 const MONTHS = [
@@ -165,6 +175,7 @@ export function aiCallVariables(v: AiCallVariablesInput, today: string): Record<
     human_available: v.humanAvailable ? "yes" : "no",
     calendar: calendarWords(today),
     account_history: v.history || NOT_KNOWN,
+    ...(v.loanDetails === undefined ? {} : { loan_details: v.loanDetails || NOT_KNOWN }),
   };
 }
 
