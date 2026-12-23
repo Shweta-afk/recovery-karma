@@ -963,7 +963,7 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   amount due), says credit card not loan, and with no settlement offer notes theirs for the team.
 - Never name the vendor on company screens.
 - Never train our own model on Sarvam's transcripts (their terms forbid it).
-- **AI call campaigns (user, 2026-12-23; `migrations/20261225_ai_campaigns.sql`, NOT LIVE yet).**
+- **AI call campaigns (user, 2026-12-23; `migrations/20261225_ai_campaigns.sql`, live 2026-12-23).**
   Manager → Call Queue → AI Queue: "Schedule" beside "AI call all shown" saves the filtered / ticked
   accounts (max 5,000, FIXED at that moment) with days, hours, calls per borrower (in all, and 1 or 2 a day,
   3 h apart); the **Campaigns** view shows progress, Pause / Resume / Change / Stop. `campaignStep`
