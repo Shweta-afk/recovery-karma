@@ -689,6 +689,13 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   (`roundStorageKey`, `dial-rounds.ts`, tested in `scripts/dial-rounds.test.ts`); the server clamps
   `roundSince` to today (`skipSince`). Round 1 = from midnight IST, the old rule. Manager queue
   Productive Dial has no rounds yet (always round 1).
+- **Late pick-ups crossed calls (fixed 2026-12-23).** A predictive call with no event after
+  `SILENT_PREDICTIVE_SECONDS` is closed as no answer, but SkyCRM rings up to ~60 s: ~1% of answers
+  come after 45 s (max 58 s seen). Such a borrower reached the agent as an "incoming call", the run
+  thought the agent free and dialled the next borrower, whose screen opened while the agent was
+  talking to the late one (Abhiyanta, ext 8626, 23 Dec 14:59: Mayank heard, Jay's screen shown).
+  Now 65 s, and an agent on an answered incoming call (`busyOnInbound`, 20 min, unless their phone
+  reports idle) is not counted free. Tested in `scripts/predictive-dial.test.ts`.
 - **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
   silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
   ended those legs, counted them as pending, and stopped for good once pending reached free agents

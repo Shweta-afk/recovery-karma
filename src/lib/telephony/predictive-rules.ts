@@ -135,8 +135,39 @@ export function predictiveBatchSize(args: {
  *  end record; only an answer produces one (confirmed with SkyCRM, user 2026-11-21). So a
  *  predictive call with no callid and no event after this long is recorded as no answer and
  *  closed, freeing the agent's line for the next borrower. Before this, such calls held lines
- *  for up to 2 h (every dial said "lines busy"), then 120 s (agents sat waiting). */
-export const SILENT_PREDICTIVE_SECONDS = 45;
+ *  for up to 2 h (every dial said "lines busy"), then 120 s (agents sat waiting).
+ *  Was 45 s until 2026-12-23: SkyCRM rings for up to ~60 s, and a borrower who picked up after
+ *  45 s (1% of answers, up to 58 s) reached an agent SamvadX thought was free — the run dialled
+ *  the next borrower, whose screen opened while the agent spoke to the late one (Abhiyanta,
+ *  ext 8626, 23 Dec 14:59). */
+export const SILENT_PREDICTIVE_SECONDS = 65;
+
+/** An answered incoming call newer than this keeps its agent busy for Productive Dial pacing. */
+export const INBOUND_BUSY_MINUTES = 20;
+
+/** Agents (extensions) on an answered incoming call: a late predictive pick-up arrives as one. */
+export function busyOnInbound(
+  rows: { agent_handle: string | null; started_at: string }[],
+  handles: string[],
+  nowMs: number,
+  idle?: { handle: string | null | undefined; phoneIdleSeconds: number | null | undefined },
+): string[] {
+  const mine = new Set(handles);
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (!r.agent_handle || !mine.has(r.agent_handle)) continue;
+    if (nowMs - Date.parse(r.started_at) > INBOUND_BUSY_MINUTES * 60_000) continue;
+    // The agent's own phone says it is idle: the call is over, whatever the ledger says.
+    if (
+      idle?.handle === r.agent_handle &&
+      idle.phoneIdleSeconds != null &&
+      idle.phoneIdleSeconds >= STUCK_CONNECTED_IDLE_SECONDS
+    )
+      continue;
+    out.add(r.agent_handle);
+  }
+  return [...out];
+}
 
 export interface OpenPredictiveRow {
   id: string;
