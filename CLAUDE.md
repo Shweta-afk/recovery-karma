@@ -443,10 +443,10 @@ agent's own queue only, one line at a time): `startCall(..., { instant: true })`
 `providerCallId`, so End and the disposition reach that call. Live Calls' **Take** joins the
 line too; until 2026-11-18 it called `startCall` without `instant`, i.e. dialled the borrower again.
 
-**Managers can run both dialers on one agent's queue (user, 2026-12-23).** Manager → Call Queue →
+**Managers can run both dialers on one agent's queue or the whole team's (user, 2026-12-23).** Manager → Call Queue →
 Agent Live View → pick an agent (`bulkDial` → `canRunDialer`, `dashboard.call-queue.tsx`). Always the
 MANAGER's own phone/extension (never the team's), logged as the manager's calls; "Viewing" is locked
-while a dialer runs. "All" stays without dialers. So two people don't ring one borrower: Progressive
+while a dialer runs. "All" uses the lowest lines per agent of its portfolios (`settingsForMixedRun`). So two people don't ring one borrower: Progressive
 asks `isCalledElsewhere` before each call (someone else's call open, or in the last 30 min; the AI's only
 while open; rules `dialer/called-elsewhere.ts`), and every Productive round leaves out anyone called
 since the run started or on a call now (`notCalledByOthers`, telephony/server.ts). Both fail open. The

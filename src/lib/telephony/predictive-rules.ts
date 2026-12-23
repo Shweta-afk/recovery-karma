@@ -111,6 +111,21 @@ export function linesPerAgent(settings: { linesPerAgent?: number } | null | unde
   return Math.max(1, Math.min(MAX_LINES_PER_AGENT, n));
 }
 
+/** Settings for a run whose list spans several portfolios (a manager's whole-team view, user
+ *  2026-12-23): the first portfolio's, with the lowest lines per agent and calls per cycle of them
+ *  all, so no portfolio is dialled faster than its manager set. */
+export function settingsForMixedRun<T extends { linesPerAgent?: number; callsPerCycle: number }>(
+  primary: T,
+  all: T[],
+): T {
+  const list = all.length ? all : [primary];
+  return {
+    ...primary,
+    linesPerAgent: Math.min(...list.map(linesPerAgent)),
+    callsPerCycle: Math.min(...list.map((s) => s.callsPerCycle)),
+  };
+}
+
 /**
  * How many new borrowers to dial this tick.
  *   target = free agents × lines per agent − calls still waiting for an agent (pendingLegs)

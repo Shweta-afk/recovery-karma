@@ -68,6 +68,7 @@ import {
 } from "@/lib/portfolio-store";
 import { formatISTDate } from "@/lib/agent-time-stats";
 import { useDialerRun } from "@/lib/dialer/use-dialer-run";
+import { settingsForMixedRun } from "@/lib/telephony/predictive-rules";
 import { useProgressiveDial } from "@/lib/dialer/use-progressive-dial";
 import { ProgressiveStrip } from "@/components/call-queue/progressive-strip";
 import { checkDoNotCall, isCalledElsewhere, setWrapUp } from "@/lib/telephony-actions.server";
@@ -267,7 +268,7 @@ export function CallQueueContent({
   aiQueue?: AiQueue;
   /** The AI Queue tab: this same screen, for this portfolio, with the AI doing the calling. */
   aiPortfolio?: { id: string; name: string; isTest: boolean };
-  /** A manager who may call, looking at one agent's queue: both dialers work on it. */
+  /** A manager who may call, looking at an agent's or the whole team's queue: both dialers work. */
   bulkDial?: boolean;
   /** Told when a dialer starts or stops here. */
   onDialerActive?: (active: boolean) => void;
@@ -282,9 +283,9 @@ export function CallQueueContent({
   /** True on an agent's own queue; false when a manager is reading someone else's (or the
    * combined multi-agent view, which is never "self"). */
   const isSelf = !isCombined && agentId === actingAgentId;
-  /** Both dialers may run here: your own queue, or one agent's for a manager who may call (user,
-   *  2026-12-23). Always on the viewer's own phone, and logged as the viewer's calls. */
-  const canRunDialer = isSelf || (bulkDial && !isCombined);
+  /** Both dialers may run here: your own queue, or one agent's or the whole team's for a manager
+   *  who may call (user, 2026-12-23). Always on the viewer's own phone, and logged as the viewer's calls. */
+  const canRunDialer = isSelf || bulkDial;
   // Stable primitive for effect deps — agentId itself may be a fresh array reference every
   // render (the caller mapping agents -> ids inline), which would otherwise reload/re-fire
   // every effect below on every render instead of only when the actual membership changes.
@@ -654,11 +655,20 @@ export function CallQueueContent({
         return null;
       }
     };
+    // A whole-team list mixes portfolios, each with its own lines per agent.
+    const runSettings = isCombined
+      ? settingsForMixedRun(
+          dialerSettings,
+          [...new Set(target.map((d) => d.portfolioId))].map(
+            (id) => portfolioMeta.find((p) => p.id === id)?.settings ?? DEFAULT_PORTFOLIO_SETTINGS,
+          ),
+        )
+      : dialerSettings;
     let round = readRound();
     const startWith = (r: DialRound | null) =>
       dialer.start({
         // This button is Productive Dial whatever mode the portfolio was saved with.
-        settings: { ...dialerSettings, dialerMode: "predictive" },
+        settings: { ...runSettings, dialerMode: "predictive" },
         targets: target.map((d) => ({
           id: d.id,
           name: d.name,
@@ -1632,12 +1642,8 @@ export function CallQueueContent({
         <div className="flex items-center justify-between mb-3">
           <SectionLabel>{aiMode ? "AI Queue" : "Call Queue"} · Today</SectionLabel>
 
-          {/* Dialer controls — above the queue, not in page header. Hidden on the manager's
-              combined "whole team" view: dialerSettings below is one portfolio's config
-              (whichever debtor happens to be first in the merged list), and applying it as a
-              bulk-dial run across accounts that may span several agents' different portfolios
-              would silently use the wrong call-mode/rechurn policy for most of them. Calling
-              a specific row still works fine either way. */}
+          {/* Dialer controls — above the queue, not in page header. On the whole-team
+              view they show only for a manager who may call. */}
           {aiMode && (
             <div className="flex items-center gap-2">
               {picked.size > 0 && (
@@ -1662,7 +1668,7 @@ export function CallQueueContent({
               </Button>
             </div>
           )}
-          {!aiMode && !isCombined && (
+          {!aiMode && (!isCombined || canRunDialer) && (
             <div className="flex items-center gap-2">
               {/* Manual Dial moved out of this page entirely — it now lives in the
                 always-available ManualDialDock (bottom-left, mounted at the dashboard and

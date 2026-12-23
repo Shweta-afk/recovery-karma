@@ -125,7 +125,7 @@ function AgentLiveViewTab({
   aiQueue: AiQueue;
 }) {
   // Opens on the manager's own accounts when they may call (user, 2026-11-25: "add Productive
-  // and Progressive Dial for managers") — the whole-team view hides both dial buttons.
+  // and Progressive Dial for managers") — and both also work on the whole team since 2026-12-23.
   const [selected, setSelected] = useState<string>(self?.id ?? ALL_AGENTS);
   // "Managers can call" loads after the first render; open on My accounts once it arrives,
   // unless the manager has already picked a view.
@@ -198,16 +198,10 @@ function AgentLiveViewTab({
           <>
             Every account assigned to your {agents.length} team member
             {agents.length === 1 ? "" : "s"}, merged into one queue — same screen, same filters.
-            Productive/Progressive bulk dial is turned off here since accounts can span different
-            portfolios' settings; call a row directly instead
-            {self ? (
-              <>
-                {" "}
-                — or pick one agent, or <strong>My accounts (you)</strong>, above to use Productive
-                and Progressive Dial
-              </>
-            ) : null}
-            . Disposition/PTP logging still credits <strong>you</strong>, not whoever the account is
+            {self
+              ? " Productive and Progressive Dial work here too: borrowers who pick up come to your phone, and anyone a teammate is already calling is left out."
+              : null}{" "}
+            Disposition/PTP logging still credits <strong>you</strong>, not whoever the account is
             assigned to.
           </>
         ) : viewingSelf ? (
@@ -233,7 +227,7 @@ function AgentLiveViewTab({
         agentName={viewingAll ? "Whole Team" : selectedAgent?.name}
         withoutPortfolios={viewingSelf ? aiQueue.testPortfolioIds : undefined}
         aiQueue={aiQueue.available ? aiQueue : undefined}
-        bulkDial={!!self && !viewingAll}
+        bulkDial={!!self}
         onDialerActive={setDialing}
       />
     </div>
