@@ -6,7 +6,7 @@
 
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
-import { bridgeFreeLines } from "./bridge.server";
+import { aiLinesProblem, bridgeFreeLines } from "./bridge.server";
 import { aiHold, aiSettings, allAiSettings } from "./settings.server";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
 import { AI_CALL_WINDOW, aiCallVariables, type AiOutcome, type SarvamResult } from "./sarvam-rules";
@@ -71,6 +71,7 @@ export const LINES_KEPT_FOR_AGENTS = 4;
 export async function whyWaiting(clientId: string): Promise<string | null> {
   return (
     (await aiHold(clientId)) ??
+    (await aiLinesProblem()) ??
     (await aiNumberRefusal(clientId, getTelephonyProvider().name === "skycrm"))
   );
 }

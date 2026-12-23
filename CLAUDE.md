@@ -794,6 +794,11 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   Add a new lender's headers there; never send the whole `extra` bag (PAN, relatives, agents' remarks),
   and never tell a slash date that could be read two ways. **Managers** start and stop calls in
   Call Queue → AI Queue, where the Needs an agent card now also is.
+  **The AI has 3 extensions: 8612, 8622, 8623 (2026-12-23).** 8638 8639 8641 8642 went to RR debt's
+  agents, which stopped every AI call for an hour. To move an extension between the AI and people,
+  change all three: `PRODUCTIVE_EXTRA_EXTENSIONS` / `FORMER_AI_EXTENSIONS`, the gateway's
+  `AI_PRODUCTIVE_LINES` (it signs in as each one), and `client_ai_settings.max_calls`. Assigning an AI
+  extension to a person is now refused, and `aiLinesProblem` holds the list instead of failing accounts.
   AI agents are assigned per company by COUNT (user, 2026-12-23); the server keeps the total within
   `AI_AGENTS` (`agentsFree`), so nobody uses another company's. No particular extension is a
   company's: all sit in one calling queue, with one script and voice. `teamsToDial` caps each company and skips one that can't call now, so it never holds up the others. A new company

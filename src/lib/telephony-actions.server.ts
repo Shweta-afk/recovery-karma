@@ -609,6 +609,13 @@ export const setAgentExtension = createServerFn({ method: "POST" })
     if (!agent) throw new Error("That user is not in this company");
     const prior = agent as { name: string; agent_extension: string | null };
 
+    if (
+      data.extension &&
+      (await import("./ai-agent/bridge.server")).aiExtensions().has(data.extension)
+    )
+      throw new Error(
+        `Extension ${data.extension} is used by the AI. Giving it to a person would stop every AI call.`,
+      );
     if (data.extension && !prior.agent_extension) {
       const settings = await loadTelephonySettings(data.clientId);
       if (settings?.seat_limit != null) {

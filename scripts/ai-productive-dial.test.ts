@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   AI_AGENTS,
   AI_PER_TEAM,
+  FORMER_AI_EXTENSIONS,
+  PRODUCTIVE_EXTRA_EXTENSIONS,
   borrowerFromCaller,
   ringOver,
   teamsToDial,
@@ -23,19 +25,17 @@ const dial = (teams: TeamState[], rooms: [string, number, number][] = [["c1", 99
   teamsToDial(teams, new Map(rooms.map(([id, maxCalls, lines]) => [id, { maxCalls, lines }])));
 
 describe("AI Productive Dial pacing", () => {
-  test("a team at its limit waits; one below it dials", () => {
-    expect(
-      dial([t("a", { talking: 1, ringing: AI_PER_TEAM - 1 }), t("b", { talking: 1 })]),
-    ).toEqual(["b"]);
+  test("an extension given to a person is no longer one of the AI's", () => {
+    expect(FORMER_AI_EXTENSIONS.filter((e) => PRODUCTIVE_EXTRA_EXTENSIONS.includes(e))).toEqual([]);
+  });
+  test("one team may use every AI agent, and then nobody else dials", () => {
+    expect(dial([t("a", { talking: 1, ringing: AI_PER_TEAM - 2 })])).toEqual(["a"]);
+    expect(dial([t("a", { talking: 1, ringing: AI_PER_TEAM - 1 }), t("b")])).toEqual([]);
   });
   test("never more ringing or talking than AI extensions", () => {
     const full = Array.from({ length: AI_AGENTS }, (_, i) => t(`f${i}`, { talking: 1 }));
     expect(dial([...full, t("x")])).toEqual([]);
-    const nearly = [
-      t("a", { talking: AI_PER_TEAM }),
-      t("b", { ringing: AI_AGENTS - AI_PER_TEAM - 1 }),
-      t("c"),
-    ];
+    const nearly = [t("a", { talking: 1 }), t("b", { ringing: AI_AGENTS - 2 }), t("c")];
     expect(dial(nearly).length).toBe(1);
   });
   test("longest-waiting teams first, one dial each per step", () => {

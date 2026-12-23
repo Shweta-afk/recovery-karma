@@ -7,12 +7,16 @@
  *  (user, 2026-12-22: "add extensions"). The calling service gives a borrower who picks up to any
  *  free one; with a single extension a second pick-up waited unheard (test, 2026-12-22 17:08).
  *  Must belong to nobody: checked before every dial. */
-export const PRODUCTIVE_EXTRA_EXTENSIONS = ["8622", "8623", "8638", "8639", "8641", "8642"];
-/** AI conversations at once: one per extension (user, 2026-12-22: "add more ai", 7). */
+export const PRODUCTIVE_EXTRA_EXTENSIONS = ["8622", "8623"];
+/** Once the AI's, now RR debt agents' phones (user, 2026-12-23). They stay in the AI's queue at the
+ *  calling service until taken out, and another company's borrower would then ring them: the AI
+ *  dials nobody until each is confirmed out (aiLinesProblem). */
+export const FORMER_AI_EXTENSIONS = ["8638", "8639", "8641", "8642"];
+/** AI conversations at once: one per extension. */
 export const AI_AGENTS = 1 + PRODUCTIVE_EXTRA_EXTENSIONS.length;
 /** Borrowers ringing or talking at once for one team, so one busy team can't take every AI agent
  *  while another waits (user, 2026-12-22: up to 4 per team, like a small team of agents). */
-export const AI_PER_TEAM = 4;
+export const AI_PER_TEAM = Math.min(4, AI_AGENTS);
 /** The calling service sends nothing for an unanswered predictive call: give up after this. */
 export const SILENT_RING_SECONDS = 45;
 /** Dials started in one 10 s step at most. */
