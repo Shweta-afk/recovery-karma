@@ -6,6 +6,7 @@ import {
   aiCallVariables,
   aiOutcome,
   billedMinutes,
+  dateForNamedDay,
   outboundRequest,
   parsePilotNumbers,
   parseSarvamWebhook,
@@ -218,6 +219,37 @@ describe("webhook", () => {
       promiseDate: "2026-12-15",
       needsHuman: false,
     });
+  });
+  test("a weekday the AI confirmed beats a saved date that is one day off", () => {
+    const thu = "2026-12-24";
+    const said = (...t: string[]) => t.map((en_text) => ({ role: "agent", en_text }));
+    const fix = (d: string, ...t: string[]) => dateForNamedDay(d, said(...t), thu);
+    expect(fix("2026-12-27", "Saturday ko poora five thousand, pakka?", "Thank you.")).toBe(
+      "2026-12-26",
+    );
+    expect(fix("2026-12-26", "शुक्रवार को कर देंगे?")).toBe("2026-12-25");
+    expect(fix("2026-12-25", "Shanivaar tak?")).toBe("2026-12-26");
+    // Already right, a week later, two days named, no day named, not a date.
+    expect(fix("2026-12-26", "Saturday, pakka?")).toBe("2026-12-26");
+    expect(fix("2027-01-03", "agle Saturday ko?")).toBe("2027-01-02");
+    expect(fix("2026-12-27", "Friday ya Saturday?")).toBe("2026-12-27");
+    expect(fix("2026-12-30", "Friday ko, pakka?")).toBe("2026-12-30");
+    expect(fix("2026-12-27", "kal kar denge?")).toBe("2026-12-27");
+    expect(fix("", "Saturday?")).toBe("");
+    // Never a day already gone, and never the borrower's own words alone.
+    expect(fix("2026-12-24", "Wednesday ko bola tha")).toBe("2026-12-24");
+    expect(dateForNamedDay("2026-12-27", [{ role: "user", en_text: "Saturday" }], thu)).toBe(
+      "2026-12-27",
+    );
+    expect(
+      aiOutcome(
+        {
+          ...result({ outcome: "ptp", ptp_amount: "5250", ptp_date: "2026-12-27" }),
+          transcript: said("Saturday ko poora five thousand two hundred fifty, pakka?"),
+        },
+        thu,
+      ).promiseDate,
+    ).toBe("2026-12-26");
   });
   test("a promise too far out or without an amount goes to a person", () => {
     expect(

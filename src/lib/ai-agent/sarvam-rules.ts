@@ -3,7 +3,13 @@
 //
 // Sarvam is never named on company screens (same rule as SkyCRM / ProfileX).
 
-import { isVoicemail, onlyCallScreening, saidAlreadyPaid, saidBorrowerDied } from "./transcript";
+import {
+  isVoicemail,
+  onlyCallScreening,
+  saidAlreadyPaid,
+  saidBorrowerDied,
+  transcriptLines,
+} from "./transcript";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalisePhone, withinCallWindow } from "../telephony/guard-rules";
 
@@ -341,6 +347,40 @@ export interface AiOutcome {
   summary: string;
 }
 
+/** Sunday to Saturday, as the AI says them in English, Hindi, Marathi and Gujarati. */
+const WEEKDAY_WORDS = [
+  /\bsunday\b|\bravi ?vaa?r\b|\bitvaar\b|रविवार|इतवार|संडे|રવિવાર/i,
+  /\bmonday\b|\bsom ?vaa?r\b|सोमवार|मंडे|સોમવાર/i,
+  /\btuesday\b|\bmangal ?vaa?r\b|मंगलवार|मंगळवार|ट्यूज़?डे|મંગળવાર/i,
+  /\bwednesday\b|\bbudh ?vaa?r\b|बुधवार|वेडनेसडे|બુધવાર/i,
+  /\bthursday\b|\bguru ?vaa?r\b|गुरुवार|गुरूवार|थर्सडे|ગુરુવાર/i,
+  /\bfriday\b|\bshukra ?vaa?r\b|शुक्रवार|फ्राइडे|શુક્રવાર/i,
+  /\bsaturday\b|\bshani ?vaa?r\b|शनिवार|सैटरडे|શનિવાર/i,
+];
+
+/** The vendor's end-of-call summary has no calendar and saves a named weekday one day off: "Saturday"
+ *  (26 Dec) came back as the 27th, "Friday" as Saturday (23 and 24 Dec 2026). When the AI's last words
+ *  naming a weekday name just one, and the saved date is a day away from it, the weekday wins. A wider
+ *  gap is left alone: they may have agreed two dates. */
+export function dateForNamedDay(date: string, transcript: unknown, today: string): string {
+  const at = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(at)) return date;
+  for (const line of transcriptLines(transcript).reverse()) {
+    if (line.who !== "ai") continue;
+    const text = `${line.text} ${line.english ?? ""}`;
+    const named = WEEKDAY_WORDS.flatMap((w, i) => (w.test(text) ? [i] : []));
+    if (!named.length) continue;
+    if (named.length > 1) return date;
+    for (const shift of [0, -1, 1]) {
+      const d = new Date(at + shift * 86_400_000);
+      const key = d.toISOString().slice(0, 10);
+      if (d.getUTCDay() === named[0]) return daysBetween(today, key) >= 0 ? key : date;
+    }
+    return date;
+  }
+  return date;
+}
+
 export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
   const v = r.variables;
   const word = (v.outcome ?? "").toLowerCase();
@@ -378,7 +418,7 @@ export function aiOutcome(r: SarvamResult, today: string): AiOutcome {
     case "ptp":
     case "settlement": {
       const amount = Number((v.ptp_amount ?? "").replace(/[^\d.]/g, ""));
-      const date = v.ptp_date ?? "";
+      const date = dateForNamedDay(v.ptp_date ?? "", r.transcript, today);
       const ok =
         amount > 0 &&
         /^\d{4}-\d{2}-\d{2}$/.test(date) &&
