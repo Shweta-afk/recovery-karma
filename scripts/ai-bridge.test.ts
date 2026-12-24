@@ -10,7 +10,8 @@ import {
   readBridgeConfig,
   type BridgeCallRow,
 } from "../src/lib/ai-agent/bridge-rules";
-import { handleAiBridge } from "../src/lib/ai-agent/bridge";
+import { handleAiBridge, handleAiHeard } from "../src/lib/ai-agent/bridge";
+import { isRecordedGreeting } from "../src/lib/ai-agent/transcript";
 
 const now = Date.parse("2026-12-15T10:00:00Z");
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
@@ -158,5 +159,57 @@ describe("the endpoint", () => {
     expect((await send()).status).toBe(401);
     expect((await send("Bearer wrong")).status).toBe(401);
     expect((await send(`Bearer ${secret}`)).status).toBe(400);
+  });
+});
+
+describe("listening before the AI joins", () => {
+  test("only a recorded message is one", () => {
+    // What the AI heard on real voicemails, 18-23 Dec 2026.
+    for (const t of [
+      "The person you are trying to reach is not available.",
+      "trying to reach is not available. At the tone",
+      "is not available. At the tone, please record your",
+      "Please record your message. When you have finished recording",
+      "Please leave a message at the tone.",
+      "is not available at the top.",
+      "The number you have dialed is currently switched off",
+      "Your call has been forwarded to an automated voice messaging system",
+    ])
+      expect([t, isRecordedGreeting(t)]).toEqual([t, true]);
+    for (const t of [
+      "",
+      "Hello, yes, who is speaking please, tell me",
+      "हेलो हाँ जी कौन बोल रहा है",
+      "Hello, who are you trying to reach?",
+      "He is not available right now, call later",
+      "Sir is not available, I am his wife",
+      // Call screening: the AI gives its name and gets through.
+      "Hi, if you record your name and reason for calling, I'll see if this person is available",
+      "Please stay on the line",
+    ])
+      expect([t, isRecordedGreeting(t)]).toEqual([t, false]);
+  });
+
+  test("the gateway's address is closed without the secret", async () => {
+    const before = { ...process.env };
+    Object.assign(process.env, {
+      AI_BRIDGE_SECRET: secret,
+      AI_BRIDGE_EXTENSION: "8612",
+      AI_BRIDGE_QUEUE: "3106",
+    });
+    const send = (auth: string, q: string) =>
+      handleAiHeard(
+        new Request(`http://x/api/ai-agent/heard?${q}`, {
+          method: "POST",
+          body: new Uint8Array(10),
+          headers: { authorization: auth },
+        }),
+      ).then((r) => r.status);
+    try {
+      expect(await send("Bearer wrong", "")).toBe(401);
+      expect(await send(`Bearer ${secret}`, "number=1&bridge_id=x")).toBe(400);
+    } finally {
+      process.env = before;
+    }
   });
 });

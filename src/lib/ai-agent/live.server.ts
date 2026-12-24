@@ -138,17 +138,21 @@ export async function receiveSound(post: AudioPost, body: Buffer): Promise<strin
   return null;
 }
 
-async function transcribe(pcm: Buffer, language: string): Promise<string> {
+export async function transcribe(
+  pcm: Buffer,
+  language: string | null,
+  timeoutMs = 10_000,
+): Promise<string> {
   const form = new FormData();
   form.append("file", new Blob([wavOf(pcm) as BlobPart], { type: "audio/wav" }), "a.wav");
   form.append("model", "whisper-large-v3-turbo");
-  form.append("language", language);
+  if (language) form.append("language", language);
   form.append("response_format", "json");
   const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: form,
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) throw new Error(`live words: ${res.status}`);
   return ((await res.json()) as { text: string }).text.trim();

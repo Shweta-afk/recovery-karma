@@ -20,6 +20,9 @@ import {
   parseSarvamWebhook,
   readSarvamConfig,
   type SarvamConfig,
+  HEARD_FIRST,
+  type SarvamResult,
+  type AiOutcome,
 } from "./sarvam-rules";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than generated types
@@ -198,6 +201,13 @@ export async function askVendor(
 export async function recordAiCallResult(aiCallId: string, body: unknown): Promise<boolean> {
   const r = parseSarvamWebhook(body);
   if (!r) return false;
+  const { data: seen } = await db()
+    .from("ai_calls")
+    .select("failure_reason")
+    .eq("id", aiCallId)
+    .maybeSingle();
+  if ((seen as { failure_reason: string | null } | null)?.failure_reason === HEARD_FIRST)
+    return true;
   const o = aiOutcome(r, todayIstKey());
   const { error } = await db()
     .from("ai_calls")
@@ -225,6 +235,51 @@ export async function recordAiCallResult(aiCallId: string, body: unknown): Promi
   const { saveOnBorrower } = await import("./queue.server");
   await saveOnBorrower(aiCallId, r, o);
   return true;
+}
+
+/** A voicemail caught before the AI joined: saved like any AI voicemail, at 0 minutes. */
+export async function recordHeardVoicemail(
+  aiCallId: string,
+  heard: string,
+  seconds: number,
+): Promise<void> {
+  const r: SarvamResult = {
+    attemptId: null,
+    status: "connected",
+    durationSeconds: seconds,
+    interactionId: null,
+    failureReason: HEARD_FIRST,
+    variables: {},
+    transcript: [{ role: "user", en_text: heard, indic_text: heard }],
+  };
+  const o: AiOutcome = {
+    outcome: "no_answer",
+    aiOutcome: "voicemail",
+    promiseAmount: null,
+    promiseDate: null,
+    callbackAt: null,
+    needsHuman: false,
+    summary: "A voicemail picked up. The call ended before the AI joined.",
+  };
+  const { error } = await db()
+    .from("ai_calls")
+    .update({
+      status: r.status,
+      failure_reason: HEARD_FIRST,
+      duration_seconds: seconds,
+      billed_minutes: 0,
+      outcome: o.outcome,
+      ai_outcome: o.aiOutcome,
+      needs_human: false,
+      summary: o.summary,
+      final_variables: {},
+      transcript: r.transcript,
+      ended_at: new Date().toISOString(),
+    })
+    .eq("id", aiCallId);
+  if (error) throw new Error(error.message);
+  const { saveOnBorrower } = await import("./queue.server");
+  await saveOnBorrower(aiCallId, r, o);
 }
 
 export interface AiCallRow {

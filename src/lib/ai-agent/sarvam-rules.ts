@@ -290,6 +290,10 @@ export interface SarvamResult {
   transcript: unknown;
 }
 
+/** On a voicemail our own gateway heard and ended before the AI joined (2026-12-24): never charged,
+ *  and the vendor's later "not answered" must not replace it. */
+export const HEARD_FIRST = "Voicemail heard before the AI joined: not charged.";
+
 const STATUSES = new Set<SarvamCallStatus>(["connected", "no_answer", "busy", "failed"]);
 
 export function parseSarvamWebhook(body: unknown): SarvamResult | null {

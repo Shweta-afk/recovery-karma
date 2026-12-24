@@ -822,6 +822,10 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   portfolio) takes its waiting accounts off the list; pausing keeps them. One phone number is on one AI
   call at a time across companies (`assertNotBeingCalled`): the gateway knows a borrower only by number.
   ⚠️ The vendor's written permission to call for other companies is still not recorded.
+- **Listen first (2026-12-24, off until `LISTEN_FIRST` is set on the gateway):** the gateway answers the
+  borrower and listens before the AI joins, because the AI service bills a whole minute per answered
+  call. Only a clear recorded message (`isRecordedGreeting`) ends the call; it is saved as a voicemail at
+  0 minutes (`HEARD_FIRST`, which the vendor's later result can't overwrite). See `infra/ai-bridge/README.md`.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.

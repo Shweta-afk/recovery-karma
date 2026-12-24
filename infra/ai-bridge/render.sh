@@ -25,6 +25,12 @@ for l in $AI_SIGNINS; do
 done
 VENDOR_MATCHES="$(for ip in $VENDOR_SIP_IPS; do echo "match = $ip"; done)"; export VENDOR_MATCHES
 AI_LINES_DASHED="$(echo $AI_LINES | tr ' ' '-')"; export AI_LINES_DASHED
+# Listening before the AI joins (2026-12-24): off unless asked for. "all", or test numbers only.
+LISTEN_FIRST="${LISTEN_FIRST:-off}"
+for n in $LISTEN_FIRST; do
+  [[ "$n" =~ ^(all|off|[6-9][0-9]{9})$ ]] || { echo "LISTEN_FIRST: use off, all or 10-digit numbers" >&2; exit 1; }
+done
+LISTEN_FIRST_DASHED="$(echo $LISTEN_FIRST | tr ' ' '-')"; export LISTEN_FIRST_DASHED
 mkdir -p "$OUT"
 for f in "$HERE"/asterisk/*.conf; do
   python3 - "$f" "$OUT/$(basename "$f")" <<'PY'

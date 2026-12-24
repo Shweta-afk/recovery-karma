@@ -8,8 +8,10 @@ import { AI_AGENT_WEBHOOK_PATH, handleAiAgentWebhook } from "./lib/ai-agent/webh
 import {
   AI_AUDIO_PATH,
   AI_BRIDGE_PATH,
+  AI_HEARD_PATH,
   handleAiAudio,
   handleAiBridge,
+  handleAiHeard,
 } from "./lib/ai-agent/bridge";
 import { ARCHIVE_CRON_PATH, handleArchiveCron } from "./lib/archive-cron.server";
 import { APP_PING_BODY, APP_PING_PATH } from "./lib/company-address";
@@ -123,6 +125,9 @@ async function handleRequest(request: Request, env: unknown, ctx: unknown): Prom
     // Our own call bridge asking to dial for a waiting AI call (src/lib/ai-agent/bridge.ts).
     if (new URL(request.url).pathname === AI_BRIDGE_PATH) {
       return await handleAiBridge(request);
+    }
+    if (new URL(request.url).pathname === AI_HEARD_PATH) {
+      return await handleAiHeard(request);
     }
     if (new URL(request.url).pathname === AI_AUDIO_PATH) {
       return await handleAiAudio(request);

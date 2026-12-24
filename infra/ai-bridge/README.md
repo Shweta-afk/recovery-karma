@@ -103,3 +103,18 @@ never touches the call: if sending fails, only listening stops. Check with
 
 Handing a live call to a person is not built yet. Plan: SkyCRM's `call_transfer` from 8612 to a free
 agent's extension. Until then keep "a person is available" off.
+
+## Listening before the AI joins (2026-12-24)
+
+The AI service charges a whole minute once its call is answered, so ending a voicemail sooner saves
+nothing. With `LISTEN_FIRST` in `/etc/samvadx-ai-bridge.env` set to `all` (or to test numbers), a
+Productive Dial borrower's side is answered first, while the AI's call keeps ringing:
+
+- a short "hello" (about 1.5 s) or 2 s of silence: the AI joins;
+- 1.5 s of unbroken speech: SamvadX (`/api/ai-agent/heard`) reads the first 3-4 s of words. Only a
+  recorded message (`isRecordedGreeting`) ends the call, saved as a voicemail at 0 billed minutes.
+  Any doubt, error or an answer slower than 4 s: the AI joins.
+
+Off by default. To change it: edit the line, then run `install.sh` with no AI call running. SamvadX
+must be deployed first (without the address, everybody is treated as a person).
+Whether the AI service charges for a call it placed that we never answer is not confirmed.

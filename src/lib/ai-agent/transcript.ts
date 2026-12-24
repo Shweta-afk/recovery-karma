@@ -42,6 +42,25 @@ export function isVoicemail(raw: unknown): boolean {
   return VOICEMAIL.test(said.find((t) => !SCREENING.test(t)) ?? "");
 }
 
+/** The first two or three seconds of a pick-up, before the AI joins: certainly a recorded message
+ *  with nobody there? (2026-12-24) Call screening is not: the AI gets through that. */
+export function isRecordedGreeting(heard: string): boolean {
+  const t = heard.replace(/\s+/g, " ").trim();
+  if (/record your name|say(ing)? your name|state your name|stay on the line|hold while/i.test(t))
+    return false;
+  return (
+    VOICEMAIL.test(t) ||
+    /\b(at|after) the tone\b/i.test(t) ||
+    // "At the tone" cut off or misheard.
+    /\bis not available[.,]? (at|after|add) the\b/i.test(t) ||
+    /(trying to reach|you(['’]re| are) calling|you (have )?called|you (have )?dial+ed)( is|['’]s)? (currently |presently )?(not (available|reachable|answering)|unavailable|switched off)/i.test(
+      t,
+    ) ||
+    /^(the )?person you(['’]re| are) trying to reach\b/i.test(t) ||
+    /forwarded to (an? )?(automat|voice)/i.test(t)
+  );
+}
+
 /** What a phone's automatic call screening says before it rings the person: the iPhone's and
  *  Google's words, and any assistant that asks for a name and a reason. */
 const SCREENING =

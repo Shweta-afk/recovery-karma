@@ -5,6 +5,8 @@
 export const AI_BRIDGE_PATH = "/api/ai-agent/bridge";
 /** The sound of the AI call going on, sent by the same bridge about once a second. */
 export const AI_AUDIO_PATH = "/api/ai-agent/audio";
+/** The first seconds of a pick-up, before the AI joins: is it a recorded message? (2026-12-24) */
+export const AI_HEARD_PATH = "/api/ai-agent/heard";
 const MAX_AUDIO = 500_000;
 
 async function fromOurBridge(request: Request, secret: string): Promise<boolean> {
@@ -34,6 +36,37 @@ export async function handleAiAudio(request: Request): Promise<Response> {
   } catch (e) {
     console.warn(`[ai-live] ${e instanceof Error ? e.message : String(e)}`);
     return json({ ok: false }, 404);
+  }
+}
+
+/** Answers {recorded: true} only when the words are a recorded message; the gateway then hangs up
+ *  before the AI service is charged. Anything unclear is a person. */
+export async function handleAiHeard(request: Request): Promise<Response> {
+  if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+  const { parseBridgeEvent, readBridgeConfig } = await import("./bridge-rules");
+  const cfg = readBridgeConfig(process.env);
+  if (!cfg) return json({ ok: false, error: "not set up" }, 503);
+  if (!(await fromOurBridge(request, cfg.secret)))
+    return json({ ok: false, error: "unauthorized" }, 401);
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_AUDIO)
+    return json({ ok: false, error: "too large" }, 413);
+  const q = new URL(request.url).searchParams;
+  const e = parseBridgeEvent(
+    new URLSearchParams({
+      event: "answered",
+      number: q.get("number") ?? "",
+      bridge_id: q.get("bridge_id") ?? "",
+    }),
+  );
+  const pcm = Buffer.from(await request.arrayBuffer());
+  if (!e || !pcm.length || pcm.length > MAX_AUDIO)
+    return json({ ok: false, error: "bad request" }, 400);
+  try {
+    const { bridgeHeard } = await import("./bridge.server");
+    return json({ ok: true, recorded: await bridgeHeard(e, pcm) });
+  } catch (err) {
+    console.warn(`[ai-bridge] heard: ${err instanceof Error ? err.message : String(err)}`);
+    return json({ ok: false, recorded: false }, 500);
   }
 }
 

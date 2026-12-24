@@ -15,7 +15,8 @@ import {
 } from "../telephony/guard.server";
 import { pausedServices } from "../service-pause.server";
 import { AI_REFUSAL_MESSAGE, aiCallRefusal } from "./sarvam-rules";
-import { askVendor, requireSarvamConfig } from "./sarvam.server";
+import { askVendor, recordHeardVoicemail, requireSarvamConfig } from "./sarvam.server";
+import { isRecordedGreeting } from "./transcript";
 import type { AiLanguage } from "./languages";
 import { aiNumbers } from "./test-people.server";
 import { aiSettings } from "./settings.server";
@@ -386,6 +387,32 @@ export async function bridgeAnswered(cfg: BridgeConfig, e: BridgeEvent): Promise
       answered_at: new Date().toISOString(),
     }).catch(() => undefined);
   if (call.status === "dialling") await askVendor(call.id, call);
+}
+
+/** The first seconds of a long greeting, before the AI joins. True: a recorded message, saved as a
+ *  voicemail, and the gateway hangs up. The gateway waits 4 s at most, then lets the AI join. */
+export async function bridgeHeard(e: BridgeEvent, pcm: Buffer): Promise<boolean> {
+  if (!process.env.GROQ_API_KEY) return false;
+  const began = Date.now();
+  const { data } = await db()
+    .from("ai_calls")
+    .select("id")
+    .eq("bridge_id", e.bridgeId)
+    .eq("phone", e.number)
+    .is("bridge_ended_at", null)
+    .maybeSingle();
+  const call = data as { id: string } | null;
+  if (!call) return false;
+  const { transcribe } = await import("./live.server");
+  const heard = await transcribe(pcm, null, 2_500);
+  const recorded = isRecordedGreeting(heard);
+  const took = Date.now() - began;
+  console.info(`[ai-bridge] heard ${call.id}: ${recorded ? "recorded" : "person"} in ${took} ms`);
+  // Too slow: the gateway may already have let the AI join, which then records the call itself.
+  if (!recorded || took > 3_000) return false;
+  // 8 kHz, two bytes a sample.
+  await recordHeardVoicemail(call.id, heard.slice(0, 500), Math.round(pcm.length / 16_000));
+  return true;
 }
 
 export async function bridgeEnded(cfg: BridgeConfig, e: BridgeEvent): Promise<void> {
