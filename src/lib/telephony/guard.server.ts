@@ -784,6 +784,64 @@ export async function openPredictiveCalls(
 }
 
 /**
+ * Spare calling queues a Productive Dial run may borrow when its team's queue is taken
+ * (`SKYCRM_SPARE_QUEUES`, comma-separated; must exist with SkyCRM). Never a queue some team
+ * holds or one of the AI's lines.
+ */
+export async function spareRunQueues(): Promise<string[]> {
+  const listed = (process.env.SKYCRM_SPARE_QUEUES ?? "")
+    .split(/[\s,]+/)
+    .map((q: string) => q.trim())
+    .filter((q: string) => /^\d{3,6}$/.test(q));
+  if (!listed.length) return [];
+  const taken = new Set<string>();
+  // AI lines: AI_BRIDGE_LINES="8612:3106,8625:3108" (extension:queue), else AI_BRIDGE_QUEUE.
+  for (const m of (process.env.AI_BRIDGE_LINES ?? "").matchAll(/:(\d{3,6})/g)) taken.add(m[1]);
+  const aiQueue = process.env.AI_BRIDGE_QUEUE?.trim();
+  if (aiQueue) taken.add(aiQueue);
+  const { data, error } = await db()
+    .from("teams")
+    .select("predictive_queue")
+    .in("predictive_queue", listed);
+  if (error) {
+    console.warn(`[telephony-guard] spare queue check failed: ${error.message}`);
+    return [];
+  }
+  for (const r of (data ?? []) as { predictive_queue: string | null }[])
+    if (r.predictive_queue) taken.add(r.predictive_queue);
+  return listed.filter((q: string) => !taken.has(q));
+}
+
+/** Queues another agent (not one of `handles`) dialled a predictive call on within `seconds`. */
+export async function queuesRecentlyUsedByOthers(
+  queues: string[],
+  handles: string[],
+  seconds: number,
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const qs = [...new Set(queues.filter(Boolean))];
+  if (!qs.length) return out;
+  const { data, error } = await db()
+    .from("telephony_calls")
+    .select("predictive_queue, request_extension")
+    .in("predictive_queue", qs)
+    .gt("started_at", new Date(Date.now() - seconds * 1000).toISOString())
+    .limit(1000);
+  if (error) {
+    // Unknown = assume busy: handing a borrower to the wrong agent is the failure that matters.
+    console.warn(`[telephony-guard] recent queue use read failed: ${error.message}`);
+    return new Set(qs);
+  }
+  const mine = new Set(handles);
+  for (const r of (data ?? []) as {
+    predictive_queue: string | null;
+    request_extension: string | null;
+  }[])
+    if (r.predictive_queue && !mine.has(r.request_extension ?? "")) out.add(r.predictive_queue);
+  return out;
+}
+
+/**
  * The Productive Dial queue for a run over these portfolios: their team's own queue
  * (teamQueueForRun). Before 20261123_team_predictive_queues.sql is applied (no column), the
  * company's queue as before.

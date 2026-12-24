@@ -53,6 +53,41 @@ export function predictiveMode(args: {
 
 export const SIM_QUEUE = "9999";
 
+/** How long after another run's last dial on a queue it stays unavailable: SkyCRM keeps ringing a
+ *  borrower up to ~60 s, and whoever is in the queue when they pick up gets them. */
+export const QUEUE_QUIET_SECONDS = 90;
+
+/**
+ * The calling queue a Productive Dial run may use (user, 2026-12-24: "they can't pass on calls
+ * between agents"). SkyCRM hands an answered borrower to ANY free extension in the call's queue,
+ * so a queue shared by two agents' runs gave Mangesh's borrower to Akash (Abhiyanta, 24 Dec: 5 of
+ * 16 answers). A run gets a queue only for ONE agent, and only a queue no other run is in and no
+ * other agent dialled on in the last QUEUE_QUIET_SECONDS — the team's queue first, then spares.
+ * null = no such queue: the run dials one line at a time, ringing the agent first (never shared).
+ */
+export function pickRunQueue(args: {
+  /** The agent extensions on this run. */
+  handles: string[];
+  teamQueue: string | null | undefined;
+  spareQueues: string[];
+  /** Queues other runs (not the ones this run replaces) are logged into. */
+  heldByOthers: Set<string>;
+  /** Queues another agent dialled on in the last QUEUE_QUIET_SECONDS. */
+  recentByOthers: Set<string>;
+}): string | null {
+  if (args.handles.length !== 1) return null;
+  const seen = new Set<string>();
+  for (const raw of [args.teamQueue, ...args.spareQueues]) {
+    const parsed = parsePredictiveQueue(raw);
+    const q = parsed.ok ? parsed.queue : null;
+    if (!q || seen.has(q)) continue;
+    seen.add(q);
+    if (args.heldByOthers.has(q) || args.recentByOthers.has(q)) continue;
+    return q;
+  }
+  return null;
+}
+
 /**
  * Which predictive queue a Productive Dial run uses: the queue of the TEAM owning the portfolios
  * being dialled (user, 2026-11-23). SkyCRM gives an answered borrower to any free agent in the

@@ -716,6 +716,19 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   talking to the late one (Abhiyanta, ext 8626, 23 Dec 14:59: Mayank heard, Jay's screen shown).
   Now 65 s, and an agent on an answered incoming call (`busyOnInbound`, 20 min, unless their phone
   reports idle) is not counted free. Tested in `scripts/predictive-dial.test.ts`.
+- **A borrower reaches only the agent who dialled them (user, 2026-12-24).** SkyCRM gives an
+  answered borrower to ANY free extension in the call's queue; with three Abhiyanta agents running
+  Productive Dial in team queue 3108, 5 of 16 answers went to another agent (their screen showed
+  only "Inbound call in progress", the dialling agent's screen never opened). Now `pickRunQueue`
+  (predictive-rules.ts, tested in `scripts/predictive-dial.test.ts`) gives a run a queue only for
+  ONE agent and only one no other run is in and no other agent dialled on in the last
+  `QUEUE_QUIET_SECONDS` (90): the team's queue first, then `SKYCRM_SPARE_QUEUES` (Railway,
+  comma-separated, must exist at SkyCRM; team and AI queues are skipped — `spareRunQueues`). No
+  free queue = the run rings the agent first, one line at a time. So a manager's run for several
+  agents is always one line per agent. "Send to a teammate" is off (server refuses), and on a
+  live call an agent's Add person / transfer reaches only managers and admins, no phone numbers
+  (`listCallTargets`, `controlMyCall`). More agents dialling several lines at once needs one
+  SkyCRM queue per agent.
 - **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
   silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
   ended those legs, counted them as pending, and stopped for good once pending reached free agents

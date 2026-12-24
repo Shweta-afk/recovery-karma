@@ -128,8 +128,9 @@ export interface WaitingActions {
   /** Ends the agent's current call so the next waiting borrower is put through (absent when the
    *  agent isn't on a call — then the borrower is already on their way). */
   onTakeNow?: () => void;
-  loadTeammates: () => Promise<QueueTeammate[]>;
-  sendToTeammate: (agentId: string) => Promise<void>;
+  /** Not offered since 2026-12-24 (user): a borrower must only reach the agent who dialled. */
+  loadTeammates?: () => Promise<QueueTeammate[]>;
+  sendToTeammate?: (agentId: string) => Promise<void>;
 }
 
 export function DialingBoard({
@@ -325,11 +326,11 @@ function WaitingSection({ calls, actions }: { calls: LiveCallEntry[]; actions?: 
   const [sending, setSending] = useState<string | null>(null);
 
   const openPicker = async () => {
-    if (!actions) return;
+    if (!actions?.loadTeammates) return;
     setPicking((p) => !p);
     if (mates) return;
     try {
-      setMates(await actions.loadTeammates());
+      setMates(await actions.loadTeammates!());
     } catch {
       setMates([]);
     }
@@ -369,18 +370,20 @@ function WaitingSection({ calls, actions }: { calls: LiveCallEntry[]; actions?: 
               Take now
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 flex-1 text-[11px]"
-            title="A teammate's phone rings with the borrower waiting longest"
-            onClick={() => void openPicker()}
-          >
-            Send to a teammate
-          </Button>
+          {actions.sendToTeammate && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 flex-1 text-[11px]"
+              title="A teammate's phone rings with the borrower waiting longest"
+              onClick={() => void openPicker()}
+            >
+              Send to a teammate
+            </Button>
+          )}
         </div>
       )}
-      {picking && actions && (
+      {picking && actions?.sendToTeammate && (
         <div className="max-h-40 overflow-y-auto border-t border-border bg-card">
           {mates === null ? (
             <p className="px-3 py-2 text-[11px] text-muted-foreground">Loading your team…</p>
@@ -398,7 +401,7 @@ function WaitingSection({ calls, actions }: { calls: LiveCallEntry[]; actions?: 
                 onClick={async () => {
                   setSending(m.id);
                   try {
-                    await actions.sendToTeammate(m.id);
+                    await actions.sendToTeammate?.(m.id);
                     setPicking(false);
                   } finally {
                     setSending(null);

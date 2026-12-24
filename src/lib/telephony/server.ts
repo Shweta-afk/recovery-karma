@@ -36,6 +36,8 @@ import {
   debtorsCalledSince,
   openPredictiveCalls,
   predictiveQueueForPortfolios,
+  queuesRecentlyUsedByOthers,
+  spareRunQueues,
   prepareCall,
   channelsFor,
   recordRefusal,
@@ -54,6 +56,8 @@ import {
   pendingLegs,
   predictiveBatchSize,
   predictiveMode,
+  pickRunQueue,
+  QUEUE_QUIET_SECONDS,
   legsClosedInLedger,
   requestExtension,
   runsSharingAgents,
@@ -998,7 +1002,19 @@ export const startDialerRun = createServerFn({ method: "POST" })
     // TEAM owning these accounts has a queue (2026-11-23: one queue per team, so a borrower who
     // picks up only reaches that team's agents); otherwise click-to-call as before.
     const prov = getTelephonyProvider();
-    let teamQueue: string | null = null;
+    const handles = agents.map((a) => agentHandleFor(prov.name, a)).filter((h): h is string => !!h);
+    // One run per agent: a second Start on the same agents replaces the earlier run instead of
+    // dialling beside it (2026-11-21, five runs on ext 8603). Its open calls still count in the
+    // new run's pacing through the ledger.
+    const older = runsSharingAgents(
+      [...predictiveSessions].map(([runId, s]) => ({
+        runId,
+        clientId: s.clientId,
+        handles: [...s.loggedIn],
+      })),
+      { runId: data.runId, clientId: caller.clientId, handles },
+    );
+    let runQueue: string | null = null;
     if (data.settings.dialerMode === "predictive") {
       const route = await predictiveQueueForPortfolios(
         caller.clientId,
@@ -1006,30 +1022,43 @@ export const startDialerRun = createServerFn({ method: "POST" })
         (await loadTelephonySettings(caller.clientId))?.predictive_queue,
       );
       if (!route.ok) throw new Error(route.message);
-      teamQueue = route.queue;
+      // A borrower may only ever reach the agent who dialled them (user, 2026-12-24): the run
+      // gets a queue nobody else is in, else it rings the agent first, one line at a time.
+      if (prov.name === "sim") runQueue = route.queue;
+      else {
+        const spares = await spareRunQueues();
+        const replacing = new Set([data.runId, ...older]);
+        const heldByOthers = new Set(
+          [...predictiveSessions]
+            .filter(([runId]) => !replacing.has(runId))
+            .map(([, s]) => s.queue),
+        );
+        const recentByOthers = await queuesRecentlyUsedByOthers(
+          [route.queue ?? "", ...spares],
+          handles,
+          QUEUE_QUIET_SECONDS,
+        );
+        runQueue = pickRunQueue({
+          handles,
+          teamQueue: route.queue,
+          spareQueues: spares,
+          heldByOthers,
+          recentByOthers,
+        });
+        if (!runQueue && route.queue)
+          console.info(
+            `[dialer] run ${data.runId}: team queue ${route.queue} in use by another agent — one line at a time`,
+          );
+      }
     }
     const routing = predictiveMode({
       dialerMode: data.settings.dialerMode,
       provider: prov.name,
       providerSupportsPredictive: !!prov.predictive,
-      predictiveQueue: teamQueue,
+      predictiveQueue: runQueue,
     });
     if (routing.mode === "vendor") {
       await endPredictiveSession(data.runId);
-      // One run per agent: a second Start on the same agents replaces the earlier run instead of
-      // dialling beside it (2026-11-21, five runs on ext 8603). Its open calls still count in the
-      // new run's pacing through the ledger.
-      const handles = agents
-        .map((a) => agentHandleFor(prov.name, a))
-        .filter((h): h is string => !!h);
-      const older = runsSharingAgents(
-        [...predictiveSessions].map(([runId, s]) => ({
-          runId,
-          clientId: s.clientId,
-          handles: [...s.loggedIn],
-        })),
-        { runId: data.runId, clientId: caller.clientId, handles },
-      );
       for (const id of older) {
         const other = runs.get(id);
         const s = predictiveSessions.get(id);
@@ -1376,18 +1405,12 @@ export const listQueueTeammates = createServerFn({ method: "POST" })
 export const sendWaitingToTeammate = createServerFn({ method: "POST" })
   .inputValidator((d: { accessToken: string; runId: string; agentId: string }) => d)
   .handler(async ({ data }) => {
-    const caller = await requireCaller(data.accessToken);
-    if (!owns(caller, `run:${data.runId}`)) throw new Error("This dialer run isn't yours.");
-    const session = predictiveSessions.get(data.runId);
-    const pd = getTelephonyProvider().predictive;
-    if (!session || !pd) throw new Error("Only works while Productive Dial is running.");
-    const mate = (await teammatesOf(caller, await runTeamId(caller.clientId, data.runId))).find(
-      (t) => t.id === data.agentId,
+    await requireCaller(data.accessToken);
+    // Turned off (user, 2026-12-24): a borrower must only reach the agent who dialled them.
+    // Agents may bring in a manager with Add person on a live call instead.
+    throw new Error(
+      "Borrowers can't be passed to another agent. Use Add person on the call to bring in your manager.",
     );
-    if (!mate) throw new Error("That person isn't on your team or has no calling extension.");
-    await pd.loginQueue(mate.extension, session.queue);
-    (session.guests ??= new Set()).add(mate.extension);
-    return { name: mate.name, extension: mate.extension };
   });
 
 // Ends one connected/ringing leg without touching the rest of the run — stopDialerRun above
