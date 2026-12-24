@@ -4,6 +4,7 @@
 // pause). Every company shares the AI's lines; each has its own limit (client_ai_settings).
 // Rules are pure in queue-rules.ts.
 
+import { offerForAi } from "../settlement-offers";
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
 import { aiLinesProblem, bridgeFreeLines } from "./bridge.server";
@@ -447,7 +448,18 @@ async function callAccount(row: Waiting, productive = false): Promise<string> {
     if (leave) throw new Error(leave);
   }
   const input = accountInput(d as QueueAccount, on.bank_name, client.company_name);
-  if (!(await aiSettings(row.client_id))?.offerSettlement) input.settlementOffer = null;
+  if ((await aiSettings(row.client_id))?.offerSettlement) {
+    // An amount set in SamvadX (user, 2026-12-24) wins over the bank file's.
+    const { data: saved, error } = await db()
+      .from("ai_settlement_offers")
+      .select("amount")
+      .eq("debtor_id", d.id)
+      .maybeSingle();
+    // Unreadable: name no amount, since the file's may have been taken back.
+    input.settlementOffer = error
+      ? null
+      : offerForAi(saved, input.settlementOffer, input.amountDue);
+  } else input.settlementOffer = null;
   input.history = historyWords(history, today, now);
   // Only with agent version 15 or later, whose instructions use it (docs/AI_AGENT_INSTRUCTIONS.md).
   if (process.env.SARVAM_LOAN_DETAILS === "on")

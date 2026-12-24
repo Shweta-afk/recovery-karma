@@ -79,6 +79,7 @@ import {
 } from "@/lib/disposition-store";
 import { getPortfolioRecovered, getPayments } from "@/lib/payments-store";
 import { errorText } from "@/lib/app-error";
+import { SettlementOffersButton } from "@/components/portfolio/settlement-offers-button";
 import { PurgeRequestButton } from "@/components/data-purge/purge-request-button";
 import { PortfolioNumbersButton } from "@/components/telephony/calling-numbers";
 import { DialLinesButton } from "@/components/portfolio/dial-lines-button";
@@ -1304,6 +1305,9 @@ export function PortfolioDetail({
             <PortfolioNumbersButton portfolioId={p.id} portfolioName={p.name} />
             {p.status !== "closed" && (
               <AiPortfolioButton key={p.id} portfolioId={p.id} portfolioName={p.name} />
+            )}
+            {p.status !== "closed" && (
+              <SettlementOffersButton key={p.id} portfolioId={p.id} portfolioName={p.name} />
             )}
             <PurgeRequestButton portfolioId={p.id} portfolioName={p.name} />
             {/* Closed by hand OR by its end date passing — both are left off the Feedback File

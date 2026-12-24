@@ -826,6 +826,13 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   borrower and listens before the AI joins, because the AI service bills a whole minute per answered
   call. Only a clear recorded message (`isRecordedGreeting`) ends the call; it is saved as a voicemail at
   0 minutes (`HEARD_FIRST`, which the vendor's later result can't overwrite). See `infra/ai-bridge/README.md`.
+- **Settlement amounts (user, 2026-12-24):** `ai_settlement_offers` (server-only,
+  `migrations/20261226_ai_settlement_offers.sql`, **NOT LIVE**) holds the lowest settlement the AI may
+  accept, set by the portfolio's manager or an admin on the borrower's Overview or by Excel
+  (portfolio header → Settlement offers; blank = no change). It wins over the bank file's "Settlement
+  Offer" column; amount NULL = no offer. Never told when it isn't less than the amount due
+  (`offerForAi`, `settlement-offers.ts`). A re-uploaded portfolio has new borrower rows, so its
+  offers must be entered again.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SettlementOfferBox } from "@/components/ai-calls/settlement-offer-box";
 import { AiConversations } from "@/components/ai-calls/ai-conversations";
 import { DebtorHistory } from "@/components/debtor-history";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -465,6 +466,8 @@ export function DebtorProfile({
                 </div>
               </div>
             </div>
+
+            <SettlementOfferBox debtorId={d.id} />
 
             <Separator />
 
