@@ -827,7 +827,7 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   call. Only a clear recorded message (`isRecordedGreeting`) ends the call; it is saved as a voicemail at
   0 minutes (`HEARD_FIRST`, which the vendor's later result can't overwrite). See `infra/ai-bridge/README.md`.
 - **Settlement amounts (user, 2026-12-24):** `ai_settlement_offers` (server-only,
-  `migrations/20261226_ai_settlement_offers.sql`, **NOT LIVE**) holds the lowest settlement the AI may
+  `migrations/20261226_ai_settlement_offers.sql`, live) holds the lowest settlement the AI may
   accept, set by the portfolio's manager or an admin on the borrower's Overview or by Excel
   (portfolio header → Settlement offers; blank = no change). It wins over the bank file's "Settlement
   Offer" column; amount NULL = no offer. Never told when it isn't less than the amount due
