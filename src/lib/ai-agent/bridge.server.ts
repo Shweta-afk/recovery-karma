@@ -28,6 +28,7 @@ import {
   lineFor,
   matchAiCall,
   readBridgeConfig,
+  testCallOn,
   type BridgeCallRow,
   type BridgeConfig,
   type BridgeEvent,
@@ -67,6 +68,10 @@ export async function bridgeFreeLines(): Promise<number> {
   const cfg = readBridgeConfig(process.env);
   if (!cfg) return 1;
   return freeLines(await recentCalls(), Date.now(), cfg);
+}
+
+export async function testCallRunning(): Promise<boolean> {
+  return testCallOn(await recentCalls(), Date.now());
 }
 
 /** For placeAiCall: don't ask the AI service for a call the bridge would refuse. */
@@ -193,6 +198,7 @@ export async function bridgeDial(cfg: BridgeConfig, e: BridgeEvent): Promise<voi
       pilotNumbers,
       onDoNotCall: dnc.size > 0,
       callingPaused: paused.has("calling"),
+      demo: call.dial_mode === "demo",
       now: new Date(),
     });
     if (refusal) throw new Error(AI_REFUSAL_MESSAGE[refusal]);

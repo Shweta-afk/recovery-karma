@@ -8,6 +8,7 @@ import {
   matchAiCall,
   parseBridgeEvent,
   readBridgeConfig,
+  testCallOn,
   type BridgeCallRow,
 } from "../src/lib/ai-agent/bridge-rules";
 import { handleAiBridge, handleAiHeard } from "../src/lib/ai-agent/bridge";
@@ -26,6 +27,26 @@ const row = (p: Partial<BridgeCallRow> = {}): BridgeCallRow => ({
   ...p,
 });
 const secret = "s".repeat(32);
+
+describe("the lists wait for a superadmin's test or demo call", () => {
+  const on = (
+    p: Partial<BridgeCallRow> & { debtor_id?: string | null; dial_mode?: string | null },
+  ) => testCallOn([{ ...row(), debtor_id: null, dial_mode: "demo", ...p }], now);
+  test("while it is on its way or talking", () => {
+    expect(on({})).toBe(true);
+    expect(on({ dial_mode: null })).toBe(true);
+    expect(on({ bridge_id: "1.2", bridge_started_at: ago(90) })).toBe(true);
+  });
+  test("not once it is over, lost or refused, nor for borrowers' calls", () => {
+    expect(on({ bridge_id: "1.2", bridge_started_at: ago(90), bridge_ended_at: ago(5) })).toBe(
+      false,
+    );
+    expect(on({ created_at: ago(200) })).toBe(false);
+    expect(on({ status: "error" })).toBe(false);
+    expect(on({ debtor_id: "d" })).toBe(false);
+    expect(on({ dial_mode: "productive" })).toBe(false);
+  });
+});
 
 describe("which AI call may be dialled", () => {
   test("the one SamvadX just started to that number", () => {

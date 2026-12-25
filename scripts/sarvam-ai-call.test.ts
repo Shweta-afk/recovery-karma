@@ -6,6 +6,7 @@ import {
   aiCallVariables,
   aiOutcome,
   billedMinutes,
+  phoneForms,
   dateForNamedDay,
   outboundRequest,
   parsePilotNumbers,
@@ -78,6 +79,27 @@ describe("who an AI call may go to", () => {
   });
   test("any other number is refused during the pilot", () => {
     expect(aiCallRefusal({ ...base, phone: "9000000000" })).toBe("not_pilot_number");
+  });
+  test("a superadmin's demo may go to any mobile, also while the company's lists are paused", () => {
+    const demo = { ...base, demo: true, phone: "9000000000" };
+    expect(aiCallRefusal(demo)).toBeNull();
+    expect(aiCallRefusal({ ...demo, company: { ...company, paused: true } })).toBeNull();
+    // Everything else still stops it.
+    expect(aiCallRefusal({ ...demo, company: { ...company, on: false } })).toBe("company_off");
+    expect(aiCallRefusal({ ...demo, phone: "02223456789" })).toBe("bad_number");
+    expect(aiCallRefusal({ ...demo, onDoNotCall: true })).toBe("do_not_call");
+    expect(aiCallRefusal({ ...demo, callingPaused: true })).toBe("calling_paused");
+    expect(aiCallRefusal({ ...demo, now: new Date("2026-12-07T15:00:00Z") })).toBe(
+      "outside_window",
+    );
+  });
+  test("a borrower's phone is found however the bank file wrote it", () => {
+    expect(phoneForms("+91 90000 00000")).toEqual([
+      "9000000000",
+      "919000000000",
+      "+919000000000",
+      "09000000000",
+    ]);
   });
   test("an empty pilot list allows nobody", () => {
     expect(aiCallRefusal({ ...base, pilotNumbers: new Set(), phone: "9876543210" })).toBe(

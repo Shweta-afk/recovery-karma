@@ -7,7 +7,7 @@
 import { offerForAi } from "../settlement-offers";
 import { getSupabaseAdmin } from "../supabase-admin.server";
 import { todayIstKey } from "../date-filter";
-import { aiLinesProblem, bridgeFreeLines } from "./bridge.server";
+import { aiLinesProblem, bridgeFreeLines, testCallRunning } from "./bridge.server";
 import { aiHold, aiSettings, allAiSettings } from "./settings.server";
 import { campaignStep } from "./campaigns.server";
 import { placeAiCall, sarvamConfig } from "./sarvam.server";
@@ -230,7 +230,8 @@ export async function aiQueueTick(): Promise<void> {
   // Both flows share the AI's line and queue, so they take turns: Productive Dial dials nobody new
   // while an ordinary call is on, and the ordinary flow (one account at a time) waits while any
   // Productive Dial borrower is ringing or talking.
-  const ordinary = await ordinaryCalling();
+  // A superadmin's test or demo call is an ordinary call too.
+  const ordinary = (await ordinaryCalling()) || (await testCallRunning());
   if ((await productiveStep(!ordinary)) || ordinary) return;
   const next = await nextWaiting();
   if (!next) return;

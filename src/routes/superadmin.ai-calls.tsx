@@ -25,7 +25,8 @@ import {
   type AiCallsOverview,
 } from "@/lib/ai-call-actions.server";
 
-// Pilot page (2026-12-07): place AI test calls to the pilot numbers and read what came back.
+// Place AI test calls to our own phones, or a demo call to anyone who agreed to one (2026-12-25), and
+// read what came back.
 // Superadmin only. See docs/AI_AGENT_INSTRUCTIONS.md.
 export const Route = createFileRoute("/superadmin/ai-calls")({
   head: () => ({ meta: [{ title: "AI Calling · SamvadX Platform" }] }),
@@ -60,9 +61,30 @@ function AiCallsPage() {
     loanReference: "",
     purpose: "overdue" as "reminder" | "overdue" | "broken_ptp",
     humanAvailable: false,
+    loanAmount: "",
+    emi: "",
+    agreed: false,
   });
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
+
+  // A made-up loan, so a demo needs only the person's name and phone.
+  const fillSample = () => {
+    const due = new Date(Date.now() - 10 * 86_400_000);
+    setForm((f) => ({
+      ...f,
+      lenderName: "Demo Bank",
+      amountDue: "5250",
+      settlementOffer: "",
+      principalOutstanding: "82000",
+      loanAmount: "100000",
+      emi: "5250",
+      dueDate: due.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+      loanReference: "DEMO1234",
+      purpose: "overdue",
+      humanAvailable: false,
+    }));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -107,8 +129,13 @@ function AiCallsPage() {
           loanReference: form.loanReference || null,
           purpose: form.purpose,
           humanAvailable: form.humanAvailable,
+          loanAmount: rupees(form.loanAmount),
+          emi: rupees(form.emi),
+          agreed: form.agreed,
         },
       });
+      // The next person has to agree too.
+      set("agreed", false);
       toast.success("AI call placed. The result appears below when the call ends.");
       void load();
     } catch (e) {
@@ -130,8 +157,8 @@ function AiCallsPage() {
             <Bot className="h-6 w-6" /> AI Calling
           </h1>
           <p className="text-sm text-muted-foreground">
-            Which companies have the AI agent and how much of it, test calls to our own phones, and
-            the latest AI calls. Companies don&apos;t see this page.
+            Which companies have the AI agent and how much of it, test and demo calls, and the
+            latest AI calls. Companies don&apos;t see this page.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
@@ -158,10 +185,16 @@ function AiCallsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Place a test call</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="text-base">Test or demo call</CardTitle>
+            <Button variant="outline" size="sm" onClick={fillSample}>
+              Fill sample loan
+            </Button>
+          </div>
           {data?.configured && (
             <p className="text-sm text-muted-foreground">
-              Pilot numbers: {data.pilotNumbers.length ? data.pilotNumbers.join(", ") : "none set"}
+              Call any mobile for a demo, between 8 am and 8 pm. Use made-up loan details. Our own
+              test phones: {data.pilotNumbers.length ? data.pilotNumbers.join(", ") : "none set"}.
             </p>
           )}
         </CardHeader>
@@ -180,7 +213,7 @@ function AiCallsPage() {
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Phone (pilot number)">
+          <Field label="Phone (any 10-digit mobile)">
             <Input
               value={form.phone}
               onChange={(e) => set("phone", e.target.value)}
@@ -204,7 +237,7 @@ function AiCallsPage() {
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Borrower name">
+          <Field label="Name of the person you are calling">
             <Input
               value={form.borrowerName}
               onChange={(e) => set("borrowerName", e.target.value)}
@@ -234,6 +267,20 @@ function AiCallsPage() {
               onChange={(e) => set("principalOutstanding", e.target.value)}
               inputMode="decimal"
               placeholder="Blank = the AI says it doesn't have it"
+            />
+          </Field>
+          <Field label="Loan amount taken (₹, optional)">
+            <Input
+              value={form.loanAmount}
+              onChange={(e) => set("loanAmount", e.target.value)}
+              inputMode="decimal"
+            />
+          </Field>
+          <Field label="EMI (₹, optional)">
+            <Input
+              value={form.emi}
+              onChange={(e) => set("emi", e.target.value)}
+              inputMode="decimal"
             />
           </Field>
           <Field label="Due date">
@@ -271,6 +318,18 @@ function AiCallsPage() {
               id="human"
             />
             <Label htmlFor="human">An agent can take a handover right now</Label>
+          </div>
+          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
+            <Switch
+              checked={form.agreed}
+              onCheckedChange={(v) => set("agreed", v)}
+              id="agreed"
+              className="shrink-0"
+            />
+            <Label htmlFor="agreed" className="leading-snug">
+              This person knows an AI will call them now and agreed to it. The call is recorded.
+              (Not needed for our own test phones.)
+            </Label>
           </div>
           <div className="sm:col-span-2 lg:col-span-3">
             <Button onClick={() => void place()} disabled={!canPlace || busy}>
@@ -358,6 +417,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+const rupees = (s: string) => (s.trim() ? Number(s.replace(/[^\d.]/g, "")) : null);
+
 /** What is wrong with the form, in words. The server refuses the same values, but its answer is a
  *  technical one that the screen hides as SX-9000. */
 function formProblem(f: {
@@ -369,6 +430,8 @@ function formProblem(f: {
   borrowerName: string;
   lenderName: string;
   loanReference: string;
+  loanAmount: string;
+  emi: string;
 }): string | null {
   const digits = f.phone.replace(/\D/g, "").length;
   if (digits < 10 || digits > 12 || f.phone.trim().length > 16)
@@ -384,6 +447,13 @@ function formProblem(f: {
   const pos = Number(f.principalOutstanding.replace(/[^\d.]/g, ""));
   if (f.principalOutstanding.trim() && !(pos > 0 && pos <= 1_000_000_000))
     return "Enter the principal outstanding as a number, such as 185000.";
+  for (const [what, s] of [
+    ["loan amount", f.loanAmount],
+    ["EMI", f.emi],
+  ] as const) {
+    const n = rupees(s);
+    if (n !== null && !(n > 0 && n <= 100_000_000)) return `Enter the ${what} as a number.`;
+  }
   if (f.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.dueDate))
     return "Check the due date: the year must have 4 digits.";
   if (f.borrowerName.trim().length > 100 || f.lenderName.trim().length > 100)

@@ -833,6 +833,11 @@ to `erase_company_data`). Agent instructions and the vendor console setup are in
   Offer" column; amount NULL = no offer. Never told when it isn't less than the amount due
   (`offerForAi`, `settlement-offers.ts`). A re-uploaded portfolio has new borrower rows, so its
   offers must be entered again.
+- **Demo calls (user, 2026-12-25):** Superadmin → AI Calling can ring ANY mobile for a demo, with a
+  made-up loan. The superadmin must tick that the person agreed; phones on any company's borrower are
+  refused; 30 a day (`DEMO_CALLS_A_DAY`); 08:00–20:00, do-not-call and the calling pause still apply.
+  The company's AI pause does not (it holds its lists). `ai_calls.dial_mode = 'demo'`. The lists wait
+  while one is on (`testCallOn`). Everything else keeps the pilot rule below.
 - **Pilot rule:** calls go ONLY to `SARVAM_PILOT_NUMBERS`, between 08:00 and 20:00 IST, with the
   do-not-call list and the calling pause honoured. The reason: Sarvam's terms forbid resale and
   use "on behalf of any third party" until they give written permission.

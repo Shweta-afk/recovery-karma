@@ -106,14 +106,17 @@ export function aiCallRefusal(input: {
   pilotNumbers: Set<string>;
   onDoNotCall: boolean;
   callingPaused: boolean;
+  /** A superadmin's own test, or a demo to someone who agreed to it: any number, also while the company has paused
+   *  its own AI calls (that pause holds its lists). Everything else still applies. */
+  demo?: boolean;
   now: Date;
 }): AiCallRefusal | null {
   if (!input.company?.on) return "company_off";
   const p = normalisePhone(input.phone);
   if (!/^[6-9]\d{9}$/.test(p)) return "bad_number";
-  if (!input.pilotNumbers.has(p)) return "not_pilot_number";
+  if (!input.demo && !input.pilotNumbers.has(p)) return "not_pilot_number";
   if (input.callingPaused) return "calling_paused";
-  if (input.company.paused) return "company_paused";
+  if (!input.demo && input.company.paused) return "company_paused";
   if (input.onDoNotCall) return "do_not_call";
   if (
     !withinCallWindow(AI_CALL_WINDOW.start, AI_CALL_WINDOW.end, input.now) ||
@@ -121,6 +124,15 @@ export function aiCallRefusal(input: {
   )
     return "outside_window";
   return null;
+}
+
+/** Demo calls a day, over all superadmins: a stop on mistakes and on the AI's credit. */
+export const DEMO_CALLS_A_DAY = 30;
+
+/** The same phone as bank files write it, for looking it up among borrowers. */
+export function phoneForms(phone: string): string[] {
+  const p = normalisePhone(phone);
+  return [p, `91${p}`, `+91${p}`, `0${p}`];
 }
 
 export interface AiCallVariablesInput {

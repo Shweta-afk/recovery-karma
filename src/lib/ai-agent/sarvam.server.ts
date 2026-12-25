@@ -48,7 +48,12 @@ export interface PlaceAiCallInput {
   startedBy: string;
   /** AI Productive Dial: ring the borrower first, start the AI only once they pick up. */
   productive?: boolean;
+  /** Placed by a superadmin, who has checked the number: any phone (sarvam-rules.ts). */
+  demo?: boolean;
 }
+
+/** The AI service refused the call because its prepaid credit has run out. */
+export class NoAiCredit extends Error {}
 
 /** The gateway knows a borrower who picks up only by their phone number, so one number may be on one
  *  AI call at a time across ALL companies: two companies with the same borrower would otherwise mix
@@ -89,6 +94,7 @@ export async function placeAiCall(
     pilotNumbers,
     onDoNotCall: dnc.size > 0,
     callingPaused: paused.has("calling"),
+    demo: input.demo,
     now: new Date(),
   });
   if (refusal) throw new Error(AI_REFUSAL_MESSAGE[refusal]);
@@ -103,6 +109,7 @@ export async function placeAiCall(
       variables: input.variables,
       started_by: input.startedBy,
       ...(input.productive ? { status: "dialling", dial_mode: "productive" } : {}),
+      ...(input.demo ? { dial_mode: "demo" } : {}),
     })
     .select("id")
     .single();
@@ -183,6 +190,8 @@ export async function askVendor(
       })
       .eq("id", id);
     console.error(`[ai-call] ${id} not placed: ${reason}`);
+    if (/^vendor answered 402\b/.test(reason))
+      throw new NoAiCredit("The AI's calling credit has run out.");
     throw new Error(
       "The AI calling service did not accept the call. Details are on the AI calls list.",
     );

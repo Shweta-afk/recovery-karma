@@ -116,6 +116,24 @@ export function callsOnTheWay(rows: BridgeCallRow[], now: number): number {
   ).length;
 }
 
+/** A superadmin's test or demo call is on its way or talking. The companies' lists wait for it: all
+ *  share one queue, so a borrower picking up meanwhile could be given to the demo's line. */
+export function testCallOn(
+  rows: (BridgeCallRow & { debtor_id: string | null; dial_mode?: string | null })[],
+  now: number,
+): boolean {
+  const own = rows.filter((r) => !r.debtor_id && r.dial_mode !== "productive");
+  return (
+    callsOnTheWay(own, now) > 0 ||
+    own.some(
+      (r) =>
+        !!r.bridge_started_at &&
+        !r.bridge_ended_at &&
+        age(r.bridge_started_at, now) < BRIDGE_STALE_SECONDS,
+    )
+  );
+}
+
 /** Lines free for another AI call now: not busy, less the calls already on their way. */
 export function freeLines(rows: BridgeCallRow[], now: number, cfg: BridgeConfig): number {
   const first = cfg.lines[0];
