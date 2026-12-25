@@ -23,6 +23,7 @@ import {
   teamQueueForRun,
   SILENT_PREDICTIVE_SECONDS,
   busyOnInbound,
+  pickRunQueue,
 } from "../src/lib/telephony/predictive-rules";
 
 process.env.SKYCRM_SECRET = "test-secret";
@@ -758,5 +759,64 @@ describe("busyOnInbound (late predictive pick-ups arrive as incoming calls)", ()
         phoneIdleSeconds: 30,
       }),
     ).toEqual([]);
+  });
+});
+
+describe("pickRunQueue (a borrower reaches only the agent who dialled them)", () => {
+  const none = new Set<string>();
+  test("one agent gets the team queue when nobody else is in it", () => {
+    expect(
+      pickRunQueue({
+        handles: ["8626"],
+        teamQueue: "3108",
+        spareQueues: [],
+        heldByOthers: none,
+        recentByOthers: none,
+      }),
+    ).toBe("3108");
+  });
+  test("a second agent on the team gets a spare queue, never the shared one", () => {
+    expect(
+      pickRunQueue({
+        handles: ["8630"],
+        teamQueue: "3108",
+        spareQueues: ["3115", "3116"],
+        heldByOthers: new Set(["3108"]),
+        recentByOthers: none,
+      }),
+    ).toBe("3115");
+  });
+  test("a queue another agent dialled on moments ago is not given out", () => {
+    expect(
+      pickRunQueue({
+        handles: ["8630"],
+        teamQueue: "3108",
+        spareQueues: [],
+        heldByOthers: none,
+        recentByOthers: new Set(["3108"]),
+      }),
+    ).toBeNull();
+  });
+  test("no free queue → one line at a time", () => {
+    expect(
+      pickRunQueue({
+        handles: ["8630"],
+        teamQueue: "3108",
+        spareQueues: [],
+        heldByOthers: new Set(["3108"]),
+        recentByOthers: none,
+      }),
+    ).toBeNull();
+  });
+  test("a run for several agents never shares a queue", () => {
+    expect(
+      pickRunQueue({
+        handles: ["8626", "8630"],
+        teamQueue: "3108",
+        spareQueues: [],
+        heldByOthers: none,
+        recentByOthers: none,
+      }),
+    ).toBeNull();
   });
 });

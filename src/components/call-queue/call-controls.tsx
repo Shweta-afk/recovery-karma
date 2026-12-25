@@ -25,6 +25,7 @@ import { getAccessToken } from "@/lib/access-token";
 import { holdPhone } from "@/lib/telephony/phone-status";
 import { usePhoneHeld, usePhoneMute } from "@/lib/telephony/use-phone-mute";
 import { controlMyCall, listCallTargets } from "@/lib/telephony-actions.server";
+import { useAuth } from "@/lib/auth";
 
 type Action =
   | "hold"
@@ -58,6 +59,9 @@ export function CallControls() {
   const [busy, setBusy] = useState<Action | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [pickerOpen, setPickerOpen] = useState(false);
+  const { user } = useAuth();
+  // Agents may bring in only a manager (user, 2026-12-24); the server enforces it too.
+  const isAgent = !user?.role || user.role === "agent";
   const [targets, setTargets] = useState<Target[] | null>(null);
   const [number, setNumber] = useState("");
 
@@ -164,7 +168,9 @@ export function CallControls() {
               <div className="fixed inset-0 z-40" onClick={() => setPickerOpen(false)} />
               <div className="absolute right-0 top-full mt-1 z-50 w-72 rounded-lg border border-border bg-card shadow-xl p-3 space-y-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Add to this call — for a conference or a transfer
+                  {isAgent
+                    ? "Bring in your manager"
+                    : "Add to this call — for a conference or a transfer"}
                 </p>
                 <div className="max-h-48 overflow-y-auto space-y-0.5">
                   {targets === null && (
@@ -172,7 +178,9 @@ export function CallControls() {
                   )}
                   {targets?.length === 0 && (
                     <p className="px-2 py-1 text-xs text-muted-foreground">
-                      No colleague has an extension yet.
+                      {isAgent
+                        ? "No manager has a calling extension yet."
+                        : "No colleague has an extension yet."}
                     </p>
                   )}
                   {targets?.map((t) => (
@@ -191,24 +199,30 @@ export function CallControls() {
                     </button>
                   ))}
                 </div>
-                <div className="border-t border-border pt-2 flex gap-1.5">
-                  <Input
-                    placeholder="Mobile number"
-                    inputMode="tel"
-                    value={number}
-                    onChange={(e) => setNumber(e.target.value)}
-                    className="h-7 text-xs flex-1"
-                  />
-                  <Button
-                    size="sm"
-                    className="h-7 px-2 text-xs gap-1"
-                    disabled={anyBusy || !number.trim()}
-                    onClick={() => add({ targetNumber: number }, number)}
-                  >
-                    <Phone className="h-3 w-3" />
-                    Call
-                  </Button>
-                </div>
+                {isAgent ? (
+                  <p className="border-t border-border pt-2 text-[11px] text-muted-foreground">
+                    You can bring in your manager. Calls can't be passed to another agent.
+                  </p>
+                ) : (
+                  <div className="border-t border-border pt-2 flex gap-1.5">
+                    <Input
+                      placeholder="Mobile number"
+                      inputMode="tel"
+                      value={number}
+                      onChange={(e) => setNumber(e.target.value)}
+                      className="h-7 text-xs flex-1"
+                    />
+                    <Button
+                      size="sm"
+                      className="h-7 px-2 text-xs gap-1"
+                      disabled={anyBusy || !number.trim()}
+                      onClick={() => add({ targetNumber: number }, number)}
+                    >
+                      <Phone className="h-3 w-3" />
+                      Call
+                    </Button>
+                  </div>
+                )}
               </div>
             </>
           )}

@@ -29,15 +29,15 @@ function CallList({
   empty,
 }: {
   title: string;
-  calls: AuditCallRow[];
+  calls: AuditCallRow[] | null;
   empty: string;
 }) {
   return (
     <Card className="p-4">
       <h2 className="mb-3 text-sm font-semibold text-foreground">{title}</h2>
-      {calls.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
+      {calls?.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
       <ul className="divide-y divide-border">
-        {calls.map((c) => (
+        {calls?.map((c) => (
           <li key={c.call_id}>
             <Link
               to="/auditor/calls"
@@ -69,33 +69,45 @@ function AuditorOverview() {
     to: istDayKeyDaysAgo(0),
   });
   const [summary, setSummary] = useState<AuditSummary | null>(null);
-  const [best, setBest] = useState<AuditCallRow[]>([]);
-  const [worst, setWorst] = useState<AuditCallRow[]>([]);
+  const [best, setBest] = useState<AuditCallRow[] | null>(null);
+  const [worst, setWorst] = useState<AuditCallRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const from = range.from || istDayKeyDaysAgo(29);
   const to = range.to || istDayKeyDaysAgo(0);
 
+  // Three separate reads, each shown as soon as it arrives: one slow part never hides the rest.
   useEffect(() => {
     let live = true;
     setError(null);
-    (async () => {
-      const accessToken = await getAccessToken();
-      const filters = { from, to, audit: "audited" as const };
-      const [s, top, low] = await Promise.all([
-        getAuditSummary({ data: { accessToken, from, to } }),
-        listAuditCalls({
-          data: { accessToken, filters: { ...filters, sort: "score_high" }, limit: 5, offset: 0 },
-        }),
-        listAuditCalls({
-          data: { accessToken, filters: { ...filters, sort: "score_low" }, limit: 5, offset: 0 },
-        }),
-      ]);
-      if (!live) return;
-      setSummary(s);
-      setBest(top.rows);
-      setWorst(low.rows);
-    })().catch((e) => live && setError(errorText(e, "Could not load the overview")));
+    setSummary(null);
+    setBest(null);
+    setWorst(null);
+    const failed = (e: unknown) => {
+      if (live) setError(errorText(e, "Could not load the overview"));
+    };
+    const reviewed = (accessToken: string, sort: "score_high" | "score_low") =>
+      listAuditCalls({
+        data: {
+          accessToken,
+          filters: { from, to, audit: "audited", sort },
+          limit: 5,
+          offset: 0,
+        },
+      });
+    getAccessToken()
+      .then((accessToken) => {
+        getAuditSummary({ data: { accessToken, from, to } })
+          .then((s) => live && setSummary(s))
+          .catch(failed);
+        reviewed(accessToken, "score_high")
+          .then((r) => live && setBest(r.rows))
+          .catch(failed);
+        reviewed(accessToken, "score_low")
+          .then((r) => live && setWorst(r.rows))
+          .catch(failed);
+      })
+      .catch(failed);
     return () => {
       live = false;
     };
@@ -214,15 +226,6 @@ function AuditorOverview() {
             </table>
           </Card>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <CallList title="Best calls" calls={best} empty="No calls reviewed yet." />
-            <CallList
-              title="Calls that need attention"
-              calls={worst}
-              empty="No calls reviewed yet."
-            />
-          </div>
-
           <Card className="overflow-x-auto">
             <h2 className="px-4 pt-4 text-sm font-semibold text-foreground">Agents, best first</h2>
             <table className="mt-2 w-full text-xs">
@@ -275,6 +278,17 @@ function AuditorOverview() {
             </table>
           </Card>
         </>
+      )}
+
+      {(best || worst) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <CallList title="Best calls" calls={best} empty="No calls reviewed yet." />
+          <CallList
+            title="Calls that need attention"
+            calls={worst}
+            empty="No calls reviewed yet."
+          />
+        </div>
       )}
     </div>
   );

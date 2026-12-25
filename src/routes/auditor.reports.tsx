@@ -37,6 +37,7 @@ import {
   getAuditOrg,
   getAuditPresence,
   listEarlierPtps,
+  listReviewedCalls,
   listTeamReviews,
 } from "@/lib/call-audit.server";
 import { EmailReportButton } from "@/components/report-email";
@@ -47,7 +48,10 @@ export const Route = createFileRoute("/auditor/reports")({
 });
 
 interface Loaded {
+  /** Calls made in the period. */
   calls: AuditCallRow[];
+  /** Calls reviewed in the period, whenever they were made. */
+  reviewed: AuditCallRow[];
   presence: PresenceRow[];
   earlierPtps: PtpMark[];
   reviews: TeamReviewRow[];
@@ -56,13 +60,21 @@ interface Loaded {
 
 const PAGE = 1000;
 
-const REPORTS: { id: string; title: string; about: string; build: (d: Loaded) => XlsxSheet }[] = [
+const REPORTS: {
+  id: string;
+  title: string;
+  about: string;
+  /** The dates above pick the day of the REVIEW, not the day of the call. */
+  byReviewDay?: boolean;
+  build: (d: Loaded) => XlsxSheet;
+}[] = [
   {
     id: "audit-feedback",
     title: "Audit + Feedback",
     about:
-      "Every review with the call, each scorecard answer, the agent's feedback, the AI's view and replies.",
-    build: (d) => auditFeedbackSheet(d.calls, d.origin),
+      "Every review done on these dates, with the call, each scorecard answer, the agent's feedback, the AI's view and replies.",
+    byReviewDay: true,
+    build: (d) => auditFeedbackSheet(d.reviewed, d.origin),
   },
   {
     id: "call-log",
@@ -105,8 +117,9 @@ const REPORTS: { id: string; title: string; about: string; build: (d: Loaded) =>
   {
     id: "fatal",
     title: "Fatal Errors",
-    about: "Every call failed for a fatal error.",
-    build: (d) => fatalLogSheet(d.calls, d.origin),
+    about: "Every review done on these dates that failed the call for a fatal error.",
+    byReviewDay: true,
+    build: (d) => fatalLogSheet(d.reviewed, d.origin),
   },
   {
     id: "ai-vs-auditor",
@@ -118,7 +131,8 @@ const REPORTS: { id: string; title: string; about: string; build: (d: Loaded) =>
     id: "auditor-productivity",
     title: "Auditor Productivity",
     about: "How many calls each auditor reviewed, per day.",
-    build: (d) => auditorProductivitySheet(d.calls),
+    byReviewDay: true,
+    build: (d) => auditorProductivitySheet(d.reviewed),
   },
 ];
 
@@ -142,9 +156,15 @@ function AuditorReports() {
   const from = range.from || istDayKeyDaysAgo(29);
   const to = range.to || istDayKeyDaysAgo(0);
 
-  const load = async (): Promise<Loaded> => {
+  const load = async (reviewsOnly: boolean): Promise<Loaded> => {
     const accessToken = await getAccessToken();
-    const filters = { from, to, teamId: team === "all" ? undefined : team };
+    const teamId = team === "all" ? undefined : team;
+    const reviewed = await listReviewedCalls({ data: { accessToken, from, to, teamId } });
+    const origin = window.location.origin;
+    if (reviewsOnly) {
+      return { calls: [], reviewed, presence: [], earlierPtps: [], reviews: [], origin };
+    }
+    const filters = { from, to, teamId };
     const calls: AuditCallRow[] = [];
     let total = 0;
     for (let offset = 0; ; offset += PAGE) {
@@ -165,10 +185,11 @@ function AuditorReports() {
     const allReviews = await listTeamReviews({ data: { accessToken, from, to } });
     return {
       calls,
+      reviewed,
       presence,
       earlierPtps: await listEarlierPtps({ data: { accessToken, before: from } }),
       reviews: team === "all" ? allReviews : allReviews.filter((r) => r.team_id === team),
-      origin: window.location.origin,
+      origin,
     };
   };
 
@@ -176,11 +197,21 @@ function AuditorReports() {
     setBusy(id);
     setProgress("");
     try {
-      const data = await load();
       const picked = id === "everything" ? REPORTS : REPORTS.filter((r) => r.id === id);
+      const data = await load(picked.every((r) => r.byReviewDay));
+      const sheets = picked.map((r) => r.build(data));
+      // A file with only headings looks like a broken download.
+      if (sheets.every((s) => !s.rows.length)) {
+        toast.info(
+          picked.length === 1
+            ? `Nothing to download: ${picked[0].title} has no entries for these dates.`
+            : "Nothing to download for these dates.",
+        );
+        return;
+      }
       await downloadXlsx(
         reportFilename(id === "everything" ? "audit-all-reports" : id, { from, to }),
-        picked.map((r) => r.build(data)),
+        sheets,
       );
       toast.success("Report downloaded");
     } catch (e) {
@@ -234,7 +265,9 @@ function AuditorReports() {
           <Card key={r.id} className="flex items-start justify-between gap-3 p-4">
             <div>
               <h2 className="text-sm font-semibold text-foreground">{r.title}</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">{r.about}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {r.about} {r.byReviewDay && "Dates are the day of the review."}
+              </p>
             </div>
             <Button
               aria-label={`Download ${r.title}`}

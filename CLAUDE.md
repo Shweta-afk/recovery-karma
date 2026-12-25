@@ -716,6 +716,19 @@ free extension in the queue. Rules are pure in `telephony/predictive-rules.ts`, 
   talking to the late one (Abhiyanta, ext 8626, 23 Dec 14:59: Mayank heard, Jay's screen shown).
   Now 65 s, and an agent on an answered incoming call (`busyOnInbound`, 20 min, unless their phone
   reports idle) is not counted free. Tested in `scripts/predictive-dial.test.ts`.
+- **A borrower reaches only the agent who dialled them (user, 2026-12-24).** SkyCRM gives an
+  answered borrower to ANY free extension in the call's queue; with three Abhiyanta agents running
+  Productive Dial in team queue 3108, 5 of 16 answers went to another agent (their screen showed
+  only "Inbound call in progress", the dialling agent's screen never opened). Now `pickRunQueue`
+  (predictive-rules.ts, tested in `scripts/predictive-dial.test.ts`) gives a run a queue only for
+  ONE agent and only one no other run is in and no other agent dialled on in the last
+  `QUEUE_QUIET_SECONDS` (90): the team's queue first, then `SKYCRM_SPARE_QUEUES` (Railway,
+  comma-separated, must exist at SkyCRM; team and AI queues are skipped — `spareRunQueues`). No
+  free queue = the run rings the agent first, one line at a time. So a manager's run for several
+  agents is always one line per agent. "Send to a teammate" is off (server refuses), and on a
+  live call an agent's Add person / transfer reaches only managers and admins, no phone numbers
+  (`listCallTargets`, `controlMyCall`). More agents dialling several lines at once needs one
+  SkyCRM queue per agent.
 - **Two runs at once froze each other (fixed 2026-12-08).** `openPredictiveCalls` closes EVERY
   silent predictive row of the company, so run A's tick closed run B's unanswered calls; B never
   ended those legs, counted them as pending, and stopped for good once pending reached free agents
@@ -1612,6 +1625,12 @@ Admin → Users, not counted against agent/manager seats.
 - **Rules are pure** in `call-audit.ts`: scorecard (weights sum to 100; N/A leaves the
   denominator; any fatal error = 0%). The server recomputes scores. Bump `SCORECARD_VERSION` when
   changing parameters.
+- **Speed (2026-12-24, `migrations/20261227_auditor_portal_faster.sql`, live 2026-12-25).** Overview took ~2 s × 3
+  queries on 85,000 calls and sometimes hit the 8 s limit. In `call_audit_rows`, `call_audits` is
+  joined SECOND on purpose: Postgres reorders at most 8 joins, and with it last every call's team and
+  ledger row was looked up before the reviewed ones were picked (1,640 → 12 ms). Keep it there when
+  recreating the view. `call_audit_summary` sums per agent + portfolio team first, then finds teams.
+  All Calls shows its page at once; the total is a separate read (`countAuditCalls`).
 - **AI still only runs on click** (now also for auditors). It never completes a review: a call
   shows "AI done, waiting for you" until the auditor records whether the AI was right. The
   auditor's review is separate from the manager's `call_logs.sentiment` tag and never overwrites it.
@@ -1645,6 +1664,10 @@ Admin → Users, not counted against agent/manager seats.
   key; Audit + Feedback has three columns per scorecard parameter; Performance is their per-agent
   per-day layout. Blank = not recorded, never 0 (no source yet: Cause Code, Drop Reason, Provider
   Cause, Disconnected By, Tea/Meeting/Mobile/Bio breaks).
+  **Audit + Feedback, Fatal Errors and Auditor Productivity go by the day of the REVIEW**
+  (`listReviewedCalls`, 2026-12-24); every other report, the overview and the manager's download go by
+  the day of the CALL. Until then picking "today" gave a headings-only file, because auditors review
+  earlier days' calls. An empty report now says so instead of downloading.
 - **Feedback File** (Manager → Feedback File, `portfolio-feedback.ts`): per portfolio and period,
   sheets Feedback by Loan (their Allocation report layout, `Grouping Disposition` = the dated trail),
   All Feedback, Summary. It goes to the bank, so it must never contain audit data (a test pins

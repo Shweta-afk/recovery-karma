@@ -1606,8 +1606,8 @@ export const dismissMissedCall = createServerFn({ method: "POST" })
  * not re-implemented here. SkyCRM then rings the caller's own extension; their browser phone
  * answers it (the board fires the dial-started event first). Stopping = hanging up that phone.
  */
-/** People an agent can add to (or transfer) their call: everyone in the company with an extension,
- *  except themselves. */
+/** People the caller can add to (or transfer) their call: everyone in the company with an
+ *  extension except themselves — for an agent, only managers and admins (user, 2026-12-24). */
 export const listCallTargets = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ accessToken: tokenSchema }).parse(d))
   .handler(async ({ data }) => {
@@ -1618,23 +1618,29 @@ export const listCallTargets = createServerFn({ method: "POST" })
       .eq("client_id", caller.clientId)
       .not("agent_extension", "is", null);
     return (
-      (rows ?? []) as {
-        id: string;
-        name: string | null;
-        role: string;
-        agent_extension: string | null;
-        is_active: boolean | null;
-      }[]
-    )
-      .filter((r) => r.id !== caller.agentId && r.is_active !== false && r.agent_extension?.trim())
-      .map((r) => ({
-        name: r.name ?? r.agent_extension!.trim(),
-        role: r.role,
-        extension: r.agent_extension!.trim(),
-      }))
-      .sort((a, b) =>
-        a.role === b.role ? a.name.localeCompare(b.name) : a.role === "agent" ? 1 : -1,
-      );
+      (
+        (rows ?? []) as {
+          id: string;
+          name: string | null;
+          role: string;
+          agent_extension: string | null;
+          is_active: boolean | null;
+        }[]
+      )
+        .filter(
+          (r) => r.id !== caller.agentId && r.is_active !== false && r.agent_extension?.trim(),
+        )
+        // Agents may bring in only a manager or admin, never another agent (user, 2026-12-24).
+        .filter((r) => caller.role !== "agent" || r.role === "manager" || r.role === "admin")
+        .map((r) => ({
+          name: r.name ?? r.agent_extension!.trim(),
+          role: r.role,
+          extension: r.agent_extension!.trim(),
+        }))
+        .sort((a, b) =>
+          a.role === b.role ? a.name.localeCompare(b.name) : a.role === "agent" ? 1 : -1,
+        )
+    );
   });
 
 /** Hold, add a person (conference), swap, merge, transfer — on the caller's OWN live call.
@@ -1693,15 +1699,22 @@ export const controlMyCall = createServerFn({ method: "POST" })
         if (data.targetExtension === myExtension) throw new Error("That is your own extension");
         const { data: person } = await db()
           .from("agents")
-          .select("name, client_id")
+          .select("name, client_id, role")
           .eq("agent_extension", data.targetExtension)
           .maybeSingle();
         if (!person || (person as { client_id: string }).client_id !== caller.clientId) {
           throw new Error("That extension is not in your company");
         }
+        const role = (person as { role: string }).role;
+        if (caller.role === "agent" && role !== "manager" && role !== "admin") {
+          throw new Error("You can add only your manager to a call, not another agent.");
+        }
         target = { extension: data.targetExtension };
         targetLabel = (person as { name: string | null }).name ?? data.targetExtension;
       } else if (data.targetNumber) {
+        // An agent could pass the borrower to another agent's own mobile this way.
+        if (caller.role === "agent")
+          throw new Error("You can add only your manager to a call, not a phone number.");
         const number = mobileTarget(data.targetNumber);
         if (!number) throw new Error("Enter a 10-digit mobile number");
         const decision = evaluateCall({

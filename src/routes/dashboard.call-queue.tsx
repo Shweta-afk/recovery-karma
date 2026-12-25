@@ -874,25 +874,7 @@ export function CallQueueContent({
             endCall("take_now");
           }
         : undefined,
-    loadTeammates: async () => {
-      const srv = await import("@/lib/telephony/server");
-      return srv.listQueueTeammates({
-        data: { accessToken: await getProgressiveToken(), runId: dialer.runId },
-      });
-    },
-    sendToTeammate: async (agentId: string) => {
-      const srv = await import("@/lib/telephony/server");
-      try {
-        const res = await srv.sendWaitingToTeammate({
-          data: { accessToken: await getProgressiveToken(), runId: dialer.runId, agentId },
-        });
-        toast.success(
-          `${res.name} (ext ${res.extension}) will now get borrowers waiting in your queue — their phone rings next.`,
-        );
-      } catch (e) {
-        toast.error(errorText(e, "Couldn't send to that teammate"));
-      }
-    },
+    // No "Send to a teammate" (user, 2026-12-24): borrowers are never passed between agents.
   };
 
   // Records a number the agent just learned (e.g. from the debtor or a family member) against
