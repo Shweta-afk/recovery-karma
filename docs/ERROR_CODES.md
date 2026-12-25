@@ -247,6 +247,8 @@ All are database errors on the action named; the database message is in the log.
 | SX-7122 | Could not load the recordings.    | Reading calls or the call ledger for the recordings zip failed.         |
 | SX-7123 | Could not get these recordings.   | Signing links for the recordings zip failed (ledger read or Storage).   |
 | SX-7124 | Could not load calls.             | Reading `call_audit_rows` for the auditor's All Calls list failed.      |
+| SX-7125 | Could not load this report.       | Reading the calls reviewed in a period failed (Audit + Feedback).       |
+| SX-7126 | Could not count the calls.        | Counting All Calls' matches failed. The list still shows.               |
 | SX-7201 | Could not load the feedback file. | A page of debtors, calls, payments, settlements or disputes failed.     |
 | SX-7202 | Could not load portfolios.        | The portfolio picker's read failed.                                     |
 | SX-7203 | Could not load this portfolio.    | Checking the caller may see the portfolio failed.                       |

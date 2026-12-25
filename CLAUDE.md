@@ -1620,6 +1620,12 @@ Admin → Users, not counted against agent/manager seats.
 - **Rules are pure** in `call-audit.ts`: scorecard (weights sum to 100; N/A leaves the
   denominator; any fatal error = 0%). The server recomputes scores. Bump `SCORECARD_VERSION` when
   changing parameters.
+- **Speed (2026-12-24, `migrations/20261227_auditor_portal_faster.sql`, live 2026-12-25).** Overview took ~2 s × 3
+  queries on 85,000 calls and sometimes hit the 8 s limit. In `call_audit_rows`, `call_audits` is
+  joined SECOND on purpose: Postgres reorders at most 8 joins, and with it last every call's team and
+  ledger row was looked up before the reviewed ones were picked (1,640 → 12 ms). Keep it there when
+  recreating the view. `call_audit_summary` sums per agent + portfolio team first, then finds teams.
+  All Calls shows its page at once; the total is a separate read (`countAuditCalls`).
 - **AI still only runs on click** (now also for auditors). It never completes a review: a call
   shows "AI done, waiting for you" until the auditor records whether the AI was right. The
   auditor's review is separate from the manager's `call_logs.sentiment` tag and never overwrites it.
@@ -1653,6 +1659,10 @@ Admin → Users, not counted against agent/manager seats.
   key; Audit + Feedback has three columns per scorecard parameter; Performance is their per-agent
   per-day layout. Blank = not recorded, never 0 (no source yet: Cause Code, Drop Reason, Provider
   Cause, Disconnected By, Tea/Meeting/Mobile/Bio breaks).
+  **Audit + Feedback, Fatal Errors and Auditor Productivity go by the day of the REVIEW**
+  (`listReviewedCalls`, 2026-12-24); every other report, the overview and the manager's download go by
+  the day of the CALL. Until then picking "today" gave a headings-only file, because auditors review
+  earlier days' calls. An empty report now says so instead of downloading.
 - **Feedback File** (Manager → Feedback File, `portfolio-feedback.ts`): per portfolio and period,
   sheets Feedback by Loan (their Allocation report layout, `Grouping Disposition` = the dated trail),
   All Feedback, Summary. It goes to the bank, so it must never contain audit data (a test pins

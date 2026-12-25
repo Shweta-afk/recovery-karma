@@ -547,6 +547,10 @@ function CallAuditPage() {
         rows.push(...page);
         if (page.length < 1000) break;
       }
+      if (!rows.length) {
+        toast.info("Nothing to download: no calls made on these dates have been reviewed.");
+        return;
+      }
       await downloadXlsx(reportFilename("team-audit-feedback", { from, to }), [
         auditFeedbackSheet(rows, window.location.origin, "manager"),
       ]);

@@ -30,7 +30,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import type { DateRange } from "@/lib/date-filter";
 import { errorText } from "@/lib/app-error";
 import { getAccessToken } from "@/lib/access-token";
-import { getAuditOrg, listAuditCalls } from "@/lib/call-audit.server";
+import { countAuditCalls, getAuditOrg, listAuditCalls } from "@/lib/call-audit.server";
 import {
   dispositionLabel,
   fmtSeconds,
@@ -181,7 +181,6 @@ function AuditorCalls() {
       });
       if (!live) return;
       setRows(res.rows);
-      if (res.total !== null) setTotal(res.total);
     })()
       .catch((e) => live && setError(errorText(e, "Could not load calls")))
       .finally(() => live && setLoading(false));
@@ -189,6 +188,19 @@ function AuditorCalls() {
       live = false;
     };
   }, [filters, page, reloadKey]);
+
+  // Counted on its own: the calls show at once, the total follows. The list works without it.
+  useEffect(() => {
+    let live = true;
+    setTotal(null);
+    (async () => {
+      const res = await countAuditCalls({ data: { accessToken: await getAccessToken(), filters } });
+      if (live) setTotal(res.total);
+    })().catch((e) => console.warn("[auditor] could not count the calls:", e));
+    return () => {
+      live = false;
+    };
+  }, [filters, reloadKey]);
 
   const openCall = useCallback(
     (call?: string) => navigate({ search: (s: CallsSearch) => ({ ...s, call }), replace: true }),
@@ -202,7 +214,8 @@ function AuditorCalls() {
     return [...m.entries()].map(([value, label]) => ({ value, label }));
   }, [org]);
   const aiReady = rows.filter((c) => c.recording_url && !c.ai_sentiment);
-  const pages = total ? Math.max(1, Math.ceil(total / PAGE_SIZE)) : 1;
+  const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const hasNext = pages === null ? rows.length === PAGE_SIZE : page + 1 < pages;
 
   return (
     <>
@@ -453,7 +466,8 @@ function AuditorCalls() {
         </Card>
 
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          Page {page + 1} of {pages}
+          Page {page + 1}
+          {pages !== null && ` of ${pages}`}
           <Button
             aria-label="Previous page"
             size="icon"
@@ -469,7 +483,7 @@ function AuditorCalls() {
             size="icon"
             variant="outline"
             className="h-8 w-8"
-            disabled={page + 1 >= pages}
+            disabled={!hasNext}
             onClick={() => setPage((p) => p + 1)}
           >
             <ChevronRight className="h-4 w-4" />

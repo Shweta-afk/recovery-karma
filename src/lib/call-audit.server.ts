@@ -191,21 +191,28 @@ export const listAuditCalls = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const caller = await requireViewer(data.accessToken);
-    const {
-      data: rows,
-      error,
-      count,
-    } = await sorted(
-      auditorQuery(
-        caller.clientId,
-        data.filters,
-        AUDITOR_LIST_COLUMNS,
-        data.offset === 0 ? { count: "exact" } : undefined,
-      ),
+    const { data: rows, error } = await sorted(
+      auditorQuery(caller.clientId, data.filters, AUDITOR_LIST_COLUMNS),
       data.filters.sort,
     ).range(data.offset, data.offset + data.limit - 1);
     if (error) throw appError("SX-7124", "Could not load calls.", error);
-    return { rows: rows as AuditCallRow[], total: (count ?? null) as number | null };
+    return { rows: rows as AuditCallRow[] };
+  });
+
+/** How many calls match. Apart from the page of calls because it has to look at every one of them:
+ *  a page takes milliseconds, a month's count over a second. */
+export const countAuditCalls = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z.object({ accessToken: tokenSchema, filters: filterSchema }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireViewer(data.accessToken);
+    const { count, error } = await auditorQuery(caller.clientId, data.filters, "call_id", {
+      count: "exact",
+      head: true,
+    });
+    if (error) throw appError("SX-7126", "Could not count the calls.", error);
+    return { total: (count ?? 0) as number };
   });
 
 /* ─── recordings as zips ────────────────────────────────────────────────────── */
@@ -364,6 +371,54 @@ export const getAuditExportPage = createServerFn({ method: "POST" })
       offset: data.offset,
       with_total: data.offset === 0,
     });
+  });
+
+/** Every call REVIEWED in the period, whenever the call itself was made. The reports about reviews
+ *  read this: an auditor who picks today wants today's reviews, mostly of earlier days' calls. */
+export const listReviewedCalls = createServerFn({ method: "POST" })
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        accessToken: tokenSchema,
+        from: isoDateSchema,
+        to: isoDateSchema,
+        teamId: idSchema.optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data }) => {
+    const caller = await requireViewer(data.accessToken);
+    const b = istRangeBounds(data.from, data.to);
+    const admin = getSupabaseAdmin() as any;
+    const reviews = await everyPage<{ call_log_id: string }>(
+      (from, to) =>
+        admin
+          .from("call_audits")
+          .select("call_log_id")
+          .eq("client_id", caller.clientId)
+          .gte("created_at", b.from)
+          .lt("created_at", b.to)
+          .order("created_at")
+          .order("id")
+          .range(from, to),
+      "SX-7125",
+    );
+    const rows: AuditCallRow[] = [];
+    for (let i = 0; i < reviews.length; i += 100) {
+      let q = admin
+        .from("call_audit_rows")
+        .select("*")
+        .eq("client_id", caller.clientId)
+        .in(
+          "call_id",
+          reviews.slice(i, i + 100).map((r) => r.call_log_id),
+        );
+      if (data.teamId) q = q.eq("team_id", data.teamId);
+      const { data: calls, error } = await q;
+      if (error) throw appError("SX-7125", "Could not load this report.", error);
+      rows.push(...(calls as AuditCallRow[]));
+    }
+    return rows.sort((x, y) => (x.audit_created_at ?? "").localeCompare(y.audit_created_at ?? ""));
   });
 
 /** PTPs marked before a report's period, so its Genration Date stays the loan's true first day. */
